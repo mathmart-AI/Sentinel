@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sentinel Dashboard — Windows Maintenance v4.2</title>
+  <meta name="description" content="Tableau de bord interactif pour la maintenance Windows - Sentinel v4.2 par Mathis Martini">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+</head>
+<body>
+
+<div class="app" id="app">
+
+  <div class="connection-status" id="connection-status" role="status" aria-live="polite">
+    ● Connexion au serveur…
+  </div>
+
+  <!-- ==================== SCREEN 1: LAUNCHER ==================== -->
+  <div class="screen active" id="screen-launcher">
+
+    <div class="header">
+      <div class="logo-svg" aria-hidden="true">
+        <svg width="320" height="40" viewBox="0 0 320 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="logoGrad" x1="0" y1="0" x2="320" y2="0" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#00d4aa"/>
+              <stop offset="50%" stop-color="#60a5fa"/>
+              <stop offset="100%" stop-color="#a78bfa"/>
+            </linearGradient>
+          </defs>
+          <text x="160" y="32" text-anchor="middle" font-family="JetBrains Mono, Consolas, monospace" font-size="14" font-weight="800" letter-spacing="12" fill="url(#logoGrad)" opacity="0.5">S E N T I N E L</text>
+        </svg>
+      </div>
+      <h1 class="title">Sentinel Dashboard</h1>
+      <p class="subtitle">Windows Maintenance <strong>v4.2</strong> — Mathis Martini</p>
+    </div>
+
+    <div class="profiles-grid" id="profiles-grid">
+      <!-- Profiles loaded dynamically -->
+    </div>
+
+    <div class="custom-panel" id="custom-panel">
+      <div class="card">
+        <div class="options-grid" id="options-grid">
+          <!-- Options loaded dynamically -->
+        </div>
+      </div>
+    </div>
+
+    <div class="gaming-panel" id="gaming-panel" hidden>
+      <div class="card gaming-config">
+        <fieldset class="gaming-fieldset">
+          <legend>Mode Gaming</legend>
+          <div class="gaming-mode-grid">
+            <label class="gaming-mode-option">
+              <input type="radio" name="gaming-mode" value="Audit" checked>
+              <span class="gaming-mode-card">
+                <span class="gaming-mode-title">🔎 Audit</span>
+                <span class="gaming-mode-desc">Analyse la configuration sans rien modifier.</span>
+              </span>
+            </label>
+            <label class="gaming-mode-option">
+              <input type="radio" name="gaming-mode" value="Enable">
+              <span class="gaming-mode-card">
+                <span class="gaming-mode-title">⚡ Optimiser</span>
+                <span class="gaming-mode-desc">Active Game Mode, coupe Game DVR et ajuste l’énergie sur desktop.</span>
+              </span>
+            </label>
+            <label class="gaming-mode-option">
+              <input type="radio" name="gaming-mode" value="Restore">
+              <span class="gaming-mode-card">
+                <span class="gaming-mode-title">↩️ Restaurer</span>
+                <span class="gaming-mode-desc">Restaure automatiquement la dernière sauvegarde Gaming.</span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+        <p class="gaming-mode-help" id="gaming-mode-help" aria-live="polite">
+          Audit en lecture seule : aucun paramètre système n’est modifié.
+        </p>
+        <p class="gaming-safety-note" role="note">
+          <span aria-hidden="true">🛡️</span>
+          <span><strong>Protections préservées :</strong> Sentinel ne modifie ni Microsoft Defender, ni VBS, ni HAGS, ni les services Xbox. Game DVR peut être restauré ensuite.</span>
+        </p>
+      </div>
+    </div>
+
+    <div class="launch-area">
+      <button class="btn-launch" id="btn-launch" type="button" disabled>
+        <span class="pulse-ring"></span>
+        <span>🚀</span>
+        <span id="launch-text">Sélectionnez un profil</span>
+      </button>
+    </div>
+
+    <div class="last-run" id="last-run-info">
+      <!-- Last run info loaded dynamically -->
+    </div>
+
+    <div style="text-align:center;margin-top:0.5rem">
+      <button class="btn" id="btn-demo" type="button" style="opacity:0.4;font-size:0.7rem">🧪 Demo Mode (test UI)</button>
+    </div>
+
+  </div>
+
+  <!-- ==================== SCREEN 2: EXECUTION ==================== -->
+  <div class="screen" id="screen-running">
+
+    <div class="header">
+      <h1 class="title" id="running-title">Maintenance en cours...</h1>
+      <p class="subtitle" id="running-profile">Profil: —</p>
+    </div>
+
+    <div class="card progress-header" id="progress-card" role="progressbar" aria-label="Progression de la maintenance" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="progress-circle">
+        <svg viewBox="0 0 140 140">
+          <circle class="track" cx="70" cy="70" r="65"></circle>
+          <circle class="fill" id="progress-fill" cx="70" cy="70" r="65"></circle>
+        </svg>
+        <div class="progress-pct" id="progress-pct">0%</div>
+      </div>
+      <div class="progress-info">
+        <div class="progress-title" id="current-section">Initialisation...</div>
+        <div class="progress-step" id="current-step">En attente...</div>
+        <div class="progress-bar-outer">
+          <div class="progress-bar-inner" id="progress-bar"></div>
+        </div>
+        <div class="counters" id="counters">
+          <span class="counter counter-ok">✅ <span id="count-ok">0</span></span>
+          <span class="counter counter-warn">⚠️ <span id="count-warn">0</span></span>
+          <span class="counter counter-err">❌ <span id="count-err">0</span></span>
+          <span class="counter counter-skip">⏭️ <span id="count-skip">0</span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-title">📋 Étapes</div>
+    <div class="steps-grid" id="steps-grid">
+      <!-- Steps added dynamically -->
+    </div>
+
+    <div class="console-panel">
+      <div class="console-header">
+        <span class="console-title">
+          <span class="console-dot" id="console-dot"></span>
+          Terminal
+        </span>
+        <button class="btn" id="btn-toggle-console" type="button" aria-controls="console-body" aria-expanded="true">Afficher/masquer</button>
+      </div>
+      <div class="console-body" id="console-body" role="log" aria-label="Journal de maintenance">
+        <!-- Logs appended dynamically -->
+      </div>
+    </div>
+
+    <div class="actions-bar">
+      <button class="btn btn-danger" id="btn-stop" type="button" disabled>⏹ Arrêter</button>
+    </div>
+
+  </div>
+
+  <!-- ==================== SCREEN 3: RESULTS DASHBOARD ==================== -->
+  <div class="screen" id="screen-results">
+
+    <div class="header">
+      <h1 class="title">Maintenance terminée</h1>
+      <p class="subtitle" id="results-subtitle">—</p>
+      <p class="run-outcome" id="run-outcome" role="status">—</p>
+    </div>
+
+    <!-- Score Gauge -->
+    <div class="card score-section" id="score-section">
+      <div class="gauge-wrapper">
+        <svg viewBox="0 0 180 180">
+          <circle class="gauge-track-bg" cx="90" cy="90" r="80"></circle>
+          <circle class="gauge-fill-animated" id="gauge-fill" cx="90" cy="90" r="80"></circle>
+        </svg>
+        <div class="gauge-score-text">
+          <div class="gauge-number" id="gauge-number">—</div>
+          <div class="gauge-label-text">SCORE GLOBAL</div>
+          <div class="gauge-status-text" id="gauge-status">—</div>
+        </div>
+      </div>
+      <div class="sub-scores" id="sub-scores">
+        <!-- Sub-score cards -->
+      </div>
+    </div>
+
+    <!-- System Meta -->
+    <div class="section-title">🖥️ Système</div>
+    <div class="meta-grid" id="meta-grid">
+      <!-- System info cards -->
+    </div>
+
+    <!-- Security Findings -->
+    <div id="findings-section" style="display:none">
+      <div class="section-title" id="findings-title">🛡️ Findings sécurité</div>
+      <div class="card" style="padding: 1rem;">
+        <div id="findings-list"></div>
+      </div>
+    </div>
+
+    <!-- IOC -->
+    <div id="ioc-section" style="display:none">
+      <div class="section-title" id="ioc-title">🚨 Indicateurs de compromission</div>
+      <div class="card" style="padding: 0;">
+        <table id="ioc-table">
+          <caption class="sr-only">Indicateurs de compromission détectés</caption>
+          <thead><tr><th>Sévérité</th><th>Type</th><th>Indicateur</th><th>Détail</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Timeline -->
+    <div class="section-title">⏱️ Timeline d'exécution</div>
+    <div class="card">
+      <div class="timeline-items" id="timeline-items">
+        <!-- Timeline items -->
+      </div>
+    </div>
+
+    <!-- Results Table -->
+    <div class="section-title" id="results-table-title">📋 Résultats détaillés</div>
+    <div class="card results-card">
+      <div class="results-controls">
+        <label class="sr-only" for="results-search">Rechercher dans les résultats</label>
+        <input type="search" class="search-input" id="results-search" placeholder="🔍 Rechercher...">
+        <button class="filter-btn active" type="button" data-filter="all">Tous</button>
+        <button class="filter-btn" type="button" data-filter="OK">✅ OK</button>
+        <button class="filter-btn" type="button" data-filter="WARN">⚠️ Warn</button>
+        <button class="filter-btn" type="button" data-filter="ERROR">❌ Err</button>
+        <button class="filter-btn" type="button" data-filter="INFO">ℹ️ Info</button>
+        <button class="filter-btn" type="button" data-filter="SKIP">⏭️ Skip</button>
+      </div>
+      <table id="results-table">
+        <caption class="sr-only">Résultats détaillés de la maintenance</caption>
+        <thead><tr><th style="width:40%">Opération</th><th>Résultat</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <!-- Actions -->
+    <div class="actions-bar">
+      <button class="btn" type="button" style="display:none; background: #eab308; color: #111;" id="btn-autofix">🛠️ Relancer l’audit avec Auto-Fix</button>
+      <button class="btn btn-accent" type="button" id="btn-new-run">🔄 Nouvelle maintenance</button>
+      <button class="btn" type="button" id="btn-export">📄 Exporter JSON</button>
+      <button class="btn" type="button" id="btn-copy-findings">📋 Copier findings</button>
+    </div>
+
+  </div>
+
+  <div class="footer">
+    Sentinel Dashboard v4.2 — Mathis Martini — <span id="footer-time"></span>
+  </div>
+
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# Donnees locales et rapports pouvant contenir des informations machine
+/logs/
+
+# Environnements et dependances regenerees
+/venv/
+node_modules/
+__pycache__/
+*.py[cod]
+
+# Experiences personnelles hors projet
+/test.py
+/QR_Daytona_*.png
+
+# Fichiers systeme et temporaires
+.DS_Store
+Thumbs.db
+*.tmp
+*.log

@@ -1,0 +1,1580 @@
+/* ============================================================
+   SENTINEL DASHBOARD v4.2 — Design System
+   Windows Maintenance — Mathis Martini
+   ============================================================ */
+
+/* ============================================================
+   CSS VARIABLES
+   ============================================================ */
+:root {
+  --bg: #06070b;
+  --bg-card: rgba(18, 20, 30, 0.85);
+  --bg-glass: rgba(22, 24, 38, 0.65);
+  --bg-elev: #1a1d2e;
+  --bg-input: #0d0f18;
+  --border: rgba(255, 255, 255, 0.06);
+  --border-glow: rgba(0, 212, 170, 0.15);
+  --text: #e8eaf0;
+  --text-dim: #9ca3af;
+  --text-mute: #5a5f72;
+  --accent: #00d4aa;
+  --accent-dim: rgba(0, 212, 170, 0.12);
+  --blue: #60a5fa;
+  --amber: #f59e0b;
+  --red: #ef4444;
+  --pink: #fb7185;
+  --purple: #a78bfa;
+  --green: #34d399;
+  --cyan: #22d3ee;
+  --grad-hero: linear-gradient(135deg, #00d4aa 0%, #60a5fa 40%, #a78bfa 80%, #fb7185 100%);
+  --grad-dark: linear-gradient(145deg, #0d0f18 0%, #12141e 100%);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 32px rgba(0, 0, 0, 0.4);
+  --shadow-glow: 0 0 40px rgba(0, 212, 170, 0.08);
+  --radius: 14px;
+  --radius-sm: 10px;
+  --radius-xs: 6px;
+}
+
+/* ============================================================
+   RESET & BASE
+   ============================================================ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 15px;
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: 'Inter', -apple-system, 'Segoe UI', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+  min-height: 100vh;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Ambient background glow */
+body::before {
+  content: '';
+  position: fixed;
+  top: -20%;
+  left: -10%;
+  width: 60%;
+  height: 60%;
+  background: radial-gradient(ellipse, rgba(0, 212, 170, 0.06), transparent 60%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+body::after {
+  content: '';
+  position: fixed;
+  bottom: -20%;
+  right: -10%;
+  width: 50%;
+  height: 50%;
+  background: radial-gradient(ellipse, rgba(96, 165, 250, 0.04), transparent 60%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ============================================================
+   LAYOUT
+   ============================================================ */
+.app {
+  position: relative;
+  z-index: 1;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 2rem 2.5rem;
+  min-height: 100vh;
+}
+
+.connection-status {
+  position: sticky;
+  top: 0.75rem;
+  z-index: 20;
+  width: fit-content;
+  margin: 0 0 1rem auto;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(13, 15, 24, 0.94);
+  color: var(--text-dim);
+  font: 0.72rem 'JetBrains Mono', Consolas, monospace;
+  box-shadow: var(--shadow-sm);
+}
+
+.connection-status.connected {
+  border-color: rgba(52, 211, 153, 0.3);
+  color: var(--green);
+}
+
+.connection-status.disconnected {
+  border-color: rgba(239, 68, 68, 0.3);
+  color: var(--red);
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+/* ============================================================
+   SCREEN MANAGEMENT (3 screens: launcher, running, results)
+   ============================================================ */
+.screen {
+  display: none;
+  animation: fadeSlideIn 0.5s ease-out;
+}
+
+.screen.active {
+  display: block;
+}
+
+@keyframes fadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ============================================================
+   HEADER
+   ============================================================ */
+.header {
+  text-align: center;
+  margin-bottom: 3rem;
+  position: relative;
+}
+
+.logo {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.65rem;
+  letter-spacing: 2px;
+  color: var(--accent);
+  opacity: 0.6;
+  line-height: 1.2;
+  white-space: pre;
+  margin-bottom: 1rem;
+}
+
+.title {
+  font-size: 2.8rem;
+  font-weight: 900;
+  letter-spacing: -1.5px;
+  background: var(--grad-hero);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  margin-bottom: 0.4rem;
+}
+
+.subtitle {
+  font-size: 1rem;
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+.subtitle strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.run-outcome {
+  max-width: 720px;
+  margin: 0.75rem auto 0;
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--radius-xs);
+  color: var(--text-dim);
+  font-size: 0.82rem;
+}
+
+.outcome-success {
+  background: rgba(52, 211, 153, 0.08);
+  color: var(--green);
+}
+
+.outcome-partial,
+.outcome-timedout,
+.outcome-stopped {
+  background: rgba(245, 158, 11, 0.08);
+  color: var(--amber);
+}
+
+.outcome-failed {
+  background: rgba(239, 68, 68, 0.08);
+  color: var(--red);
+}
+
+/* ============================================================
+   GLASSMORPHISM CARDS
+   ============================================================ */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card:hover {
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: var(--shadow-sm);
+}
+
+.card-glow {
+  position: relative;
+  overflow: hidden;
+}
+
+.card-glow::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--grad-hero);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.card-glow:hover::before {
+  opacity: 1;
+}
+
+/* ============================================================
+   PROFILE CARDS (Launcher Screen)
+   ============================================================ */
+.profiles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1.2rem;
+  margin-bottom: 2rem;
+}
+
+.profile-card {
+  padding: 1.8rem;
+  cursor: pointer;
+  width: 100%;
+  appearance: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  position: relative;
+  overflow: hidden;
+  transition: all 0.25s ease;
+}
+
+.profile-card:focus-visible,
+.btn:focus-visible,
+.btn-launch:focus-visible,
+.filter-btn:focus-visible,
+.search-input:focus-visible {
+  outline: 3px solid rgba(96, 165, 250, 0.7);
+  outline-offset: 3px;
+}
+
+.load-error {
+  grid-column: 1 / -1;
+  padding: 2rem;
+  color: var(--red);
+  text-align: center;
+}
+
+.profile-card::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--profile-color, var(--accent));
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.profile-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+}
+
+.profile-card:hover::after {
+  opacity: 1;
+}
+
+.profile-card.selected {
+  border-color: var(--profile-color, var(--accent));
+  box-shadow: 0 0 0 1px var(--profile-color, var(--accent)), 0 8px 32px rgba(0, 212, 170, 0.12);
+}
+
+.profile-card.selected::after {
+  opacity: 1;
+}
+
+.profile-icon {
+  font-size: 2.5rem;
+  margin-bottom: 0.8rem;
+  display: block;
+}
+
+.profile-name {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 0.3rem;
+}
+
+.profile-desc {
+  font-size: 0.82rem;
+  color: var(--text-dim);
+  margin-bottom: 0.6rem;
+  line-height: 1.4;
+}
+
+.profile-details {
+  font-size: 0.72rem;
+  color: var(--text-mute);
+  font-family: 'JetBrains Mono', monospace;
+  line-height: 1.3;
+}
+
+.profile-estimate {
+  display: inline-block;
+  margin-top: 0.6rem;
+  padding: 3px 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 20px;
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* ============================================================
+   CUSTOM OPTIONS
+   ============================================================ */
+.custom-panel {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.4s ease, opacity 0.3s ease;
+  opacity: 0;
+}
+
+.custom-panel.open {
+  max-height: 600px;
+  opacity: 1;
+}
+
+.options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.8rem;
+  padding: 1.5rem;
+}
+
+.option-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.7rem 1rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+
+.option-toggle:hover {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.toggle-switch {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.toggle-switch input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.toggle-switch input:focus-visible + .toggle-track {
+  outline: 3px solid rgba(96, 165, 250, 0.7);
+  outline-offset: 3px;
+}
+
+.toggle-track {
+  position: absolute;
+  inset: 0;
+  background: #2a2d3e;
+  border-radius: 11px;
+  transition: background 0.25s;
+  cursor: pointer;
+}
+
+.toggle-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform 0.25s;
+}
+
+.toggle-switch input:checked+.toggle-track {
+  background: var(--accent);
+}
+
+/* ============================================================
+   GAMING OPTIONS
+   ============================================================ */
+.gaming-panel[hidden] {
+  display: none;
+}
+
+.gaming-panel {
+  margin-bottom: 2rem;
+}
+
+.gaming-config {
+  padding: 1.5rem;
+}
+
+.gaming-fieldset {
+  min-inline-size: 0;
+  border: 0;
+}
+
+.gaming-fieldset legend {
+  margin-bottom: 0.9rem;
+  color: var(--cyan);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.gaming-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.8rem;
+}
+
+.gaming-mode-option {
+  position: relative;
+  cursor: pointer;
+}
+
+.gaming-mode-option > input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.gaming-mode-card {
+  display: flex;
+  min-height: 112px;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s, transform 0.2s;
+}
+
+.gaming-mode-option:hover .gaming-mode-card {
+  border-color: rgba(34, 211, 238, 0.35);
+  transform: translateY(-2px);
+}
+
+.gaming-mode-option > input:checked + .gaming-mode-card {
+  border-color: var(--cyan);
+  background: rgba(34, 211, 238, 0.08);
+  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.22);
+}
+
+.gaming-mode-option > input:focus-visible + .gaming-mode-card {
+  outline: 3px solid rgba(96, 165, 250, 0.7);
+  outline-offset: 3px;
+}
+
+.gaming-mode-title {
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.gaming-mode-desc {
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.gaming-mode-help {
+  margin-top: 1rem;
+  color: var(--cyan);
+  font-size: 0.78rem;
+}
+
+.gaming-safety-note {
+  display: flex;
+  gap: 0.65rem;
+  margin-top: 0.8rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid rgba(52, 211, 153, 0.22);
+  border-radius: var(--radius-sm);
+  background: rgba(52, 211, 153, 0.07);
+  color: var(--text-dim);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.gaming-safety-note strong {
+  color: var(--green);
+}
+
+.toggle-switch input:checked+.toggle-track::after {
+  transform: translateX(18px);
+}
+
+.option-label {
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+/* ============================================================
+   LAUNCH BUTTON
+   ============================================================ */
+.launch-area {
+  text-align: center;
+  margin: 2.5rem 0;
+}
+
+.btn-launch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 1rem 3rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #06070b;
+  background: var(--grad-hero);
+  border: none;
+  border-radius: 50px;
+  cursor: pointer;
+  letter-spacing: 0.5px;
+  box-shadow: 0 4px 24px rgba(0, 212, 170, 0.3);
+  transition: all 0.3s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-launch:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 40px rgba(0, 212, 170, 0.4);
+}
+
+.btn-launch:active {
+  transform: scale(0.97);
+}
+
+.btn-launch:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.btn-launch .pulse-ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: 50px;
+  border: 2px solid var(--accent);
+  animation: pulseRing 2s ease-out infinite;
+  pointer-events: none;
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+
+  100% {
+    transform: scale(1.15);
+    opacity: 0;
+  }
+}
+
+/* ============================================================
+   LAST RUN INFO
+   ============================================================ */
+.last-run {
+  text-align: center;
+  padding: 1.2rem;
+  color: var(--text-mute);
+  font-size: 0.8rem;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.last-run .score-pill {
+  display: inline-block;
+  padding: 2px 12px;
+  border-radius: 20px;
+  font-weight: 700;
+  font-size: 0.85rem;
+  margin-left: 0.5rem;
+}
+
+/* ============================================================
+   EXECUTION SCREEN
+   ============================================================ */
+
+/* Global progress */
+.progress-header {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  margin-bottom: 2rem;
+  padding: 2rem;
+}
+
+.progress-circle {
+  position: relative;
+  width: 160px;
+  height: 160px;
+  flex-shrink: 0;
+}
+
+.progress-circle svg {
+  width: 160px;
+  height: 160px;
+  transform: rotate(-90deg);
+  overflow: visible;
+}
+
+.progress-circle .track {
+  fill: none;
+  stroke: #1a1d2e;
+  stroke-width: 10;
+}
+
+.progress-circle .fill {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 10;
+  stroke-linecap: round;
+  stroke-dasharray: 408.4;
+  stroke-dashoffset: 408.4;
+  transition: stroke-dashoffset 0.8s ease;
+  filter: drop-shadow(0 0 8px var(--accent));
+}
+
+.progress-pct {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 2.2rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.progress-info {
+  flex: 1;
+}
+
+.progress-title {
+  font-size: 1.4rem;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.progress-step {
+  font-size: 0.9rem;
+  color: var(--text-dim);
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.progress-bar-outer {
+  width: 100%;
+  height: 6px;
+  background: #1a1d2e;
+  border-radius: 3px;
+  margin-top: 1rem;
+  overflow: hidden;
+}
+
+.progress-bar-inner {
+  height: 100%;
+  background: var(--grad-hero);
+  border-radius: 3px;
+  width: 0%;
+  transition: width 0.6s ease;
+}
+
+/* Counters */
+.counters {
+  display: flex;
+  gap: 1rem;
+  margin-top: 1rem;
+  flex-wrap: wrap;
+}
+
+.counter {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.8rem;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 20px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.counter-ok {
+  color: var(--accent);
+}
+
+.counter-warn {
+  color: var(--amber);
+}
+
+.counter-err {
+  color: var(--red);
+}
+
+.counter-skip {
+  color: var(--text-mute);
+}
+
+/* Steps list */
+.steps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 0.8rem;
+  margin: 1.5rem 0;
+}
+
+.step-item {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.9rem 1.2rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  animation: stepSlideIn 0.3s ease-out;
+}
+
+@keyframes stepSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.step-icon {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  flex-shrink: 0;
+  font-size: 0.85rem;
+}
+
+.step-icon.running {
+  background: rgba(0, 212, 170, 0.15);
+  color: var(--accent);
+  animation: spin 1.2s linear infinite;
+}
+
+.step-icon.done {
+  background: rgba(0, 212, 170, 0.15);
+  color: var(--accent);
+}
+
+.step-icon.failed {
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--red);
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.step-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.step-name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.step-category {
+  font-size: 0.68rem;
+  color: var(--text-mute);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.step-duration {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  color: var(--text-mute);
+  flex-shrink: 0;
+}
+
+/* Live log console */
+.console-panel {
+  margin-top: 1.5rem;
+}
+
+.console-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7rem 1rem;
+  background: var(--bg-elev);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  border: 1px solid var(--border);
+  border-bottom: none;
+}
+
+.console-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.console-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: blink 1.2s infinite;
+}
+
+@keyframes blink {
+
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.console-body {
+  max-height: 300px;
+  overflow-y: auto;
+  background: #080a12;
+  border: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  padding: 0.8rem 1rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.console-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.console-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.console-body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+}
+
+.log-line {
+  color: var(--text-dim);
+}
+
+.log-line.log-OK {
+  color: var(--accent);
+}
+
+.log-line.log-WARN {
+  color: var(--amber);
+}
+
+.log-line.log-ERROR {
+  color: var(--red);
+}
+
+.log-line.log-TITLE {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.log-line.log-STEP {
+  color: var(--cyan);
+}
+
+.log-line.log-DEBUG {
+  color: var(--text-mute);
+  opacity: 0.6;
+}
+
+/* ============================================================
+   RESULTS SCREEN / DASHBOARD
+   ============================================================ */
+
+/* Score gauge */
+.score-section {
+  display: flex;
+  align-items: center;
+  gap: 2.5rem;
+  padding: 2.5rem;
+  margin-bottom: 2rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.gauge-wrapper {
+  position: relative;
+  width: 200px;
+  height: 200px;
+}
+
+.gauge-wrapper svg {
+  width: 200px;
+  height: 200px;
+  transform: rotate(-90deg);
+  overflow: visible;
+}
+
+.gauge-track-bg {
+  fill: none;
+  stroke: #1a1d2e;
+  stroke-width: 14;
+}
+
+.gauge-fill-animated {
+  fill: none;
+  stroke-width: 14;
+  stroke-linecap: round;
+  stroke-dasharray: 502.6;
+  stroke-dashoffset: 502.6;
+  transition: stroke-dashoffset 1.5s ease, stroke 0.5s;
+  filter: drop-shadow(0 0 12px currentColor);
+}
+
+.gauge-score-text {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+
+.gauge-number {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 3.2rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.gauge-label-text {
+  font-size: 0.75rem;
+  color: var(--text-mute);
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  margin-top: 0.3rem;
+}
+
+.gauge-status-text {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin-top: 0.2rem;
+}
+
+/* Sub-scores */
+.sub-scores {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1rem;
+  flex: 1;
+  min-width: 300px;
+}
+
+.sub-score-card {
+  padding: 1.2rem 1.5rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.sub-score-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--score-color, var(--accent));
+}
+
+.sub-score-label {
+  font-size: 0.7rem;
+  color: var(--text-mute);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  margin-bottom: 0.3rem;
+}
+
+.sub-score-value {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 2.4rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--score-color, var(--accent));
+}
+
+.sub-score-bar {
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 2px;
+  margin-top: 0.6rem;
+  overflow: hidden;
+}
+
+.sub-score-bar-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--score-color, var(--accent));
+  transition: width 1s ease;
+}
+
+/* ============================================================
+   META INFO GRID
+   ============================================================ */
+.meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.8rem;
+  margin-bottom: 2rem;
+}
+
+.meta-item {
+  padding: 0.9rem 1.1rem;
+}
+
+.meta-key {
+  font-size: 0.65rem;
+  color: var(--text-mute);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+}
+
+.meta-value {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-top: 0.2rem;
+  font-family: 'JetBrains Mono', monospace;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+/* ============================================================
+   SECTION HEADERS
+   ============================================================ */
+.section-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 2.5rem 0 1rem;
+  padding-left: 1rem;
+  border-left: 3px solid var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* ============================================================
+   RESULTS TABLE
+   ============================================================ */
+.results-card {
+  padding: 0;
+}
+
+.results-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 180px;
+  padding: 0.5rem 1rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 0.85rem;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.search-input:focus {
+  border-color: var(--accent);
+}
+
+.search-input::placeholder {
+  color: var(--text-mute);
+}
+
+.filter-btn {
+  padding: 0.4rem 0.9rem;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 500;
+  transition: all 0.15s;
+}
+
+.filter-btn:hover {
+  border-color: rgba(255, 255, 255, 0.15);
+  color: var(--text);
+}
+
+.filter-btn.active {
+  background: var(--accent);
+  color: #06070b;
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+thead th {
+  text-align: left;
+  padding: 0.65rem 1rem;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--text-mute);
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.02);
+  border-bottom: 1px solid var(--border);
+}
+
+tbody td {
+  padding: 0.6rem 1rem;
+  font-size: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.status-ok {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.status-warn {
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.status-err {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.status-info {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.status-skip {
+  color: var(--text-mute);
+}
+
+/* ============================================================
+   FINDINGS
+   ============================================================ */
+.finding-item {
+  padding: 0.8rem 1rem;
+  margin-bottom: 0.5rem;
+  background: rgba(10, 12, 20, 0.6);
+  border: 1px solid var(--border);
+  border-left: 3px solid;
+  border-radius: var(--radius-xs);
+}
+
+.finding-item.sev-critical {
+  border-left-color: var(--red);
+}
+
+.finding-item.sev-high {
+  border-left-color: var(--amber);
+}
+
+.finding-item.sev-medium {
+  border-left-color: #fbbf24;
+}
+
+.finding-item.sev-low {
+  border-left-color: var(--blue);
+}
+
+.finding-item.sev-info {
+  border-left-color: var(--text-mute);
+}
+
+.sev-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 4px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin-right: 0.5rem;
+}
+
+.badge-critical {
+  background: var(--red);
+  color: #fff;
+}
+
+.badge-high {
+  background: var(--amber);
+  color: #111;
+}
+
+.badge-medium {
+  background: #fbbf24;
+  color: #111;
+}
+
+.badge-low {
+  background: var(--blue);
+  color: #fff;
+}
+
+.badge-info {
+  background: #4b5563;
+  color: #fff;
+}
+
+.finding-title {
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.finding-detail {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  margin-top: 0.3rem;
+  font-family: 'JetBrains Mono', monospace;
+  word-break: break-all;
+}
+
+.finding-category {
+  font-size: 0.65rem;
+  color: var(--text-mute);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 2px 8px;
+  border-radius: 12px;
+  margin-left: 0.5rem;
+}
+
+/* ============================================================
+   TIMELINE
+   ============================================================ */
+.timeline-items {
+  display: grid;
+  gap: 0.3rem;
+  padding: 1rem;
+}
+
+.tl-item {
+  display: grid;
+  grid-template-columns: 1fr 90px 3fr 70px;
+  gap: 0.8rem;
+  align-items: center;
+  font-size: 0.82rem;
+  padding: 0.3rem 0;
+}
+
+.tl-name {
+  font-weight: 500;
+}
+
+.tl-cat {
+  font-size: 0.65rem;
+  color: var(--text-mute);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  text-align: center;
+}
+
+.tl-bar {
+  height: 14px;
+  background: #0f1118;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.tl-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+
+.tl-fill.tl-done {
+  background: var(--accent);
+}
+
+.tl-fill.tl-failed {
+  background: var(--red);
+}
+
+.tl-dur {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  color: var(--text-mute);
+  text-align: right;
+}
+
+/* ============================================================
+   DISK BARS
+   ============================================================ */
+.disk-bar-bg {
+  height: 22px;
+  background: #0f1118;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.disk-bar-fill {
+  height: 100%;
+  border-radius: 5px;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #06070b;
+  line-height: 22px;
+  min-width: 30px;
+  transition: width 0.6s ease;
+}
+
+/* ============================================================
+   BUTTONS (actions)
+   ============================================================ */
+.btn {
+  padding: 0.5rem 1.2rem;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 500;
+  transition: all 0.15s;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.btn:hover {
+  border-color: rgba(255, 255, 255, 0.15);
+  color: var(--text);
+}
+
+.btn-accent {
+  background: var(--accent);
+  color: #06070b;
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.btn-accent:hover {
+  background: #00e8bb;
+  border-color: #00e8bb;
+  color: #06070b;
+}
+
+.btn-danger {
+  border-color: rgba(239, 68, 68, 0.3);
+  color: var(--red);
+}
+
+.btn-danger:hover {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: var(--red);
+}
+
+.btn:disabled,
+.btn-launch:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+  transform: none;
+}
+
+.actions-bar {
+  display: flex;
+  gap: 0.8rem;
+  margin-top: 2rem;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+/* ============================================================
+   FOOTER
+   ============================================================ */
+.footer {
+  margin-top: 3rem;
+  padding: 1.5rem 0;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  color: var(--text-mute);
+  font-size: 0.72rem;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* ============================================================
+   ANIMATIONS & UTILITIES
+   ============================================================ */
+.animate-in {
+  animation: fadeSlideIn 0.4s ease-out;
+}
+
+.shimmer {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.04), transparent);
+  background-size: 200% 100%;
+  animation: shimmerAnim 2s infinite;
+}
+
+@keyframes shimmerAnim {
+  0% {
+    background-position: -200% 0;
+  }
+
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.spin {
+  animation: spin 1.2s linear infinite;
+}
+
+/* ============================================================
+   RESPONSIVE
+   ============================================================ */
+@media (max-width: 768px) {
+  .app {
+    padding: 1rem;
+  }
+
+  .title {
+    font-size: 2rem;
+  }
+
+  .profiles-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .score-section {
+    flex-direction: column;
+  }
+
+  .sub-scores {
+    grid-template-columns: 1fr;
+  }
+
+  .tl-item {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+
+  .steps-grid {
+    grid-template-columns: 1fr;
+  }
+}

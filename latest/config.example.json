@@ -1,0 +1,128 @@
+{
+    "_comment": "Configuration optionnelle pour Windows-Maintenance-v4 - Renommer en config.json et passer en parametre via -ConfigFile",
+
+    "general": {
+        "logRetentionDays": 30,
+        "historyMaxEntries": 30,
+        "timeoutMinutes": 60,
+        "logDir": "C:\\MaintenanceLogs",
+        "autoOpenReport": true
+    },
+
+    "_sectionsComment": "Les clés sections pilotent le profil Custom. Full active les sections de maintenance mais pas Gaming; Quick coupe updates/defrag; Security ne lance que les audits de sécurité; Gaming ne lance que sa section dédiée.",
+    "sections": {
+        "integrity": true,
+        "smart": true,
+        "battery": true,
+        "diskSpace": true,
+        "reliability": true,
+        "security": true,
+        "cis": true,
+        "ioc": true,
+        "threatHistory": true,
+        "smbAudit": true,
+        "rdpAudit": true,
+        "performance": true,
+        "updates": true,
+        "cleanup": true,
+        "browserCache": true,
+        "defrag": true,
+        "network": true,
+        "gaming": false
+    },
+
+    "cleanup": {
+        "_optInComment": "emptyRecycleBin supprime définitivement le contenu de la corbeille; laisser false sauf choix explicite.",
+        "customTempPaths": [
+            "%LOCALAPPDATA%\\Microsoft\\Teams\\Cache",
+            "%LOCALAPPDATA%\\Slack\\Cache",
+            "%LOCALAPPDATA%\\Discord\\Cache",
+            "%LOCALAPPDATA%\\Packages\\Microsoft.WindowsStore_8wekyb3d8bbwe\\LocalCache"
+        ],
+        "minimumFreeSpaceGB": 20,
+        "maximumUsedSpacePercent": 90,
+        "minimumItemAgeHours": 24,
+        "windowsUpdateCacheMinimumAgeHours": 168,
+        "skipSystemTemp": false,
+        "allowCustomPathsOutsideUserProfile": false,
+        "includeDiagnosticArtifacts": false,
+        "diagnosticArtifactsMinimumAgeHours": 168,
+        "emptyRecycleBin": false,
+        "browserCacheMinimumAgeHours": 1
+    },
+
+    "security": {
+        "_expectedLocalAdminsComment": "Comptes locaux supplémentaires autorisés; le compte administrateur intégré (RID 500) et l'utilisateur courant sont déjà reconnus.",
+        "expectedLocalAdmins": [],
+        "createRestorePointBeforeAutoFix": true,
+        "allowAutoFixWithoutBackup": false,
+        "threatHistoryDays": 30,
+        "scheduledTaskWhitelist": [],
+        "expectedSmbShares": [],
+        "customIocPatterns": [
+            "(?i)mimikatz",
+            "(?i)cobaltstrike",
+            "(?i)bloodhound"
+        ]
+    },
+
+    "performance": {
+        "startupWarningThreshold": 15,
+        "startupCriticalThreshold": 30,
+        "memoryUsedThresholdPercent": 90,
+        "commitThresholdPercent": 95,
+        "minimumAvailableMemoryMB": 1024,
+        "pagesInputPerSecondThreshold": 20
+    },
+
+    "gaming": {
+        "_safetyComment": "Le mode Audit est sans changement. Enable doit sauvegarder l'état initial avant toute modification et Restore doit rétablir exactement cette sauvegarde.",
+        "_laptopSafetyComment": "Le plan haute performance reste interdit sur un portable sauf consentement explicite via allowHighPerformanceOnLaptop=true, car il augmente consommation, chaleur et bruit.",
+        "_deliveryOptimizationComment": "La valeur 0 laisse Delivery Optimization inchangé. Une valeur positive est exprimée en Kbit/s puis convertie en KB/s pour la stratégie Windows.",
+        "enableGameMode": true,
+        "disableGameDvr": true,
+        "setHighPerformancePowerPlan": true,
+        "allowHighPerformanceOnLaptop": false,
+        "deliveryOptimizationBackgroundLimitKbps": 0
+    },
+
+    "updates": {
+        "_optInComment": "Pilotes, installation automatique de PSWindowsUpdate et toolchains développeur sont des opt-ins volontairement désactivés.",
+        "includeDrivers": false,
+        "wingetSource": "winget",
+        "installPSWindowsUpdateIfMissing": false,
+        "updateDeveloperToolchains": false,
+        "excludedUpdates": [
+            "Preview",
+            "Insider"
+        ]
+    },
+
+    "network": {
+        "diagnosticTargets": [
+            "8.8.8.8",
+            "1.1.1.1",
+            "9.9.9.9"
+        ],
+        "dnsResolveTargets": [
+            "google.com",
+            "cloudflare.com",
+            "microsoft.com"
+        ],
+        "pingCount": 3,
+        "skipIfRdp": true,
+        "latencyThresholdMs": 100,
+        "packetLossThresholdPercent": 20
+    },
+
+    "reporting": {
+        "prometheusLabels": {
+            "env": "workstation"
+        }
+    },
+
+    "_examples": {
+        "howToUse": "powershell -File Windows-Maintenance-v4.ps1 -Profile Custom -ConfigFile C:\\path\\to\\config.json",
+        "minimalConfig": "Vous pouvez ne definir que les sections que vous voulez override, le reste utilise les defauts"
+    }
+}

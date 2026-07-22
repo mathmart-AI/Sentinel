@@ -1,0 +1,18 @@
+{
+  "name": "sentinel-dashboard",
+  "version": "4.2.0",
+  "description": "Web dashboard for Windows Maintenance v4.2 Sentinel",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js --dev",
+    "check": "node --check server.js && node --check public/app.js",
+    "audit": "npm audit --omit=dev"
+  },
+  "author": "Mathis Martini",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.22.2",
+    "ws": "^8.21.1"
+  }
+}

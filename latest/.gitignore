@@ -1,0 +1,9 @@
+# Node.js
+web/node_modules/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
