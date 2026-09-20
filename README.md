@@ -1,6 +1,8 @@
 # Windows Maintenance v4.2 « Sentinel »
 
-Sentinel est la version active et modulaire du script de maintenance Windows. Il combine diagnostics, maintenance contrôlée, audit de sécurité, score de santé et rapports HTML/JSON/Prometheus. La v3 monolithique reste disponible à la racine pour compatibilité.
+Sentinel est la version active et modulaire du script de maintenance Windows. Il combine diagnostics, maintenance contrôlée, audit de sécurité, score de santé et rapports HTML/JSON/Prometheus.
+
+Voir aussi [l’architecture](docs/ARCHITECTURE.md) et [la recette Windows](docs/VALIDATION.md).
 
 ## Points forts
 
@@ -19,11 +21,14 @@ La baseline CIS-like est un indicateur d’hygiène, pas une certification CIS o
 ## Structure
 
 ```text
-latest/
+maintenance-AI/
 ├── Windows-Maintenance-v4.ps1
 ├── Lancer-Maintenance-v4.bat
 ├── config.example.json
 ├── fix_bom.py
+├── docs/
+│   ├── ARCHITECTURE.md
+│   └── VALIDATION.md
 ├── tests/
 │   ├── Invoke-StaticValidation.ps1
 │   ├── Invoke-CoreSelfTest.ps1
@@ -41,15 +46,26 @@ latest/
 │   └── Reporting.psm1
 └── web/
     ├── server.js
+    ├── lib/                         # Profils, options et flux PowerShell
+    ├── scripts/check.js
+    ├── test/                        # Tests JavaScript et HTTP/WebSocket
     ├── package.json
-    └── public/
+    └── public/                      # app.js, console-view.js, HTML/CSS
 ```
 
 ## Démarrage
 
 ### Dashboard local
 
-Sous Windows, double-cliquer sur `Lancer-Maintenance-v4.bat`. Le lanceur :
+Depuis la racine du dépôt, installer une première fois les dépendances du dashboard avec Node.js/npm :
+
+```powershell
+cd .\web
+npm ci
+cd ..
+```
+
+Sous Windows, double-cliquer ensuite sur `Lancer-Maintenance-v4.bat`. Le lanceur :
 
 - demande l’élévation administrateur ;
 - exige l’empreinte SHA-256 officielle épinglée du binaire Node.js et contrôle aussi sa signature Authenticode ;
@@ -64,7 +80,7 @@ Pour un lancement manuel du dashboard :
 
 ```powershell
 cd .\web
-npm install
+npm ci
 npm start
 ```
 
@@ -250,8 +266,11 @@ powershell -ExecutionPolicy Bypass -File .\tests\Invoke-GamingSelfTest.ps1
 
 cd .\web
 npm run check
+npm test
 npm run audit
 ```
+
+Les tests JavaScript utilisent le runner intégré de Node.js. Ils couvrent les profils, les options, les flux UTF-8, le journal et l’authentification HTTP/WebSocket, sans lancer de maintenance Windows. `npm run check` vérifie tous les fichiers JavaScript hors dépendances.
 
 Tous les fichiers `.ps1` et `.psm1` doivent rester en UTF-8 avec BOM et CRLF pour Windows PowerShell 5.1. La sortie JSON/Prometheus reste volontairement en UTF-8 sans BOM.
 

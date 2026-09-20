@@ -42,6 +42,8 @@
     elapsedTimer: null
   };
 
+  let consoleView = null;
+
   const CUSTOM_OPTIONS = [
     { id: 'skipUpdates',      label: 'Sauter les mises à jour',           default: false },
     { id: 'skipDefrag',       label: 'Sauter la défragmentation',         default: false },
@@ -57,6 +59,7 @@
   // INIT
   // ============================================================
   document.addEventListener('DOMContentLoaded', () => {
+    consoleView = new window.SentinelConsole(document.getElementById('console-body'));
     bindStaticActions();
     setupGamingControls();
     loadProfiles();
@@ -111,6 +114,12 @@
     state.startTime = null;
     if (state.elapsedTimer) clearInterval(state.elapsedTimer);
     state.elapsedTimer = null;
+    consoleView?.clear();
+    document.getElementById('steps-grid').replaceChildren();
+    setText('current-section', 'Initialisation…');
+    setText('current-step', 'En attente…');
+    updateCountersUI();
+    updateProgress();
   }
 
   // ============================================================
@@ -530,11 +539,6 @@
       state.pendingStart = true;
       sessionStorage.removeItem('sentinelRunId');
       
-      // Clear UI
-      document.getElementById('steps-grid').innerHTML = '';
-      document.getElementById('console-body').innerHTML = '';
-      updateCountersUI();
-      updateProgress();
       
       const sent = wsSend({
         type: 'start',
@@ -574,22 +578,7 @@
     };
     state.logs.push(entry);
     if (state.logs.length > 500) state.logs.shift();
-    const body = document.getElementById('console-body');
-    if (!body) return;
-    
-    const div = document.createElement('div');
-    div.className = `log-line log-${entry.level}`;
-    
-    div.textContent = `[${entry.timestamp}] ${entry.message}`;
-    body.appendChild(div);
-    
-    // Auto-scroll
-    body.scrollTop = body.scrollHeight;
-    
-    // Keep max 500 lines
-    while (body.children.length > 500) {
-      body.removeChild(body.firstChild);
-    }
+    consoleView?.append(entry);
   }
 
   function addStep(data) {
@@ -817,10 +806,6 @@
     state.lastSeq = 0;
     state.pendingStart = true;
     sessionStorage.removeItem('sentinelRunId');
-    document.getElementById('steps-grid').innerHTML = '';
-    document.getElementById('console-body').innerHTML = '';
-    updateCountersUI();
-    updateProgress();
     
     const sent = wsSend({
       type: 'start',
@@ -1379,10 +1364,6 @@
     state.activeProfile = 'Demo';
     state.startTime = Date.now();
 
-    document.getElementById('steps-grid').innerHTML = '';
-    document.getElementById('console-body').innerHTML = '';
-    updateCountersUI();
-    updateProgress();
 
     showScreen('running');
     document.getElementById('running-profile').textContent = 'Profil: Demo';

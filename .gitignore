@@ -1,18 +1,31 @@
-# Donnees locales et rapports pouvant contenir des informations machine
-/logs/
-
-# Environnements et dependances regenerees
-/venv/
+# Dépendances et caches régénérables
 node_modules/
 __pycache__/
 *.py[cod]
 
-# Experiences personnelles hors projet
-/test.py
-/QR_Daytona_*.png
+# Configuration personnelle et données de maintenance
+/config.json
+.env
+.env.*
+!.env.example
+/logs/
+/MaintenanceLogs/
+/GamingBackups/
+*.log
+*.tmp
 
-# Fichiers systeme et temporaires
+# Binaire téléchargé par le lanceur
+/web/node.exe
+/web/node.exe.download
+
+# Anciennes données locales exclues du dépôt
+/.codex-backups/
+/archives/
+/latest/
+/docs/HISTORIQUE.md
+/docs/CHANGEMENTS.md
+*.zip
+
+# Fichiers système
 .DS_Store
 Thumbs.db
-*.tmp
-*.log

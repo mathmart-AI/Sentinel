@@ -10,12 +10,17 @@
 
 [CmdletBinding()]
 param(
-    [string]$ProjectRoot = (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)),
+    [string]$ProjectRoot,
     [switch]$SkipNode
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# Résoudre le chemin après la liaison des paramètres : le contexte du script
+# n'est pas encore disponible dans leur expression par défaut sous PS 5.1.
+if (-not $PSBoundParameters.ContainsKey('ProjectRoot')) {
+    $ProjectRoot = Split-Path -Parent $PSScriptRoot
+}
 $failures = [System.Collections.ArrayList]::new()
 
 function Add-ValidationFailure {
@@ -27,7 +32,7 @@ function Add-ValidationFailure {
 $powerShellFiles = @(Get-ChildItem -LiteralPath $ProjectRoot -Recurse -File -ErrorAction Stop |
     Where-Object {
         $_.Extension -in @('.ps1', '.psm1') -and
-        $_.FullName -notmatch '[\\/]node_modules[\\/]'
+        $_.FullName -notmatch '[\\/](node_modules|\.git|\.codex-backups|archives)[\\/]'
     })
 
 foreach ($file in $powerShellFiles) {

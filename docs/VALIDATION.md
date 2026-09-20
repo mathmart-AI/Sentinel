@@ -7,7 +7,7 @@ Ce document décrit le smoke test à exécuter sur un PC Windows de test avant d
 Dans une console PowerShell :
 
 ```powershell
-cd <chemin>\latest
+cd <chemin>\maintenance-AI
 python .\fix_bom.py
 powershell -ExecutionPolicy Bypass -File .\tests\Invoke-StaticValidation.ps1
 powershell -ExecutionPolicy Bypass -File .\tests\Invoke-CoreSelfTest.ps1
@@ -15,7 +15,9 @@ powershell -ExecutionPolicy Bypass -File .\tests\Invoke-CleanupSelfTest.ps1
 powershell -ExecutionPolicy Bypass -File .\tests\Invoke-GamingSelfTest.ps1
 
 cd .\web
+npm ci
 npm run check
+npm test
 npm run audit
 ```
 
@@ -26,14 +28,15 @@ Résultat attendu :
 - tous les scripts en UTF-8 BOM ;
 - aucune vulnérabilité npm connue ;
 - `config.example.json` valide ;
-- syntaxe de `server.js` et `public\app.js` valide.
+- syntaxe de tous les fichiers JavaScript valide ;
+- tests JavaScript et intégration HTTP/WebSocket réussis sans maintenance réelle.
 
 ## 2. Test DryRun
 
 Depuis une console administrateur :
 
 ```powershell
-cd <chemin>\latest
+cd <chemin>\maintenance-AI
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows-Maintenance-v4.ps1 -Profile Full -DryRun -SkipNetworkReset
 ```
 

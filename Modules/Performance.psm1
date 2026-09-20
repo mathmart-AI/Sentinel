@@ -265,8 +265,9 @@ function Invoke-MemoryPressureCheck {
 function Invoke-TopProcessesSnapshot {
     Write-Log "Snapshot top process..." "STEP"
     try {
-        $topCpu = Get-Process | Where-Object { $_.CPU } | Sort-Object CPU -Descending | Select-Object -First 5 -Property ProcessName,CPU,@{N='MemMB';E={[Math]::Round($_.WorkingSet64/1MB,1)}}
-        $topMem = Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 5 -Property ProcessName,@{N='MemMB';E={[Math]::Round($_.WorkingSet64/1MB,1)}}
+        $processes = @(Get-Process)
+        $topCpu = $processes | Where-Object { $_.CPU } | Sort-Object CPU -Descending | Select-Object -First 5 -Property ProcessName,CPU,@{N='MemMB';E={[Math]::Round($_.WorkingSet64/1MB,1)}}
+        $topMem = $processes | Sort-Object WorkingSet64 -Descending | Select-Object -First 5 -Property ProcessName,@{N='MemMB';E={[Math]::Round($_.WorkingSet64/1MB,1)}}
         $state = Get-State
         $state.Metrics.TopCpu = $topCpu
         $state.Metrics.TopMem = $topMem

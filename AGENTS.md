@@ -1,88 +1,53 @@
-# AGENTS.md
+# Consignes de développement — Sentinel
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+## Organisation
 
-## Structure du projet
+La version active, Sentinel v4.2, se trouve à la racine :
 
-Ce dépôt contient deux versions du script de maintenance Windows :
+- `Windows-Maintenance-v4.ps1` : orchestrateur PowerShell.
+- `Lancer-Maintenance-v4.bat` : lanceur du dashboard avec élévation administrateur.
+- `Modules/` : Core, HealthChecks, Security, Performance, Gaming, Network, Cleanup, Updates et Reporting.
+- `web/server.js` : serveur local authentifié et gestion des exécutions.
+- `web/lib/` : profils, validation des options et décodage des sorties.
+- `web/public/` : interface du dashboard.
+- `tests/` et `web/test/` : validations PowerShell et JavaScript.
+- `config.example.json` : configuration de référence.
+- `docs/ARCHITECTURE.md` et `docs/VALIDATION.md` : architecture et recette Windows.
 
-- **Racine** — `Windows-Maintenance-v3.ps1` : version monolithique (1010 lignes), lancée via `Lancer-Maintenance.bat`
-- **`latest/`** — v4 "Sentinel" : version active, modulaire, avec dashboard web
+## Encodage PowerShell
 
-```
-latest/
-├── Windows-Maintenance-v4.ps1      ← Orchestrateur principal
-├── Lancer-Maintenance-v4.bat       ← Lanceur interactif (admin auto)
-├── fix_bom.py                      ← Script de correction encodage (CRITIQUE)
-├── config.example.json
-└── Modules/
-    ├── Core.psm1                   ← State global, logging, lock, timeline, history
-    ├── HealthChecks.psm1           ← DISM, SFC, SMART, batterie, EventLog
-    ├── Security.psm1               ← Firewall, Defender, IOC, benchmark CIS, AutoFix
-    ├── Performance.psm1            ← RAM, power plan, startup, services
-    ├── Network.psm1                ← Diagnostic réseau, reset conditionnel
-    ├── Cleanup.psm1                ← Temp, caches navigateurs, defrag/TRIM
-    ├── Updates.psm1                ← Windows Update, winget, choco, scoop
-    └── Reporting.psm1              ← Dashboard HTML, JSON, Prometheus (.prom)
-└── web/
-    ├── server.js                   ← Backend Node.js + WebSocket (port 3847)
-    ├── package.json
-    └── public/                     ← Frontend du dashboard
-```
-
-## Lancer le script (sur Windows)
+Tous les fichiers `.ps1` et `.psm1` doivent rester en **UTF-8 BOM avec CRLF** pour Windows PowerShell 5.1. Après toute modification PowerShell, exécuter depuis la racine :
 
 ```powershell
-# Via le lanceur interactif (recommandé, auto-élévation admin) :
-.\latest\Lancer-Maintenance-v4.bat
-
-# Directement en PowerShell (doit être exécuté en admin) :
-.\latest\Windows-Maintenance-v4.ps1 -Profile Full
-.\latest\Windows-Maintenance-v4.ps1 -Profile Security -DryRun
-.\latest\Windows-Maintenance-v4.ps1 -Profile Custom -SkipUpdates -SkipDefrag
-
-# v3 (maintenu pour compatibilité) :
-.\Windows-Maintenance-v3.ps1 -DryRun
+python .\fix_bom.py
 ```
 
-## Lancer le dashboard web
+Dans l'orchestrateur, `[Console]::OutputEncoding` doit rester après le bloc `param()`.
 
-```bash
-cd latest/web
-npm install
-npm start        # Démarre sur http://localhost:3847
+## Validation
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Invoke-StaticValidation.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Invoke-CoreSelfTest.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Invoke-CleanupSelfTest.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Invoke-GamingSelfTest.ps1
+
+cd .\web
+npm ci
+npm run check
+npm test
+npm run audit
 ```
 
-Le serveur communique avec PowerShell via WebSocket pour streamer les logs en temps réel.
+Les tests n'exécutent pas de maintenance Windows réelle. Les essais Full, AutoFix et Gaming Enable sont décrits séparément dans la recette Windows.
 
-## Règle critique : encodage UTF-8 BOM
+## Comportements à préserver
 
-**Tous les fichiers `.ps1` et `.psm1` DOIVENT être sauvegardés avec UTF-8 BOM.** Sans BOM, PowerShell 5.1 lit en ANSI, ce qui provoque :
-- Des caractères corrompus sur les accents
-- Des erreurs de syntaxe sur l'art ASCII de la bannière ("Accolade fermante manquante")
-
-Après toute modification d'un fichier PowerShell, exécuter depuis `latest/` :
-
-```bash
-python fix_bom.py
-```
-
-`[Console]::OutputEncoding = [System.Text.Encoding]::UTF8` doit toujours se trouver **après** le bloc `param()` dans l'orchestrateur.
-
-## Architecture v4 — points clés
-
-- **Score santé global (0-100)** : moyenne pondérée de 4 sous-scores (Sécurité 35%, Fiabilité 25%, Stockage 20%, Performance 20%). Pénalités : Critical -25, High -15, Medium -7, Low -3.
-- **Mode AutoFix** (`-AutoFix`) : déclenché depuis le dashboard, corrige automatiquement les failles (pare-feu, UAC, LLMNR, SMBv1). Implémenté dans `Security.psm1`.
-- **Outputs générés** dans `C:\MaintenanceLogs\` : `.html` (dashboard), `.json`, `.prom` (Prometheus), `.log`, `history.json` (30 derniers runs).
-- **Protection contre l'exécution concurrente** : lock file `.maintenance.lock` avec vérification du PID.
-- **Timeout global** configurable (`-TimeoutMinutes`, défaut 60 min) avec saut direct vers la génération du rapport.
-
-## Profils disponibles
-
-| Profil | Description |
-|---|---|
-| `Full` | Tout activé |
-| `Quick` | Sans MAJ ni defrag |
-| `Security` | Audit seul (read-only) |
-| `DryRun` | Simulation, aucune modification |
-| `Custom` | Paramètres manuels |
+- Scores pondérés : Sécurité 35 %, Fiabilité 25 %, Stockage 20 %, Performance 20 %. Pénalités par finding : Critical −25, High −15, Medium −7, Low −3.
+- Profils Full, Quick, Security, Gaming et Custom ; le profil web DryRun correspond à `Full -DryRun`.
+- Security audite par défaut ; les remédiations exigent `-AutoFix` et une sauvegarde préalable.
+- Gaming audite par défaut ; Enable et Restore doivent préserver les protections de sécurité et la réversibilité des réglages.
+- DryRun conserve les écritures de logs, verrou et rapports, mais n'applique pas de maintenance.
+- Le verrou d'exécution concurrente vérifie le PID. Le timeout global est contrôlé entre les étapes.
+- Les rapports vont par défaut dans `C:\MaintenanceLogs\` ; ne pas versionner les rapports, les configurations personnelles, les dépendances installées ou le binaire Node.js téléchargé.
+- Le dashboard écoute sur `127.0.0.1:3847`, exige un jeton et contrôle l'origine des requêtes.

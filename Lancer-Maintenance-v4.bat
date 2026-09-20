@@ -129,7 +129,7 @@ exit /b 1
 :DEPENDENCY_ERROR
 echo.
 echo [!] Express ou ws est introuvable/incompatible.
-echo [!] Executez "npm install" dans le dossier web ou extrayez le package complet.
+echo [!] Executez "npm ci" dans le dossier web pour installer les dependances.
 echo [!] Details : %LOG_FILE%
 echo.
 pause

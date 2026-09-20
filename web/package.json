@@ -6,8 +6,9 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js --dev",
-    "check": "node --check server.js && node --check public/app.js",
-    "audit": "npm audit --omit=dev"
+    "check": "node scripts/check.js",
+    "audit": "npm audit --omit=dev",
+    "test": "node --test"
   },
   "author": "Mathis Martini",
   "license": "MIT",

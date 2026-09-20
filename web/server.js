@@ -12,8 +12,10 @@ const http = require('http');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-const { StringDecoder } = require('string_decoder');
 const { WebSocketServer, WebSocket } = require('ws');
+const PROFILES = require('./lib/profiles');
+const { VALID_PROFILES, isPlainObject, validateOptions, validateProfileOptions, buildPowerShellArguments } = require('./lib/maintenance-options');
+const { MAX_LINE_CHARS, createTextStreamState, feedText, finishText } = require('./lib/text-stream');
 
 const HOST = '127.0.0.1';
 const PORT = Number.parseInt(process.env.SENTINEL_PORT || '3847', 10);
@@ -24,23 +26,8 @@ const LOG_DIR = process.env.SystemDrive
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const ALLOWED_ORIGIN = `http://${HOST}:${PORT}`;
 const MAX_EVENT_CHARS = 256 * 1024;
-const MAX_LINE_CHARS = 256 * 1024;
 const MAX_RUN_EVENTS = 1500;
 const RUN_RETENTION_MS = 10 * 60 * 1000;
-const VALID_PROFILES = new Set(['Full', 'Quick', 'Security', 'Gaming', 'DryRun', 'Custom']);
-const VALID_GAMING_MODES = new Set(['Audit', 'Enable', 'Restore']);
-const BOOLEAN_OPTIONS = new Set([
-  'skipUpdates',
-  'skipDefrag',
-  'skipNetworkReset',
-  'skipBrowserCache',
-  'skipCis',
-  'skipIoc',
-  'forceRAMFlush',
-  'dryRun',
-  'autoFix',
-  'AutoFix'
-]);
 const POWER_SHELL_EVENTS = new Set([
   'section',
   'log',
@@ -142,44 +129,7 @@ app.use(express.static(PUBLIC_DIR, {
 }));
 
 app.get('/api/profiles', (req, res) => {
-  res.json([
-    {
-      id: 'Full', name: 'Full', icon: '🔥', color: '#f59e0b',
-      description: 'Maintenance générale complète, hors profil Gaming',
-      details: 'DISM, SFC, SMART, CIS, IOC, Updates, Cleanup, Defrag, Network',
-      estimate: '20-60 min'
-    },
-    {
-      id: 'Quick', name: 'Quick', icon: '⚡', color: '#00d4aa',
-      description: 'Analyse rapide sans MAJ ni défrag',
-      details: 'Intégrité, SMART, Sécurité, Performance, Nettoyage',
-      estimate: '5-15 min'
-    },
-    {
-      id: 'Security', name: 'Security', icon: '🛡️', color: '#ef4444',
-      description: 'Audit de sécurité ciblé',
-      details: 'CIS Benchmark, IOC Detection, Defender, Firewall, Tâches planifiées',
-      estimate: '3-10 min'
-    },
-    {
-      id: 'Gaming', name: 'Gaming', icon: '🎮', color: '#22d3ee',
-      description: 'Audit, optimisation réversible ou restauration',
-      details: 'Game Mode, plan d’alimentation et capture — Defender, VBS, HAGS et Xbox non modifiés',
-      estimate: '1-5 min'
-    },
-    {
-      id: 'DryRun', name: 'Dry Run', icon: '🧪', color: '#a78bfa',
-      description: 'Simulation complète, aucune modification',
-      details: 'Exécute tout sans rien modifier — idéal pour tester',
-      estimate: '5-15 min'
-    },
-    {
-      id: 'Custom', name: 'Custom', icon: '⚙️', color: '#60a5fa',
-      description: 'Choix manuel des options',
-      details: 'Configurez exactement ce que vous voulez exécuter',
-      estimate: 'Variable'
-    }
-  ]);
+  res.json(PROFILES);
 });
 
 app.get('/api/history', (req, res) => {
@@ -195,14 +145,15 @@ app.get('/api/history', (req, res) => {
 });
 
 app.get('/api/system-info', (req, res) => {
+  const cpus = os.cpus();
   res.json({
     hostname: os.hostname(),
     platform: os.platform(),
     arch: os.arch(),
     totalMemGB: (os.totalmem() / 1073741824).toFixed(1),
     freeMemGB: (os.freemem() / 1073741824).toFixed(1),
-    cpus: os.cpus().length,
-    cpuModel: os.cpus()[0]?.model || 'Unknown',
+    cpus: cpus.length,
+    cpuModel: cpus[0]?.model || 'Unknown',
     uptime: os.uptime()
   });
 });
@@ -316,74 +267,6 @@ wss.on('connection', (ws, req) => {
   ws.on('error', (error) => console.error('[WS] Erreur client:', error.message));
 });
 
-function isPlainObject(value) {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
-}
-
-function validateOptions(value) {
-  if (value === undefined) return {};
-  if (!isPlainObject(value) || Object.keys(value).length > BOOLEAN_OPTIONS.size + 2) {
-    throw new Error('Options invalides.');
-  }
-  const normalized = {};
-  for (const [key, optionValue] of Object.entries(value)) {
-    if (BOOLEAN_OPTIONS.has(key)) {
-      if (typeof optionValue !== 'boolean') throw new Error(`Valeur invalide pour l’option: ${key}`);
-      normalized[key === 'AutoFix' ? 'autoFix' : key] = optionValue;
-      continue;
-    }
-    if (key === 'gamingMode') {
-      if (typeof optionValue !== 'string' || !VALID_GAMING_MODES.has(optionValue)) {
-        throw new Error('gamingMode doit être Audit, Enable ou Restore.');
-      }
-      normalized.gamingMode = optionValue;
-      continue;
-    }
-    if (key === 'gamingBackupFile') {
-      normalized.gamingBackupFile = validateGamingBackupFile(optionValue);
-      continue;
-    }
-    throw new Error(`Option non prise en charge: ${key}`);
-  }
-  return normalized;
-}
-
-function validateGamingBackupFile(value) {
-  const reservedDosStem = typeof value === 'string' ? value.split('.', 1)[0].toUpperCase() : '';
-  if (
-    typeof value !== 'string' ||
-    value.length < 6 ||
-    value.length > 128 ||
-    value.includes('..') ||
-    !/^gaming_backup_\d{8}_\d{6}_\d{3}_[a-f0-9]{32}\.json$/i.test(value) ||
-    path.win32.basename(value) !== value ||
-    path.posix.basename(value) !== value ||
-    /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(reservedDosStem)
-  ) {
-    throw new Error('gamingBackupFile doit être un nom de sauvegarde Gaming généré par Sentinel.');
-  }
-  return path.join(LOG_DIR, 'GamingBackups', value);
-}
-
-function validateProfileOptions(profile, options) {
-  if (Object.prototype.hasOwnProperty.call(options, 'autoFix') && profile !== 'Security') {
-    throw new Error('AutoFix est uniquement accepté avec le profil Security.');
-  }
-  if (profile === 'Gaming') {
-    const unsupported = Object.keys(options).filter((key) => !['gamingMode', 'gamingBackupFile'].includes(key));
-    if (unsupported.length > 0) throw new Error(`Option incompatible avec Gaming: ${unsupported[0]}`);
-    if (!options.gamingMode) options.gamingMode = 'Audit';
-    if (options.gamingBackupFile && options.gamingMode !== 'Restore') {
-      throw new Error('gamingBackupFile est uniquement accepté en mode Restore.');
-    }
-    return options;
-  }
-  if (options.gamingMode || options.gamingBackupFile) {
-    throw new Error('Les options Gaming nécessitent le profil Gaming.');
-  }
-  return options;
-}
-
 function handleMessage(ws, message) {
   if (!isPlainObject(message) || typeof message.type !== 'string' || message.type.length > 32) {
     throw new Error('Format de message invalide.');
@@ -394,7 +277,7 @@ function handleMessage(ws, message) {
       if (typeof message.profile !== 'string' || !VALID_PROFILES.has(message.profile)) {
         throw new Error('Profil inconnu.');
       }
-      const options = validateProfileOptions(message.profile, validateOptions(message.options));
+      const options = validateProfileOptions(message.profile, validateOptions(message.options, LOG_DIR));
       startMaintenance(ws, message.profile, options);
       break;
     }
@@ -419,28 +302,6 @@ function validateMessageKeys(message, allowed) {
   for (const key of Object.keys(message)) {
     if (!allowed.has(key)) throw new Error(`Champ non pris en charge: ${key}`);
   }
-}
-
-function buildPowerShellArguments(profile, options) {
-  const scriptPath = path.join(SCRIPT_DIR, 'Windows-Maintenance-v4.ps1');
-  const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-WebEvents'];
-  if (profile === 'DryRun') args.push('-Profile', 'Full', '-DryRun');
-  else args.push('-Profile', profile);
-
-  if (options.skipUpdates) args.push('-SkipUpdates');
-  if (options.skipDefrag) args.push('-SkipDefrag');
-  if (options.skipNetworkReset) args.push('-SkipNetworkReset');
-  if (options.skipBrowserCache) args.push('-SkipBrowserCache');
-  if (options.skipCis) args.push('-SkipCis');
-  if (options.skipIoc) args.push('-SkipIoc');
-  if (options.forceRAMFlush) args.push('-ForceRAMFlush');
-  if (options.dryRun && profile !== 'DryRun') args.push('-DryRun');
-  if (profile === 'Security' && options.autoFix) args.push('-AutoFix');
-  if (profile === 'Gaming') {
-    args.push('-GamingMode', options.gamingMode || 'Audit');
-    if (options.gamingBackupFile) args.push('-GamingBackupFile', options.gamingBackupFile);
-  }
-  return args;
 }
 
 function startMaintenance(ws, profile, options) {
@@ -472,7 +333,7 @@ function startMaintenance(ws, profile, options) {
   };
   activeRun = run;
 
-  const args = buildPowerShellArguments(profile, options);
+  const args = buildPowerShellArguments(profile, options, SCRIPT_DIR);
   console.log(`[PS][${run.id}] Lancement du profil ${profile}`);
   run.child = spawn('powershell.exe', args, {
     cwd: SCRIPT_DIR,
@@ -492,10 +353,10 @@ function startMaintenance(ws, profile, options) {
     timestamp: run.startedAt
   });
 
-  run.child.stdout.on('data', (chunk) => feedText(run, run.stdout, chunk, (line) => processLine(run, line)));
-  run.child.stderr.on('data', (chunk) => feedText(run, run.stderr, chunk, (line) => processStderrLine(run, line)));
-  run.child.stdout.on('end', () => finishText(run, run.stdout, (line) => processLine(run, line)));
-  run.child.stderr.on('end', () => finishText(run, run.stderr, (line) => processStderrLine(run, line)));
+  run.child.stdout.on('data', (chunk) => feedText(run.stdout, chunk, (line) => processLine(run, line)));
+  run.child.stderr.on('data', (chunk) => feedText(run.stderr, chunk, (line) => processStderrLine(run, line)));
+  run.child.stdout.on('end', () => finishText(run.stdout, (line) => processLine(run, line)));
+  run.child.stderr.on('end', () => finishText(run.stderr, (line) => processStderrLine(run, line)));
 
   run.child.once('error', (error) => {
     run.spawnError = error;
@@ -509,41 +370,6 @@ function startMaintenance(ws, profile, options) {
   });
 
   run.child.once('close', (code, signal) => finalizeRun(run, code, signal));
-}
-
-function createTextStreamState() {
-  return { decoder: new StringDecoder('utf8'), buffer: '', discarding: false, ended: false };
-}
-
-function feedText(run, stream, chunk, onLine) {
-  let text = stream.decoder.write(chunk);
-  if (stream.discarding) {
-    const newline = text.indexOf('\n');
-    if (newline === -1) return;
-    text = text.slice(newline + 1);
-    stream.discarding = false;
-  }
-  stream.buffer += text;
-  let newline;
-  while ((newline = stream.buffer.indexOf('\n')) !== -1) {
-    const line = stream.buffer.slice(0, newline).replace(/\r$/, '');
-    stream.buffer = stream.buffer.slice(newline + 1);
-    onLine(line);
-  }
-  if (stream.buffer.length > MAX_LINE_CHARS) {
-    onLine(`${stream.buffer.slice(0, MAX_LINE_CHARS)}… [ligne tronquée]`);
-    stream.buffer = '';
-    stream.discarding = true;
-  }
-}
-
-function finishText(run, stream, onLine) {
-  if (stream.ended) return;
-  stream.ended = true;
-  const tail = stream.decoder.end();
-  if (!stream.discarding) stream.buffer += tail;
-  if (stream.buffer) onLine(stream.buffer.replace(/\r$/, ''));
-  stream.buffer = '';
 }
 
 function normalizeLogMessage(message) {
@@ -693,8 +519,8 @@ function handleDoneEvent(run, event) {
 function finalizeRun(run, code, signal) {
   if (run.finalized) return;
   run.finalized = true;
-  finishText(run, run.stdout, (line) => processLine(run, line));
-  finishText(run, run.stderr, (line) => processStderrLine(run, line));
+  finishText(run.stdout, (line) => processLine(run, line));
+  finishText(run.stderr, (line) => processStderrLine(run, line));
 
   const exitCode = Number.isInteger(code) ? code : null;
   const hasDone = Boolean(run.doneEvent);
@@ -831,10 +657,14 @@ function pruneCompletedRuns() {
   }
 }
 
+const retentionTimer = setInterval(pruneCompletedRuns, 60 * 1000);
+retentionTimer.unref();
+
 let shutdownTimer = null;
 function beginShutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
+  clearInterval(retentionTimer);
   console.log(`\n[Server] Arrêt volontaire (${signal}).`);
   for (const client of clients) client.close(1001, 'Server shutdown');
   wss.close();

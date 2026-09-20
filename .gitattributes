@@ -1,0 +1,11 @@
+* text=auto eol=lf
+# Conserver les octets UTF-8 BOM/CRLF des scripts PowerShell dans Git.
+*.ps1 -text whitespace=trailing-space,space-before-tab,cr-at-eol
+*.psm1 -text whitespace=trailing-space,space-before-tab,cr-at-eol
+*.bat text eol=crlf
+*.py text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.md text eol=lf
