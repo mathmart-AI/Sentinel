@@ -63,12 +63,8 @@ pub(super) fn installed(apps: &[App]) -> Vec<Installed> {
                     .get_value::<u32, _>("Language")
                     .ok()
                     .and_then(|v| u16::try_from(v).ok());
-                if a.engine == Engine::Winrar
-                    && language.is_none()
-                    && scope == Scope::Machine
-                    && arch == Arch::X64
-                {
-                    language = winrar_language(&version);
+                if a.engine == Engine::Winrar && scope == Scope::Machine && arch == Arch::X64 {
+                    language = winrar_language(&version, language);
                 }
                 result.push(Installed {
                     name,
@@ -156,11 +152,39 @@ fn program_version(folder: &str, exe: &str, org: &str) -> Option<(u16, String)> 
     version_data(&path)
 }
 
-fn winrar_language(version: &str) -> Option<u16> {
+fn winrar_language(version: &str, registered: Option<u16>) -> Option<u16> {
+    use std::io::Read;
     let (language, file) = program_version("WinRAR", "WinRAR.exe", "win.rar GmbH")?;
-    // A translated edition may still have an English version resource.
-    // Never use that to assume English, nor use the Windows locale.
-    (language != 1033 && numeric(&file) == numeric(version)).then_some(language)
+    if numeric(&file) != numeric(version) {
+        return None;
+    }
+    let path = known_folder(&FOLDERID_ProgramFiles)
+        .ok()?
+        .join("WinRAR")
+        .join("winrar.lng");
+    let observed = match std::fs::symlink_metadata(&path) {
+        Ok(meta)
+            if meta.is_file() && !crate::cleanup::is_link(&meta) && meta.len() <= 1_000_000 =>
+        {
+            let mut raw = Vec::new();
+            File::open(path)
+                .ok()?
+                .take(1_000_001)
+                .read_to_end(&mut raw)
+                .ok()?;
+            crate::vendors::translation(&raw)?
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // Some localizations are built in. An English version resource
+            // alone does not distinguish an English installation from those.
+            if language == 1033 {
+                return registered;
+            }
+            language
+        }
+        _ => return None,
+    };
+    registered.is_none_or(|v| v == observed).then_some(observed)
 }
 
 pub(super) fn hub_version() -> Option<String> {
@@ -178,11 +202,7 @@ fn download(
     progress: &Progress,
 ) -> Result<(std::path::PathBuf, File), String> {
     let (host, path) = a.location.endpoint();
-    let target = root.join(if a.engine == Engine::Msi {
-        "update.msi"
-    } else {
-        "update.exe"
-    });
+    let target = root.join("update.exe");
     let mut buffer = File::create_new(&target).map_err(err)?;
     progress(format!(
         "{} · téléchargement éditeur · {}",
@@ -192,11 +212,7 @@ fn download(
     http::get(host, &path, a.bytes, &mut buffer, |_| {})?;
     buffer.sync_all().map_err(err)?;
     drop(buffer);
-    let zone = root.join(if a.engine == Engine::Msi {
-        "update.msi:Zone.Identifier"
-    } else {
-        "update.exe:Zone.Identifier"
-    });
+    let zone = root.join("update.exe:Zone.Identifier");
     std::fs::write(&zone, b"[ZoneTransfer]\r\nZoneId=3\r\n").map_err(err)?;
     let (mut guard, signer) = trust::downloaded(&target)?;
     let mut hash = Sha256::new();
@@ -212,29 +228,21 @@ fn download(
 }
 
 fn command(engine: Engine, path: &Path) -> Result<Command, String> {
-    let mut c = if engine == Engine::Msi {
-        let mut cmd = Command::new(system_dir()?.join("msiexec.exe"));
-        cmd.arg("/i").arg(path).args(["/qn", "/norestart"]);
-        cmd
-    } else {
-        let mut cmd = Command::new(path);
-        cmd.args(match engine {
-            Engine::Inno => &[
-                "/VERYSILENT",
-                "/SUPPRESSMSGBOXES",
-                "/NORESTART",
-                "/RESTARTEXITCODE=3010",
-                "/NOCLOSEAPPLICATIONS",
-                "/NORESTARTAPPLICATIONS",
-                "/SP-",
-            ][..],
-            Engine::Nullsoft => &["/S"],
-            Engine::Winrar => &["-s1"],
-            Engine::Geforce => &["-s", "-n", "-upgrade", "-skipGFNLaunch"],
-            Engine::Msi => unreachable!(),
-        });
-        cmd
-    };
+    let mut c = Command::new(path);
+    c.args(match engine {
+        Engine::Inno => &[
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/RESTARTEXITCODE=3010",
+            "/NOCLOSEAPPLICATIONS",
+            "/NORESTARTAPPLICATIONS",
+            "/SP-",
+        ][..],
+        Engine::Nullsoft => &["/S"],
+        Engine::Winrar => &["-s1"],
+        Engine::Geforce => &["-s", "-n", "-upgrade", "-skipGFNLaunch"],
+    });
     c.current_dir(system_dir()?)
         .creation_flags(CREATE_NO_WINDOW.0)
         .stdin(Stdio::null())
@@ -269,7 +277,7 @@ fn try_update(p: &Package, progress: &Progress) -> Result<i32, String> {
     let (path, _guard) = download(a, dir.path(), progress)?;
     if updates::pending()?
         || !matches_local(a, &p.current)
-        || !super::winget::vendor_allowed()
+        || super::winget::vendor_policy().is_err()
         || !super::feed::authoritative()?.apps.contains(a)
     {
         return Err("Redémarrage, règle ou offre modifiée avant installation.".into());

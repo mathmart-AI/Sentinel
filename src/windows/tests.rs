@@ -90,9 +90,19 @@ fn live_profiles() {
 fn live_catalog() {
     let result = execute(&Job::Search, &|_| {}).expect("recherche Windows Update");
     if let Some(apps) = &result.applications {
-        winget::verify_source().expect("source officielle Microsoft WinGet");
+        if apps.version == "absent" {
+            assert!(!apps.packages.is_empty());
+            assert!(
+                apps.packages
+                    .iter()
+                    .all(|p| p.route.as_ref().is_some_and(|r| r.direct))
+            );
+        } else {
+            winget::verify_source().expect("source officielle Microsoft WinGet");
+            assert!(crate::winget::version(&apps.version).is_some());
+        }
         println!(
-            "Source Microsoft vérifiée · {} logiciels déclarés à Windows",
+            "Inventaire Windows · {} logiciels déclarés",
             result.software.len()
         );
         println!(
@@ -101,7 +111,6 @@ fn live_catalog() {
             apps.status.detail,
             apps.packages.len()
         );
-        assert!(crate::winget::version(&apps.version).is_some());
         let precise = apps.packages.iter().filter(|p| apps.selectable(p)).count();
         println!("WinGet · {precise} identifiants sélectionnables");
         for package in apps.packages.iter().filter(|p| apps.selectable(p)) {

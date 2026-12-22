@@ -24,7 +24,7 @@ use std::{collections::HashMap, fs::File, path::PathBuf};
 use tempfile::TempDir;
 use wmi::WMIConnection;
 
-fn allowed() -> Result<bool, String> {
+pub(super) fn allowed() -> Result<bool, String> {
     use winreg::{RegKey, enums::HKEY_LOCAL_MACHINE};
     let system = RegKey::predef(HKEY_LOCAL_MACHINE);
     for path in [

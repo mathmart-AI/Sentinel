@@ -1,7 +1,7 @@
 //! Per-account cache, refreshed independently from application updates.
 //! Privileged operations never trust this cache, nor any URL from the UI.
 use super::{http, local};
-use crate::distribution::{self, Index, PERIOD};
+use crate::distribution::{self, Index};
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 
@@ -35,8 +35,7 @@ fn cached_path() -> Option<std::path::PathBuf> {
     if unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() } {
         return None;
     }
-    let dir = local().ok()?.join("SentinelMaintenance");
-    crate::cleanup::safe_directory(&dir).ok()?;
+    let dir = crate::history::directory(&local().ok()?).ok()?;
     Some(dir.join("catalogue-v1.signed"))
 }
 
@@ -66,9 +65,13 @@ fn refresh(force: bool) -> Result<(Option<Arc<Index>>, String), String> {
             ..Default::default()
         }
     });
-    let interval = if state.problem.is_some() { 900 } else { PERIOD };
-    let due = state.accessed == 0 || state.accessed > time || time - state.accessed >= interval;
-    if due || (force && time - state.accessed >= 30) {
+    if distribution::due(
+        time,
+        state.accessed,
+        state.problem.is_some(),
+        state.current.as_ref().map(|v| v.expires),
+        force,
+    ) {
         state.accessed = time;
         state.problem = fetch()
             .and_then(|bytes| {
@@ -126,5 +129,6 @@ pub(super) fn authoritative() -> Result<Index, String> {
     item.floor = verified.issued;
     item.current = Some(Arc::new(verified.clone()));
     item.accessed = now();
+    item.problem = None;
     Ok(verified)
 }

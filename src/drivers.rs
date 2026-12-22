@@ -226,11 +226,17 @@ impl Record {
         format
             && crate::distribution::safe_path(&self.path)
             && crate::distribution::digest(&self.sha256)
-            && (10_000..=1_800_000_000).contains(&self.bytes)
+            && (10_000..=match c.bundle {
+                Bundle::IntelWifi => 180_000_000,
+                Bundle::Nvidia => 1_500_000_000,
+                _ => 20_000_000,
+            })
+                .contains(&self.bytes)
             && version(&self.version) >= version(c.version)
             && parse(&self.date) >= parse(c.date)
-            && (self.path != base.path
+            && ((self.path != base.path && self.sha256 != base.sha256)
                 || (self.sha256 == base.sha256
+                    && self.path == base.path
                     && self.bytes == base.bytes
                     && self.version == c.version
                     && self.date == c.date))
@@ -466,6 +472,32 @@ mod tests {
             signed: Some(true),
             ..Device::default()
         }
+    }
+
+    #[test]
+    fn signed_refresh_changes_the_target_without_broadening_device_matches() {
+        let hw = r"PCI\VEN_8086&DEV_2725&SUBSYS_00208086";
+        let pc = [device(hw, "Net", "23.0.0.5")];
+        let mut r = Family::Wifi6.bundled();
+        let old = from_records(&pc, 22631, false, &[r.clone()]);
+        assert_eq!(old.len(), 1);
+        r.path = "/900000/WiFi-25.0.0-Driver64-Win10-Win11.zip".into();
+        r.version = "25.0.0.1".into();
+        assert!(!valid_records(&[r.clone()]));
+        r.sha256 = "b".repeat(64);
+        r.models = vec![hw.into()];
+        let new = from_records(&pc, 22631, false, &[r.clone()]);
+        assert_eq!(new[0].target_version(), Some("25.0.0.1"));
+        assert_ne!(old[0].key(), new[0].key());
+        r.models = vec![r"PCI\VEN_8086&DEV_2725&SUBSYS_FEFE8086".into()];
+        assert!(from_records(&pc, 22631, false, &[r.clone()]).is_empty());
+        let mut changed = pc.clone();
+        changed[0].hardware = r.models.clone();
+        assert_eq!(from_records(&changed, 22631, false, &[r.clone()]).len(), 1);
+        changed[0].class = "Bluetooth".into();
+        assert!(from_records(&changed, 22631, false, &[r.clone()]).is_empty());
+        r.models.push(r.models[0].clone());
+        assert!(!valid_records(&[r]));
     }
 
     #[test]

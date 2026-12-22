@@ -1016,7 +1016,6 @@ fn updates(app: &App) -> View<'_> {
                 .push(container(scrollable(card(rows))).max_height(500))
                 .into();
         }
-        body = body.push(note("WinGet, Microsoft Store et catalogue éditeur signé. L’inventaire inclut les logiciels sans offre connue."));
     }
     let selected = app
         .selection()
@@ -1092,6 +1091,9 @@ fn updates(app: &App) -> View<'_> {
             .collect();
         if preview.status.level >= Level::Warning || apps == 0 {
             body = body.push(finding(&preview.status));
+        }
+        for info in &preview.notes {
+            body = body.push(note(info));
         }
         if preview.store_pending {
             body = body.push(note("Le Microsoft Store attend votre accord. Utilisez « Applis disponibles » pour inclure cette source dans le lot."));
@@ -1173,7 +1175,7 @@ fn updates(app: &App) -> View<'_> {
                             " jusqu’au {}",
                             crate::dates::timestamp(date)
                         )),
-                        attempt.reason()
+                        p.explain(attempt)
                     ))
                     .size(13)
                     .color(WARM),
@@ -1872,7 +1874,12 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                         p.name, p.id, p.current, p.available
                     )));
                 }
-                details=details.push(label(format!("{} applications sélectionnées",packages.len())))
+                let count = if packages.len() == 1 {
+                    "1 application sélectionnée".to_owned()
+                } else {
+                    format!("{} applications sélectionnées", packages.len())
+                };
+                details=details.push(label(count))
                 .push(note("Seules les applications cochées seront mises à jour. Fermez les applications concernées."))
                 .push(scrollable(lines).height((packages.len().min(5)*31) as f32));
                 if packages.iter().any(|p| app.attempt(p).is_some()) {
@@ -1983,9 +1990,11 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
         };
         let mut vendors = column![].spacing(5);
         let mut count = 0;
+        let mut camera = false;
         for p in plans {
             if let Some(route) = &p.route {
                 count += 1;
+                camera |= p.id.eq_ignore_ascii_case("e2eSoft.iVCam");
                 let a = &route.app;
                 vendors = vendors.push(note(format!(
                     "{} {} · {} · {} · {}",
@@ -1998,9 +2007,15 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
             }
         }
         if count > 0 {
-            details=details.push(label("Paquets éditeurs autorisés"))
-                .push(note("Installation directe ou relais si WinGet ne peut pas télécharger ou lancer le fichier. iVCam peut inclure un pilote de caméra."))
+            details = details
+                .push(label("Paquets proposés par les éditeurs"))
+                .push(note(
+                    "Téléchargement direct ou relais en cas d’échec de WinGet.",
+                ))
                 .push(container(scrollable(vendors)).max_height(90));
+            if camera {
+                details = details.push(note("iVCam peut aussi installer son pilote de caméra."));
+            }
         }
         if !app.selection().is_empty() {
             details = details.push(container(scrollable(items)).max_height(105));

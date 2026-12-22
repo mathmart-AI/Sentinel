@@ -35,14 +35,40 @@ impl Installed {
     pub fn matches(&self, a: &App) -> bool {
         let name = self.name.to_ascii_lowercase();
         let base = a.name.to_ascii_lowercase();
-        let suffix = name.strip_prefix(&base);
-        let same_name = suffix.is_some_and(|s| {
-            s.is_empty()
-                || (s.starts_with(' ')
-                    && s.trim()
-                        .chars()
-                        .next()
-                        .is_some_and(|c| c.is_ascii_digit() || c == '(' || c == 'v'))
+        let same_name = name.strip_prefix(&base).is_some_and(|suffix| {
+            if suffix.is_empty() {
+                return true;
+            }
+            let Some(mut tail) = suffix.strip_prefix(' ') else {
+                return false;
+            };
+            for label in [
+                "(64-bit x64)",
+                "(64-bit)",
+                "(64 bit)",
+                "(x64)",
+                "(64 bits)",
+                "x64",
+            ] {
+                if let Some(head) = tail.strip_suffix(label) {
+                    if self.arch != Arch::X64 {
+                        return false;
+                    }
+                    tail = head.trim_end();
+                    break;
+                }
+            }
+            let v = tail
+                .strip_prefix("version ")
+                .or_else(|| tail.strip_prefix('v'))
+                .unwrap_or(tail);
+            tail.is_empty()
+                || (numeric(v).is_some()
+                    && (numeric(v) == numeric(&self.version)
+                        || self
+                            .version
+                            .strip_prefix(v)
+                            .is_some_and(|s| s.starts_with('.'))))
         });
         same_name
             && self.publisher.eq_ignore_ascii_case(&a.publisher)
@@ -51,6 +77,37 @@ impl Installed {
             && self.scope == a.scope
             && a.language.is_none_or(|lang| self.language == Some(lang))
             && numeric(&self.version).is_some()
+    }
+}
+
+// WinRAR's translated editions can share the English PE version resource.
+// Only its unambiguous language directive is relevant; never read URLs.
+pub fn translation(data: &[u8]) -> Option<u16> {
+    let (words, tail) = data.strip_prefix(&[255, 254])?.as_chunks::<2>();
+    if !tail.is_empty() || data.len() > 1_000_000 {
+        return None;
+    }
+    let text = String::from_utf16(
+        &words
+            .iter()
+            .map(|w| u16::from_le_bytes(*w))
+            .collect::<Vec<_>>(),
+    )
+    .ok()?;
+    let mut names = text.lines().filter_map(|line| {
+        let (key, value) = line.trim().split_once(char::is_whitespace)?;
+        (key == "IDS_LANGNAME").then_some(value.trim())
+    });
+    let name = names.next()?;
+    if names.next().is_some() {
+        return None;
+    }
+    match name {
+        "\"French\"" => Some(1036),
+        "\"German\"" => Some(1031),
+        "\"Italian\"" => Some(1040),
+        "\"English\"" => Some(1033),
+        _ => None,
     }
 }
 
@@ -127,8 +184,8 @@ pub fn enrich(view: &mut Preview, apps: &[App], installed: &[Installed], allow: 
             if a.language.is_some() && target <= current && offered > current {
                 // A higher international version isn't an update for this edition.
                 view.packages.remove(*i);
-                view.status.detail.push_str(&format!(
-                    " {} : pas de version plus récente dans la langue installée.",
+                view.notes.push(format!(
+                    "{} : pas de version plus récente dans la langue installée.",
                     a.id
                 ));
                 continue;
@@ -144,6 +201,7 @@ pub fn enrich(view: &mut Preview, apps: &[App], installed: &[Installed], allow: 
             // the edition actually checked when the package is localized.
             let direct = target != offered || a.language.is_some();
             if direct {
+                p.id = a.id.clone();
                 p.source = "éditeur".into();
                 p.available = a.version.clone();
             }
@@ -151,7 +209,17 @@ pub fn enrich(view: &mut Preview, apps: &[App], installed: &[Installed], allow: 
                 app: a.clone(),
                 direct,
             });
-        } else if matches.is_empty() && target > current {
+        } else if matches.is_empty()
+            && target > current
+            && !view.packages.iter().any(|q| {
+                q.name.eq_ignore_ascii_case(&local.name)
+                    || q.name.eq_ignore_ascii_case(&a.name)
+                    || q.id.strip_suffix('…').is_some_and(|s| {
+                        a.id.to_ascii_lowercase()
+                            .starts_with(&s.to_ascii_lowercase())
+                    })
+            })
+        {
             view.packages.push(Package {
                 name: local.name.clone(),
                 id: a.id.clone(),
@@ -173,11 +241,15 @@ pub fn check_hub(preview: &mut Preview, file: &str) {
     let Some(active) = numeric(file) else {
         return;
     };
-    preview.packages.retain(|p|{
-        if p.source=="winget" && p.id.eq_ignore_ascii_case("Logitech.GHUB")
-            && numeric(&p.available).is_some_and(|v|v<=active)
-            && numeric(&p.current).is_some_and(|v|v<active){
-            preview.status.detail.push_str(&format!(" G HUB : exécutable signé en version {file} ; entrée Windows plus ancienne ignorée."));
+    preview.packages.retain(|p| {
+        if p.source == "winget"
+            && p.id.eq_ignore_ascii_case("Logitech.GHUB")
+            && numeric(&p.available).is_some_and(|v| v <= active)
+            && numeric(&p.current).is_some_and(|v| v < active)
+        {
+            preview.notes.push(format!(
+                "G HUB : exécutable signé en version {file} ; entrée Windows plus ancienne ignorée."
+            ));
             return false;
         }
         true
@@ -254,6 +326,7 @@ mod tests {
         };
         (
             Preview {
+                notes: vec![],
                 can_upgrade: true,
                 version: "v1.30.0".into(),
                 store_pending: false,
@@ -359,9 +432,71 @@ mod tests {
     }
 
     #[test]
+    fn no_duplicate_on_truncated_ids_or_another_source() {
+        let (original, app, local) = sample();
+        for id in ["e2eSoft.iVC…", "Store.Product"] {
+            let mut view = original.clone();
+            view.packages[0].id = id.into();
+            let before = view.clone();
+            enrich(
+                &mut view,
+                std::slice::from_ref(&app),
+                std::slice::from_ref(&local),
+                true,
+            );
+            assert_eq!(view, before);
+        }
+    }
+
+    #[test]
+    fn translation_must_be_explicit_and_unambiguous() {
+        let decode = |s: &str| {
+            let bytes = std::iter::once(0xfeff)
+                .chain(s.encode_utf16())
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>();
+            translation(&bytes)
+        };
+        assert_eq!(decode("IDS_LANGNAME   \"French\"\r\n"), Some(1036));
+        assert_eq!(decode("IDS_LANGNAME \"German\"\t "), Some(1031));
+        assert_eq!(decode("IDS_LANGNAME \"Italian\""), Some(1040));
+        for s in [
+            "; IDS_LANGNAME \"French\"",
+            "IDS_LANGNAME \"French\"\nIDS_LANGNAME \"German\"",
+            "IDS_LANGNAME \"Spanish\"",
+            "",
+        ] {
+            assert_eq!(decode(s), None);
+        }
+        assert!(translation(b"IDS_LANGNAME \"French\"").is_none());
+    }
+
+    #[test]
+    fn do_not_confuse_channels_or_local_versions() {
+        let (_, app, mut local) = sample();
+        for name in ["iVCam (x64)", "iVCam 7.0.4 (64-bit)", "iVCam version 7.0.4"] {
+            local.name = name.into();
+            assert!(local.matches(&app));
+        }
+        for name in [
+            "iVCam (Preview)",
+            "iVCam 7.0.4 beta",
+            "iVCam (x86)",
+            "iVCam 7.3.2",
+            "iVCam 7.0.4 Portable",
+            "iVCam Viewer",
+        ] {
+            local.name = name.into();
+            assert!(!local.matches(&app));
+        }
+    }
+
+    #[test]
     fn exact_fallback_and_user_context() {
         let (mut preview, mut app, mut local) = sample();
         app.id = "Nvidia.GeForceNow".into();
+        app.name = "NVIDIA GeForce NOW".into();
+        local.name = app.name.clone();
         local.scope = Scope::User;
         app.scope = Scope::User;
         app.version = "2.0.91.121".into();

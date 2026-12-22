@@ -536,6 +536,7 @@ fn demo_app() -> App {
     });
     app.environment = Some(environment());
     app.applications = Some(crate::winget::Preview {
+        notes: vec![],
         version: "v1.12.0".into(),
         status: crate::winget::outcome(Some(0), false).0,
         packages: [
@@ -815,6 +816,44 @@ fn rendering_important_operation_states() {
     let _ = app.update(Message::Cancel);
     app.category = Category::Apps;
     render("Apps", &app);
+    {
+        let mut verified = demo_app();
+        verified.page = Page::Updates;
+        verified.category = Category::Apps;
+        verified.catalog_status =
+            "Catalogue signé · 22/12/2026 23:17 UTC · 10 fiches d’applications · 8 pilotes".into();
+        let view = verified.applications.as_mut().unwrap();
+        let app:crate::distribution::App=serde_json::from_value(serde_json::json!({
+            "id":"e2eSoft.iVCam","version":"7.4.2","name":"iVCam","publisher":"e2eSoft",
+            "product":"iVCam_is1","engine":"inno","arch":"x64","scope":"machine","language":null,
+            "signer":"Shanghai Yitu Information Technology Co., Ltd.","bytes":46352648,"sha256":"a".repeat(64),
+            "location":{"site":"github","repository":256907860,"asset":470110570}
+        })).unwrap();
+        let local = crate::vendors::Installed {
+            name: app.name.clone(),
+            publisher: app.publisher.clone(),
+            product: app.product.clone(),
+            version: "7.0.4".into(),
+            language: None,
+            scope: app.scope,
+            arch: app.arch,
+        };
+        crate::vendors::enrich(view, &[app], &[local], true);
+        let Some(p) = view.packages.iter().find(|p| p.route.is_some()) else {
+            panic!("editor missing")
+        };
+        let key = p.key();
+        let _ = verified.update(Message::SelectPackage(key.clone(), true));
+        render("OffersSigned", &verified);
+        let _ = verified.update(Message::InstallSelected);
+        assert!(verified.needs_license());
+        assert!(
+            matches!(verified.confirmation, Some(Job::UpdateSelected{ref packages,..}) if packages.len()==1 && packages[0].key()==key)
+        );
+        render("ConsentSigned", &verified);
+        let _ = verified.update(Message::Cancel);
+        assert!(verified.selected_apps.contains(&key));
+    }
     {
         let mut held = demo_app();
         held.page = Page::Updates;

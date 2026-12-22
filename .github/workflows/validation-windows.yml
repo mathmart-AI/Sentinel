@@ -64,7 +64,11 @@ jobs:
         run: |
           python -m unittest discover -s catalog
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node catalog/test_sign.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked windows::vendor::live_signed_catalog -- --exact --ignored --nocapture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked windows::winget::live_vendor_prerequisites -- --exact --ignored --nocapture
       - name: Inventaire, journaux et plans Windows en lecture seule
         run: |
           cargo test --locked windows::tests::live_overview -- --exact --ignored --nocapture

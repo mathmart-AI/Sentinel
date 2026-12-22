@@ -7,7 +7,7 @@ use crate::{
 };
 use ::windows::{
     Win32::{
-        Foundation::ERROR_INSUFFICIENT_BUFFER,
+        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS},
         Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily},
         System::Threading::CREATE_NO_WINDOW,
         UI::Shell::{FOLDERID_ProgramFiles, IsUserAnAdmin},
@@ -23,8 +23,29 @@ use std::{
 
 const MISSING: &str = "WinGet introuvable pour ce compte. Installez ou actualisez « Programme d’installation d’application » de Microsoft dans le Store.";
 
+const FAMILY: ::windows::core::PCWSTR = w!("Microsoft.DesktopAppInstaller_8wekyb3d8bbwe");
+
+// Missing is not the same thing as disabled, untrusted or inaccessible.
+// Conservatively keep WinGet in control if user data (including pins) may exist.
+fn unregistered() -> bool {
+    let (mut count, mut length) = (0, 0);
+    let result = unsafe { GetPackagesByPackageFamily(FAMILY, &mut count, None, &mut length, None) };
+    if result != ERROR_SUCCESS || count != 0 || length != 0 {
+        return false;
+    }
+    let Ok(local) = super::local() else {
+        return false;
+    };
+    let parent = local.join("Packages");
+    if crate::cleanup::safe_directory(&parent).is_err() {
+        return false;
+    }
+    std::fs::symlink_metadata(parent.join("Microsoft.DesktopAppInstaller_8wekyb3d8bbwe"))
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
 fn executable() -> Result<PathBuf, String> {
-    let family = w!("Microsoft.DesktopAppInstaller_8wekyb3d8bbwe");
+    let family = FAMILY;
     let root = known_folder(&FOLDERID_ProgramFiles)?.join("WindowsApps");
     let (mut count, mut length) = (0, 0);
     // SAFETY: size query, then arrays of the requested sizes. The names point
@@ -138,30 +159,74 @@ enum Query {
 }
 
 fn store_verified() -> bool {
-    matches!(invoke(&["source","export","msstore","--disable-interactivity"],true),
-        Ok((Some(0),text)) if winget::official_store(&text))
+    let args = ["source", "export", "msstore", "--disable-interactivity"];
+    matches!(invoke(&args, true), Ok((Some(0), text)) if winget::official_store(&text))
 }
 
-pub(super) fn vendor_allowed() -> bool {
+fn pin_status() -> Result<(), &'static str> {
+    let (code, text) = invoke(
+        &[
+            "pin",
+            "list",
+            "--source",
+            "winget",
+            "--disable-interactivity",
+        ],
+        true,
+    )
+    .map_err(|_| "épinglages WinGet indisponibles")?;
+    if !crate::vendors::unpinned(code, &text) {
+        return Err("épinglages WinGet présents ou non vérifiables");
+    }
+    Ok(())
+}
+
+pub(super) fn vendor_policy() -> Result<(), &'static str> {
     use winreg::{RegKey, enums::*};
+    if !super::drivers::allowed().map_err(|_| "gestion du poste non vérifiable")? {
+        return Err("stratégie Windows Update active ou poste géré");
+    }
     for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
         for path in [
             r"Software\Policies\Microsoft\Windows\AppInstaller",
-            r"Software\Policies\Microsoft\Windows\WindowsUpdate",
+            r"Software\Policies\Microsoft\Windows\DesktopAppInstaller",
         ] {
             match RegKey::predef(hive)
                 .open_subkey_with_flags(path, KEY_QUERY_VALUE | KEY_WOW64_64KEY)
             {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-                _ => return false,
+                _ => return Err("stratégie App Installer présente ou inaccessible"),
             }
         }
     }
-    matches!(invoke(&["pin","list","--disable-interactivity"],true),Ok((code,text)) if crate::vendors::unpinned(code,&text))
+    if unregistered() {
+        return Ok(());
+    }
+    verify_source().map_err(|_| "source WinGet non vérifiée")?;
+    pin_status()
 }
 
 fn preview(options: Options, query: Query, progress: &Progress) -> Result<Preview, String> {
     let community_only = query == Query::Worker;
+    if unregistered() {
+        let view = Preview {
+            notes: vec![],
+            version: "absent".into(),
+            packages: Vec::new(),
+            can_upgrade: false,
+            store_pending: false,
+            status: crate::model::Finding::new(
+                Level::Warning,
+                "Applications · WinGet",
+                "WinGet absent de ce compte. Seules les mises à jour éditeur vérifiables sont proposées.",
+            ),
+        };
+        let result = with_vendors(view, community_only, progress)?;
+        if result.packages.is_empty() {
+            return Err(MISSING.into());
+        }
+        return Ok(result);
+    }
     let version = current_version()?;
     progress(format!("Applications · recherche WinGet {version}"));
     let args = if community_only {
@@ -230,27 +295,22 @@ fn preview(options: Options, query: Query, progress: &Progress) -> Result<Previe
         packages.retain(|p| p.source == "winget");
     }
     packages.sort_by_cached_key(|p| p.name.to_lowercase());
-    let count = packages.len();
-    let mut view = Preview {
+    let view = Preview {
+        notes: vec![],
         version,
         packages,
         status,
         can_upgrade,
         store_pending,
     };
-    let exact = view.packages.iter().filter(|p| view.selectable(p)).count();
-    view.can_upgrade = exact > 0 || store_pending;
-    view.status.detail.push_str(&format!(
-        " {count} offre(s) détectée(s) · {exact} ciblable(s)."
-    ));
-    if count == 0 && code == Some(0) {
-        view.status.detail.push_str(
-            " Aucune offre reconnue. Cela ne garantit pas que tous les logiciels sont à jour.",
-        );
-    }
-    progress(format!(
-        "Applications · {count} offres WinGet · {exact} ciblables"
-    ));
+    with_vendors(view, community_only, progress)
+}
+
+fn with_vendors(
+    mut view: Preview,
+    community_only: bool,
+    progress: &Progress,
+) -> Result<Preview, String> {
     if view
         .packages
         .iter()
@@ -267,15 +327,25 @@ fn preview(options: Options, query: Query, progress: &Progress) -> Result<Previe
     if let Some(index) = remote {
         let installed = vendor::installed(&index.apps);
         if !installed.is_empty() {
-            let allowed = verify_source().is_ok() && vendor_allowed();
-            crate::vendors::enrich(&mut view, &index.apps, &installed, allowed);
-            if !allowed {
-                view.status.detail.push_str(
-                    " Accès éditeur désactivé : épinglage, stratégie ou source non vérifiable.",
-                );
+            let policy = vendor_policy();
+            crate::vendors::enrich(&mut view, &index.apps, &installed, policy.is_ok());
+            if let Err(why) = policy {
+                view.notes.push(format!("Accès éditeur désactivé : {why}."));
             }
         }
     }
+    let count = view.packages.len();
+    let exact = view.packages.iter().filter(|p| view.selectable(p)).count();
+    view.can_upgrade = exact > 0 || view.store_pending;
+    let summary = format!("{count} offre(s) détectée(s) · {exact} ciblable(s).");
+    view.status.detail.push(' ');
+    view.status.detail.push_str(&summary);
+    if count == 0 && view.status.level < Level::Warning {
+        view.status
+            .detail
+            .push_str(" L’absence d’offre ne garantit pas que tous les logiciels sont à jour.");
+    }
+    progress(format!("Applications · {summary}"));
     Ok(view)
 }
 
@@ -287,6 +357,9 @@ pub(super) fn search(out: &mut ResultSet, progress: &Progress) -> Result<(), Str
         format!("{} · catalogue et identifiants du compte.", view.version),
     );
     out.findings.push(view.status.clone());
+    for msg in &view.notes {
+        out.push(Level::Info, "Applications · Éditeurs", msg);
+    }
     for p in view.packages.iter().filter(|p| p.is_exact()).take(200) {
         out.push(
             Level::Info,
@@ -391,8 +464,14 @@ pub(super) fn elevated(
     if !unsafe { IsUserAnAdmin().as_bool() } {
         return Err("Session administrateur requise.".into());
     }
-    verify_source()?;
+    let standalone = unregistered();
+    if !standalone {
+        verify_source()?;
+    }
     let fresh = preview(options, Query::Worker, progress)?;
+    if standalone && fresh.packages.iter().any(|p| p.source != "éditeur") {
+        return Err("Source modifiée pendant la recherche.".into());
+    }
     for (i, key) in keys.iter().enumerate() {
         if !ready(out)? {
             break;
@@ -594,11 +673,36 @@ pub(super) fn install(
     }
     out.push(
         Level::Info,
-        "Lot WinGet",
+        "Lot applications",
         format!(
             "{} · {initial_count} offre(s) initiales · {attempts} demande(s), reprises comprises.",
             initial.version
         ),
     );
     Ok(())
+}
+
+#[test]
+#[ignore = "Clean Windows runner only: no pins, untouched Store agreements, read-only."]
+fn live_vendor_prerequisites() {
+    let _com = super::Apartment::new(::windows::Win32::System::Com::COINIT_MULTITHREADED).unwrap();
+    assert!(!unregistered());
+    verify_source().unwrap();
+    pin_status().expect("query without Store agreements");
+    let policy = vendor_policy();
+    println!("App policy: {policy:?}");
+    if !super::drivers::allowed().unwrap() {
+        assert_eq!(policy, Err("stratégie Windows Update active ou poste géré"));
+    } else {
+        policy.unwrap();
+    }
+    let index = super::feed::authoritative().unwrap();
+    let installed = vendor::installed(&index.apps);
+    let matched = index
+        .apps
+        .iter()
+        .filter(|a| installed.iter().any(|i| i.matches(a)))
+        .count();
+    println!("Exact local matches: {matched}");
+    assert!(matched > 0, "No recognized product on the Windows image");
 }

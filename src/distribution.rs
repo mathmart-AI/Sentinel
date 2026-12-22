@@ -14,6 +14,22 @@ const PUBLIC_KEY: &str = include_str!("../catalog/public-key.hex");
 pub const HOST: &str = "raw.githubusercontent.com";
 pub const PATH: &str = "/mathmart-AI/Sentinel/catalog-v1/sentinel.v1";
 
+/// Evaluate wall time so waking after sleep doesn't postpone a refresh.
+/// A manual scan may reuse a very recent in-flight result.
+pub fn due(now: i64, last: i64, failed: bool, expires: Option<i64>, manual: bool) -> bool {
+    let interval = if manual {
+        30
+    } else if failed {
+        900
+    } else {
+        PERIOD
+    };
+    last == 0
+        || last > now
+        || now.saturating_sub(last) >= interval
+        || (!failed && expires.is_some_and(|end| end <= now))
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Index {
@@ -61,7 +77,6 @@ pub enum Engine {
     Winrar,
     Geforce,
     Nullsoft,
-    Msi,
 }
 
 // A numeric GitHub project/asset pair has only one allowed redirect. For
@@ -72,9 +87,6 @@ pub enum Location {
     Github { repository: u64, asset: u64 },
     Rarlab { path: String },
     Nvidia { path: String },
-    Microsoft { path: String },
-    Videolan { path: String },
-    Logitech { path: String },
 }
 
 impl Location {
@@ -86,9 +98,6 @@ impl Location {
             ),
             Self::Rarlab { path } => ("www.rarlab.com", path.clone()),
             Self::Nvidia { path } => ("ota-downloads.nvidia.com", path.clone()),
-            Self::Microsoft { path } => ("download.microsoft.com", path.clone()),
-            Self::Videolan { path } => ("ftp.videolan.org", path.clone()),
-            Self::Logitech { path } => ("download01.logi.com", path.clone()),
         }
     }
 }
@@ -135,10 +144,14 @@ impl App {
         };
         let path = self.location.endpoint().1;
         let allowed = match (&self.location, self.engine) {
-            (
-                Location::Github { repository, asset },
-                Engine::Inno | Engine::Nullsoft | Engine::Msi,
-            ) => *repository > 0 && *asset > 0 && *repository != 1309076352,
+            (Location::Github { repository, asset }, Engine::Inno | Engine::Nullsoft) => {
+                *repository > 0
+                    && *asset > 0
+                    && *repository != 1309076352
+                    && self.scope == Scope::Machine
+                    && self.arch == Arch::X64
+                    && self.language.is_none()
+            }
             (Location::Rarlab { .. }, Engine::Winrar) => {
                 self.scope == Scope::Machine
                     && self.arch == Arch::X64
@@ -152,14 +165,6 @@ impl App {
                     && self.arch == Arch::X64
                     && self.signer == "NVIDIA Corporation"
                     && path.starts_with("/ota/GeForceNOW-release_")
-                    && path.ends_with(".exe")
-            }
-            (Location::Microsoft { .. } | Location::Videolan { .. }, Engine::Msi) => {
-                path.ends_with(".msi")
-            }
-            (Location::Logitech { .. }, Engine::Nullsoft) => {
-                self.signer == "Logitech Inc"
-                    && path.starts_with("/web/ftp/pub/techsupport/gaming/")
                     && path.ends_with(".exe")
             }
             _ => false,
@@ -304,6 +309,23 @@ mod tests {
     use serde_json::json;
 
     const NOW: i64 = 1_798_000_000;
+    #[test]
+    fn refresh_every_six_hours_after_sleep_or_on_request() {
+        let last = NOW;
+        let tick =
+            |delta, failed, manual| due(last + delta, last, failed, Some(last + VALIDITY), manual);
+        assert!(due(last, 0, false, None, false));
+        assert!(!tick(21599, false, false));
+        assert!(tick(21600, false, false));
+        assert!(tick(7 * 3600, false, false));
+        assert!(tick(-600, false, false));
+        assert!(!tick(899, true, false));
+        assert!(tick(900, true, false));
+        assert!(!tick(29, false, true));
+        assert!(tick(30, false, true));
+        assert!(due(last + 59, last, false, Some(last + 59), false));
+        assert!(!due(last + 59, last, true, Some(last + 59), false));
+    }
     fn payload() -> serde_json::Value {
         let drivers: Vec<crate::drivers::Record> =
             serde_json::from_str(include_str!("../catalog/drivers.json")).unwrap();

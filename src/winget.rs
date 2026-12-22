@@ -58,6 +58,7 @@ impl Options {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preview {
+    pub notes: Vec<String>,
     pub version: String,
     pub packages: Vec<Package>,
     pub status: Finding,
@@ -76,6 +77,21 @@ pub struct Package {
 }
 
 impl Package {
+    pub fn explain(&self, attempt: &Attempt) -> &'static str {
+        if attempt.code.map(|n| n as u32) == Some(0x8a150010) {
+            if self.id.eq_ignore_ascii_case("Cisco.CiscoWebexMeetings") {
+                return "MSI incompatible. Vérifiez la version proposée sur le site Webex de votre organisation.";
+            }
+            if self.id.eq_ignore_ascii_case("Logitech.LGS") {
+                return "Migration LGS non confirmée pour votre matériel. Ne remplacez pas ce logiciel par G HUB sans vérifier le modèle.";
+            }
+        }
+        if self.route.is_some() && attempt.code.is_none() {
+            return "Paquet éditeur non installé. Consultez le rapport puis actualisez les offres.";
+        }
+        attempt.reason()
+    }
+
     pub fn provider(&self) -> &str {
         match &self.route {
             Some(r) if r.direct => "Éditeur vérifié",
@@ -718,6 +734,7 @@ mod tests {
     use super::*;
     fn sample(n: usize) -> Preview {
         Preview {
+            notes: vec![],
             version: "v1.30.0".into(),
             can_upgrade: true,
             store_pending: false,
