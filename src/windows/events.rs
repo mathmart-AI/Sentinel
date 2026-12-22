@@ -133,6 +133,10 @@ pub(super) fn recent(out: &mut ResultSet) -> Result<(), String> {
     let rows = read(Channel::System, "Level=1 or Level=2", 50)?;
     let mut grouped = BTreeMap::<(String, u16), usize>::new();
     let total = rows.len();
+    let actionable = rows
+        .iter()
+        .filter(|e| !diagnostics::routine_dcom(&e.provider, e.id))
+        .count();
     let critical = rows.iter().filter(|e| e.level == 1).count();
     for row in rows {
         *grouped.entry((row.provider, row.id)).or_default() += 1;
@@ -147,7 +151,7 @@ pub(super) fn recent(out: &mut ResultSet) -> Result<(), String> {
         .join(", ");
     let status = if total == 0 {
         Level::Ok
-    } else if critical > 0 || total >= 20 {
+    } else if critical > 0 || actionable >= 20 {
         Level::Warning
     } else {
         Level::Info

@@ -75,7 +75,12 @@ fn live_profiles() {
 fn live_catalog() {
     let result = execute(&Job::Search, &|_| {}).expect("recherche Windows Update");
     if let Some(apps) = &result.applications {
-        println!("WinGet · {} · {}", apps.version, apps.status.detail);
+        println!(
+            "WinGet · {} · {} · aperçu : {} lignes",
+            apps.version,
+            apps.status.detail,
+            apps.packages.len()
+        );
         assert!(crate::winget::version(&apps.version).is_some());
     } else {
         let status = result

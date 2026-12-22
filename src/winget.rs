@@ -38,6 +38,12 @@ impl Options {
         args.push("--disable-interactivity");
         args
     }
+
+    pub fn community_preview(self) -> Vec<&'static str> {
+        let mut args = self.args(false);
+        args.extend(["--source", "winget"]);
+        args
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +52,14 @@ pub struct Preview {
     pub packages: Vec<String>,
     pub status: Finding,
     pub can_upgrade: bool,
+}
+
+pub fn needs_agreement(code: Option<i32>) -> bool {
+    matches!(code.map(|n| n as u32), Some(0x8A150041 | 0x8A150046))
+}
+
+pub fn can_upgrade(code: Option<i32>) -> bool {
+    code == Some(0) || needs_agreement(code)
 }
 
 pub fn version(text: &str) -> Option<String> {
@@ -110,7 +124,7 @@ pub fn outcome(code: Option<i32>, install: bool) -> (Finding, bool) {
             "Aucune mise à jour applicable signalée par WinGet.",
             false,
         ),
-        Some(0x8A150041 | 0x8A150046) if !install => (
+        _ if !install && needs_agreement(code) => (
             Warning,
             "Une source demande votre accord. La liste est incomplète ; vous pouvez autoriser le lot à la confirmation.",
             false,
@@ -149,6 +163,13 @@ mod tests {
     #[test]
     fn search_never_installs_or_accepts_agreements() {
         let options = Options::default();
+        let fallback = options.community_preview();
+        assert!(fallback.ends_with(&["--source", "winget"]));
+        assert!(
+            !fallback
+                .iter()
+                .any(|arg| arg.starts_with("--accept") || *arg == "--all")
+        );
         assert_eq!(
             options.args(false),
             [
@@ -179,6 +200,25 @@ mod tests {
         assert!(args.contains(&"--all") && !args.iter().any(|s| s.contains("include-")));
         for switch in ["--force", "--allow-reboot", "--ignore-security-hash"] {
             assert!(!options.args(true).contains(&switch));
+        }
+    }
+
+    #[test]
+    fn missing_agreements_allow_preview_but_unidentified_failures_do_not_enable_install() {
+        for code in [0x8A150041u32, 0x8A150046] {
+            let code = Some(code as i32);
+            assert!(needs_agreement(code) && can_upgrade(code));
+            assert_eq!(outcome(code, false).0.level, Level::Warning);
+            assert_eq!(outcome(code, true).0.level, Level::Error);
+        }
+        assert!(can_upgrade(Some(0)));
+        for code in [
+            None,
+            Some(-1),
+            Some(0x8A15002Bu32 as i32),
+            Some(0x8A150002u32 as i32),
+        ] {
+            assert!(!can_upgrade(code));
         }
     }
 

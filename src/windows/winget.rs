@@ -135,12 +135,27 @@ pub(super) fn search(out: &mut ResultSet, progress: &Progress) -> Result<(), Str
     let version = current_version()?;
     progress(format!("Applications · recherche WinGet {version}"));
     let (code, text) = invoke(&Options::default().args(false), true)?;
-    let (status, _) = winget::outcome(code, false);
-    let packages = winget::rows(&text);
-    let can_upgrade = !matches!(
-        code.map(|c| c as u32),
-        Some(0x8A150014 | 0x8A15002B | 0x8A150002)
-    );
+    let (mut status, _) = winget::outcome(code, false);
+    let mut packages = winget::rows(&text);
+    if winget::needs_agreement(code) && packages.is_empty() {
+        progress("Applications · aperçu de la source winget sans accord automatique".into());
+        match invoke(&Options::default().community_preview(), true) {
+            Ok((fallback, text)) => {
+                if fallback == Some(0) {
+                    packages = winget::rows(&text);
+                    status.detail.push_str(" Aperçu limité à la source winget.");
+                }
+                status.detail.push_str(&format!(
+                    " Source winget : {}.",
+                    fallback.map_or_else(|| "interrompue".into(), |n| format!("0x{n:08X}"))
+                ));
+            }
+            Err(_) => status
+                .detail
+                .push_str(" Aperçu de la source winget indisponible."),
+        }
+    }
+    let can_upgrade = winget::can_upgrade(code);
     out.push(
         Level::Info,
         "WinGet",

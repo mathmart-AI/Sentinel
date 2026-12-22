@@ -98,6 +98,12 @@ pub fn storage_clearance(events: &[Record]) -> Result<(), String> {
     Ok(())
 }
 
+pub fn routine_dcom(source: &str, id: u16) -> bool {
+    id == 10016
+        && (source.eq_ignore_ascii_case("Microsoft-Windows-DistributedCOM")
+            || source.eq_ignore_ascii_case("DistributedCOM"))
+}
+
 #[rustfmt::skip]
 fn advice(channel:Channel, source:&str, id:u16, n:usize) -> Option<(Level, &'static str, FollowUp)> {
     use FollowUp::*;
@@ -113,7 +119,7 @@ fn advice(channel:Channel, source:&str, id:u16, n:usize) -> Option<(Level, &'sta
         (Channel::System,"microsoft-windows-kernel-power",41) | (Channel::System,"eventlog",6008) => (Warning, "Arrêt inattendu. Vérifiez les événements juste avant l’arrêt, l’alimentation et les températures. La cause n’est pas déterminée.",Reliability),
         (Channel::System,"microsoft-windows-whea-logger",1) => (Warning,"Erreur matérielle WHEA. Sauvegardez vos fichiers puis consultez le détail de cet événement. Ce numéro seul ne désigne ni un composant ni la cause d’un arrêt.",Logs),
         (Channel::System,"microsoft-windows-whea-logger",_) => (Warning,"Signal matériel WHEA. Vérifiez les détails, le refroidissement et la stabilité avec les réglages constructeur.",Logs),
-        (Channel::System,"microsoft-windows-distributedcom"|"distributedcom",10016) => (Info,"Souvent attendu sous Windows. Sans symptôme associé, ne modifiez pas les autorisations DCOM.",Logs),
+        (Channel::System,_,_) if routine_dcom(source,id) => (Info,"Souvent attendu sous Windows. Sans symptôme associé, ne modifiez pas les autorisations DCOM.",Logs),
         (Channel::System,"microsoft-windows-dns-client"|"dns client events",1014) => (repeated,"Délai de résolution d’un nom réseau. Si les coupures persistent, vérifiez la connexion, le VPN et le service DNS avant tout changement.",Logs),
         (Channel::System,"microsoft-windows-tpm-wmi"|"tpm-wmi",1801) => (Warning,"Certificats de démarrage sécurisé à vérifier. Consultez Windows Update et les consignes du fabricant avant toute intervention sur le firmware. N’effacez pas le TPM.",Updates),
         (Channel::System,"microsoft-windows-wer-systemerrorreporting"|"bugcheck",1001) => (Warning,"Erreur d’arrêt Windows. Comparez les dates avec les modifications de pilotes ou de matériel.",Reliability),
@@ -268,6 +274,51 @@ mod tests {
             Level::Warning
         );
     }
+    #[test]
+    fn distinguish_interrupted_scan_and_hardware_signals_from_routine_dcom() {
+        assert!(Channel::Defender.filter().contains("EventID=1002"));
+        let scan = advice(
+            Channel::Defender,
+            "Microsoft-Windows-Windows Defender",
+            1002,
+            1,
+        )
+        .unwrap();
+        assert_eq!((scan.0, scan.2), (Level::Warning, FollowUp::Security));
+        assert!(scan.1.contains("arrêtée"));
+        let hang = advice(Channel::Applications, "Application Hang", 1002, 1).unwrap();
+        assert_eq!(hang.2, FollowUp::Reliability);
+        assert_eq!(
+            advice(
+                Channel::System,
+                "Microsoft-Windows-DistributedCOM",
+                10016,
+                50
+            )
+            .unwrap()
+            .0,
+            Level::Info
+        );
+        assert_eq!(
+            advice(Channel::System, "Microsoft-Windows-WHEA-Logger", 1, 1)
+                .unwrap()
+                .0,
+            Level::Warning
+        );
+        assert_eq!(
+            advice(Channel::System, "Microsoft-Windows-TPM-WMI", 1801, 1)
+                .unwrap()
+                .2,
+            FollowUp::Updates
+        );
+        assert_eq!(
+            advice(Channel::System, "Microsoft-Windows-DNS-Client", 1014, 4)
+                .unwrap()
+                .0,
+            Level::Warning
+        );
+    }
+
     #[test]
     fn cap_group_rank_and_disclose_partial_logs() {
         let mut rows = vec![record("disk", 7)];

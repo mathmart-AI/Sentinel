@@ -1,4 +1,4 @@
-# Lire un diagnostic Sentinel 5.1
+# Lire un diagnostic Sentinel 5.2
 
 **Diagnostics → Diagnostic complet** demande une confirmation et, si nécessaire, les droits administrateur. Les mesures peuvent solliciter les disques plusieurs minutes. La lecture des réglages et des sauvegardes du compte reste dans la session de la personne qui a ouvert Sentinel, même si un autre compte valide la demande Windows. Le rapport reste sur ce PC.
 
@@ -45,6 +45,12 @@ L’[API des journaux Windows](https://learn.microsoft.com/en-us/windows/win32/w
 - **Defender** et **Windows Update** : erreurs, événements critiques et avertissements. Le canal Defender inclut aussi certaines [détections, actions et modifications de protection](https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-microsoft-defender-antivirus).
 
 Chaque canal est limité aux 256 événements correspondants les plus récents et aux 12 groupes prioritaires. Le rapport signale les limites atteintes. Les répétitions sont regroupées par journal, fournisseur et identifiant, pas par cause certaine. Un canal absent, désactivé ou inaccessible ne prouve rien sur les événements antérieurs. Aucun journal n’est vidé.
+
+- Un événement [WHEA](https://learn.microsoft.com/en-us/windows-hardware/drivers/whea/whea-hardware-error-events) mérite un examen matériel. Le numéro et la date ne permettent pas d’incriminer un composant ou d’établir un lien avec un arrêt.
+- Les [événements DistributedCOM 10016](https://learn.microsoft.com/en-us/troubleshoot/windows-client/application-management/event-10016-logged-when-accessing-dcom) courants ne motivent pas une modification des autorisations. En cas de délais [DNS](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/troubleshoot-dns-client-resolution-issues) répétés, comparer les heures avec les symptômes.
+- [TPM-WMI 1801](https://support.microsoft.com/en-us/servicing/os/windows/2022/06/secure-boot-db-and-dbx-variable-update-events) concerne le déploiement des certificats de démarrage sécurisé. Ne pas effacer le TPM en réponse à cet événement.
+- Le code [Defender 1002](https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-mdav-scan-issues) indique une analyse interrompue. Le même numéro dans le journal Application peut avoir un sens différent.
+- Le rapport de recherche inclut jusqu’à cinq tentatives en échec ou interrompues parmi les 50 dernières entrées de [l’historique Windows Update](https://learn.microsoft.com/en-us/windows/win32/api/wuapi/nn-wuapi-iupdatehistoryentry). Vérifier la date, le titre et le code ; un essai ultérieur a pu réussir.
 
 ## Performances et stockage
 
