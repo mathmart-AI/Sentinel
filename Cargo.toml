@@ -1,6 +1,6 @@
 [package]
 name = "sentinel-maintenance"
-version = "5.1.0"
+version = "5.2.0"
 edition = "2024"
 rust-version = "1.93"
 description = "Sentinel — maintenance locale de Windows"
@@ -23,7 +23,8 @@ windows = { version = "0.62.2", features = [
     "Win32_System_UpdateAgent", "Win32_System_Power", "Win32_System_Threading",
     "Win32_System_SystemInformation", "Win32_System_Registry",
     "Win32_System_IO", "Win32_System_Pipes", "Win32_System_LibraryLoader", "Win32_System_EventLog",
-    "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+    "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx",
+    "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
     "Win32_NetworkManagement_WindowsFirewall",
     "Win32_Security_WinTrust", "Win32_Security_Cryptography",
     "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip",

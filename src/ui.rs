@@ -303,6 +303,12 @@ fn report(entry: &Entry) -> View<'_> {
     if let Some(health) = &entry.health {
         content = content.push(health_strip(health));
     }
+    if let Some(trace) = &entry.trace {
+        content = content.push(note(format!(
+            "Sentinel {} · {trace}",
+            entry.version.as_deref().unwrap_or_default()
+        )));
+    }
     for item in &entry.details {
         content = content.push(finding(item));
     }
@@ -459,10 +465,12 @@ fn home(app: &App) -> View<'_> {
     .spacing(5)
     .align_y(Center);
     let mut page = column![
-        heading(
-            "Vue d’ensemble",
-            "Retrouvez vos outils de maintenance Windows."
-        ),
+        row![
+            heading("Vue d’ensemble", "Bilan et entretien du PC."),
+            space::horizontal(),
+            go("Tout corriger", Message::Request(Job::PlanRepairs))
+        ]
+        .align_y(Center),
         container(hero).padding([23, 26]).style(|_| surface(
             color!(0x12304d),
             color!(0x153753),
@@ -559,8 +567,8 @@ fn home(app: &App) -> View<'_> {
         .push(
             row![
                 tile(
-                    "Pilotes et mises à jour",
-                    "Rechercher les paquets compatibles avec ce PC.",
+                    "Tout mettre à jour",
+                    "Pilotes, Windows et applications WinGet.",
                     Icon::Download,
                     BLUE,
                     Page::Updates
@@ -618,22 +626,6 @@ fn devices(app: &App) -> View<'_> {
         body = body.push(report(report_data));
     }
     if let Some(devices) = &app.devices {
-        let mut links = row![label("Pilotes constructeur")]
-            .spacing(9)
-            .align_y(Center);
-        let mut detected = false;
-        for vendor in crate::catalog::Manufacturer::SUPPORTED {
-            if vendor.detected(devices) {
-                detected = true;
-                links = links.push(light(
-                    vendor.name(),
-                    Message::Open(Destination::Support(vendor)),
-                ));
-            }
-        }
-        if detected {
-            body=body.push(card(column![links,note("Ces liens ouvrent les sites officiels dans votre navigateur. Pour un portable, vérifiez aussi les pilotes du fabricant du PC.")].spacing(8)));
-        }
         let filtered: Vec<_> = devices
             .iter()
             .filter(|d| (!app.issues_only || d.needs_attention()) && d.matches(&app.filter))
@@ -719,29 +711,61 @@ fn devices(app: &App) -> View<'_> {
 }
 
 fn updates(app: &App) -> View<'_> {
-    let mut body=column![
-        heading("Pilotes et mises à jour","Windows Update recherche les paquets compatibles. Les versions réservées aux outils constructeur peuvent manquer."),
-        row![go("Rechercher en ligne",Message::Request(Job::Search)),
-            light("Ouvrir Windows Update",Message::Open(Destination::Updates))].spacing(10),
-    ].spacing(14);
+    let offers = app.offers.as_deref().unwrap_or_default();
+    let n = offers.iter().filter(|o| o.driver.is_some()).count();
+    let automatic = app.automatic_keys().len();
+    let ready = !app.restart && (automatic > 0 || app.can_upgrade_apps());
+    let mut body = column![
+        heading(
+            "Mises à jour",
+            "Pilotes et Windows via Windows Update · applications via WinGet."
+        ),
+        row![
+            light("Actualiser", Message::Request(Job::Search)),
+            space::horizontal(),
+            action(
+                "Tout mettre à jour",
+                ready.then_some(Message::UpdateAll),
+                true
+            )
+        ]
+        .spacing(10)
+        .align_y(Center),
+    ]
+    .spacing(14);
     if let Some(entry) = app.last.get(&Page::Updates) {
-        body = body.push(report(entry));
+        if entry.task != Job::Search.title() {
+            body = body.push(report(entry));
+        } else {
+            for item in entry.details.iter().filter(|f| {
+                f.level >= Level::Warning
+                    && f.title != "Périphériques"
+                    && (f.title != "Applications · WinGet" || app.applications.is_none())
+            }) {
+                body = body.push(finding(item));
+            }
+        }
     }
-    let Some(offers) = &app.offers else {
+    if app.offers.is_none() && app.applications.is_none() {
         return body.push(card(column![
-            label("Avant l’installation"),
-            note("Passez en revue les pilotes recommandés et facultatifs. Les firmwares identifiés et les préversions restent à part. Aucune case n’est cochée au départ."),
+            label("Pilotes, système et applications"),
+            note("Actualisez la liste, puis utilisez « Tout mettre à jour ». Vous pourrez vérifier le lot avant l’installation."),
             light("Voir mon matériel",Message::Go(Page::Devices))
         ].spacing(12))).into();
+    }
+    let apps_summary = match &app.applications {
+        Some(p) if p.can_upgrade && !p.packages.is_empty() => {
+            format!("WinGet · aperçu : {}", p.packages.len())
+        }
+        Some(p) if p.can_upgrade => "WinGet · à vérifier".into(),
+        Some(_) => "WinGet · hors lot".into(),
+        None => "WinGet indisponible".into(),
     };
+    body = body.push(note(format!(
+        "Lot automatique : {automatic} sur {} offres Windows et pilotes · {apps_summary}",
+        offers.len()
+    )));
     let drivers = app.category == Category::Drivers;
-    let n = offers.iter().filter(|o| o.driver.is_some()).count();
-    let keys = app.keys();
-    let selected_drivers = app
-        .selection()
-        .iter()
-        .filter(|o| o.driver.is_some())
-        .count();
     body = body.push(
         row![
             action(
@@ -752,42 +776,90 @@ fn updates(app: &App) -> View<'_> {
             action(
                 format!("Windows  ·  {}", offers.len() - n),
                 Some(Message::Category(Category::Windows)),
-                !drivers
+                app.category == Category::Windows
             ),
-            space::horizontal(),
-            light("Recommandés", Message::SelectRecommended),
-            light("Effacer", Message::Clear)
-        ]
-        .spacing(8)
-        .align_y(Center),
-    );
-    body = body.push(card(
-        row![
-            column![
-                label(format!("Sélection · {}", keys.len())),
-                note(format!(
-                    "Pilotes · {selected_drivers}     Windows · {}",
-                    keys.len() - selected_drivers
-                ))
-            ]
-            .width(Fill)
-            .spacing(4),
             action(
-                "Vérifier et installer",
-                (!keys.is_empty() && !app.restart)
-                    .then_some(Message::Request(Job::Admin(AdminTask::Install(keys)))),
-                true
-            )
+                "Applications",
+                Some(Message::Category(Category::Apps)),
+                app.category == Category::Apps
+            ),
         ]
-        .spacing(10)
-        .align_y(Center),
-    ));
+        .spacing(8),
+    );
+    if app.category == Category::Apps {
+        let Some(preview) = &app.applications else {
+            return body.push(note("WinGet indisponible. Vérifiez le programme d’installation d’application de Microsoft dans le Store.")).into();
+        };
+        let mut pane = column![row![
+            label(format!("WinGet · {}",preview.version)), space::horizontal(),
+            action("Mettre à jour les applications", (!app.restart && preview.can_upgrade).then_some(Message::AppsOnly),true)
+        ].align_y(Center), finding(&preview.status),
+        note("Aperçu de 50 lignes maximum. Le lot est recalculé par WinGet au démarrage et peut inclure d’autres applications.")].spacing(12);
+        for package in &preview.packages {
+            pane = pane.push(note(package.as_str()));
+        }
+        return body.push(card(pane)).into();
+    }
+    if app.offers.is_none() {
+        return body
+            .push(note(
+                "Windows Update n’a pas pu être interrogé. Les applications restent indépendantes.",
+            ))
+            .into();
+    }
+    let keys = app.keys();
+    let selected_drivers = app
+        .selection()
+        .iter()
+        .filter(|o| o.driver.is_some())
+        .count();
+    let count = if drivers { n } else { offers.len() - n };
+    if count > 0 || !keys.is_empty() {
+        body = body.push(card(
+            column![
+                row![
+                    light(
+                        if drivers {
+                            "Tous les pilotes"
+                        } else {
+                            "Tout sélectionner"
+                        },
+                        Message::SelectAll
+                    ),
+                    light("Recommandés", Message::SelectRecommended),
+                    light("Effacer", Message::Clear)
+                ]
+                .spacing(8),
+                row![
+                    note(format!(
+                        "Sélection · Pilotes : {selected_drivers} · Windows : {}",
+                        keys.len() - selected_drivers
+                    )),
+                    space::horizontal(),
+                    action(
+                        "Installer la sélection",
+                        (!keys.is_empty() && !app.restart)
+                            .then_some(Message::Request(Job::Admin(AdminTask::Install(keys)))),
+                        true
+                    )
+                ]
+                .spacing(8)
+                .align_y(Center)
+            ]
+            .spacing(12),
+        ));
+    }
     let mut empty = true;
-    for offer in offers.iter().filter(|o| o.driver.is_some() == drivers) {
+    let reasons = crate::catalog::exclusions(offers, app.devices.as_deref().unwrap_or_default());
+    for (offer, reason) in offers
+        .iter()
+        .zip(reasons)
+        .filter(|(o, _)| o.driver.is_some() == drivers)
+    {
         empty = false;
         let key = offer.key();
         let checked = app.selected.contains(&key);
-        let tag = match offer.blocked() {
+        let tag = match reason {
             Some(reason) => badge(reason, WARM),
             None if offer.optional => badge("Facultative", BLUE),
             _ => badge("Recommandée", TEAL),
@@ -828,12 +900,6 @@ fn updates(app: &App) -> View<'_> {
             } else {
                 format!("Actuellement · {}", current.join(", "))
             }));
-            if offer.older_than_installed(devices) {
-                details = details.push(badge(
-                    "Date antérieure au pilote local · sélection manuelle",
-                    WARM,
-                ));
-            }
         }
         let toggle = checkbox(checked).size(21).on_toggle_maybe(
             offer
@@ -1098,7 +1164,11 @@ fn diagnostic_results<'a>(app: &'a App, entry: &'a Entry) -> View<'a> {
             ));
         }
     }
-    let mut actions = row![light("Nouveau diagnostic", Message::DiagnosticsMenu)].spacing(10);
+    let mut actions = row![
+        go("Tout corriger", Message::Request(Job::PlanRepairs)),
+        light("Nouveau diagnostic", Message::DiagnosticsMenu)
+    ]
+    .spacing(10);
     if !app.preferences.is_empty() {
         actions = actions.push(light(
             if app.show_preferences {
@@ -1179,10 +1249,14 @@ fn diagnostic_results<'a>(app: &'a App, entry: &'a Entry) -> View<'a> {
 }
 
 fn maintenance(app: &App) -> View<'_> {
-    let mut body = column![heading(
-        "Entretien",
-        "Nettoyage ciblé, vérification de Windows et optimisation du stockage."
-    )]
+    let mut body = column![
+        row![
+            heading("Entretien", "Windows, fichiers temporaires et stockage."),
+            space::horizontal(),
+            go("Tout corriger", Message::Request(Job::PlanRepairs))
+        ]
+        .align_y(Center)
+    ]
     .spacing(14);
     if let Some(entry) = app.last.get(&Page::Maintenance) {
         body = body.push(report(entry));
@@ -1255,8 +1329,16 @@ fn maintenance(app: &App) -> View<'_> {
 
 fn history(app: &App) -> View<'_> {
     let mut body = column![
-        heading("Historique", "Les 30 derniers rapports restent sur ce PC."),
-        light("Ouvrir le dossier", Message::Open(Destination::Reports))
+        heading(
+            "Historique",
+            "Les 30 derniers rapports et journaux restent sur ce PC."
+        ),
+        row![
+            light("Ouvrir le dossier", Message::Open(Destination::Reports)),
+            note(r"%LOCALAPPDATA%\SentinelMaintenance")
+        ]
+        .spacing(12)
+        .align_y(Center)
     ]
     .spacing(14);
     if let Some(i) = app.detail
@@ -1334,27 +1416,72 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                     .push(badge("Suppression définitive", WARM))
                     .push(label(preview.describe()));
             }
-            if let AdminTask::Install(_) = task {
-                for o in app.selection() {
-                    details = details.push(label(&*o.title));
-                    if o.older_than_installed(app.devices.as_deref().unwrap_or_default()) {
-                        details = details.push(badge(
-                            "Attention · le pilote proposé porte une date plus ancienne",
-                            WARM,
-                        ));
+        }
+        Job::RepairAll {
+            quick_scan,
+            preferences,
+        } => {
+            details = details
+                .push(badge("Autorisation administrateur", BLUE))
+                .push(note(
+                    AdminTask::RepairAll {
+                        quick_scan: *quick_scan,
                     }
-                    if let Some(license) = &o.license {
-                        details = details.push(scrollable(note(license.as_str())).height(145));
-                    }
+                    .explanation(),
+                ))
+                .push(
+                    checkbox(*quick_scan)
+                        .label("Ajouter l’analyse rapide Microsoft Defender")
+                        .text_size(15)
+                        .on_toggle(Message::QuickScan),
+                )
+                .push(note(
+                    "Defender peut mettre des éléments en quarantaine selon vos règles Windows.",
+                ));
+            if !app.repair_options.is_empty() {
+                details = details.push(
+                    checkbox(!preferences.is_empty())
+                        .label("Appliquer les préférences réversibles de ce compte")
+                        .text_size(15)
+                        .on_toggle(Message::RepairPreferences),
+                );
+                for change in &app.repair_options {
+                    details = details.push(note(format!(
+                        "{} → {}",
+                        change.setting.describe(change.before.current),
+                        change.setting.describe(change.after)
+                    )));
                 }
-                if app.needs_license() {
+                details = details.push(note(
+                    "Sauvegarde avant écriture. Restauration dans Diagnostics → Registre.",
+                ));
+            }
+            details = details.push(note("Ce lot ne supprime pas de caches, ne modifie ni le BIOS ni les stratégies de sécurité et ne répare pas les pannes matérielles. Les mises à jour ont leur propre bouton."));
+        }
+        Job::UpdateAll { keys, apps } => {
+            if !keys.is_empty() {
+                let drivers = app
+                    .selection()
+                    .iter()
+                    .filter(|o| o.driver.is_some())
+                    .count();
+                details = details.push(label(format!("Pilotes : {drivers} · Windows : {}",keys.len()-drivers)))
+                    .push(note(AdminTask::InstallAll(Vec::new()).explanation()))
+                    .push(note("Les pilotes sans point de restauration seront différés. En cas d’échec ou de redémarrage demandé, contrôlez le bilan avant de reprendre."));
+                if app.can_upgrade_apps() {
                     details = details.push(
-                        checkbox(app.consent)
-                            .label("J’accepte les licences affichées pour cette sélection.")
-                            .text_size(14)
-                            .on_toggle(Message::Consent),
+                        checkbox(apps.is_some())
+                            .label("Mettre aussi les applications à jour avec WinGet")
+                            .text_size(15)
+                            .on_toggle(Message::IncludeApps),
                     );
                 }
+            }
+            if let Some(options) = apps {
+                details = details.push(label("Applications · WinGet"))
+                    .push(note("Toutes les mises à jour applicables des sources configurées, y compris les nouvelles offres depuis la recherche. Fermez vos applications. Des installateurs peuvent demander votre autorisation."))
+                    .push(checkbox(options.unknown).label("Versions inconnues · réinstallation possible").text_size(14).on_toggle(Message::Unknown))
+                    .push(checkbox(options.pinned).label("Applications épinglées hors blocages stricts").text_size(14).on_toggle(Message::Pinned));
             }
         }
         Job::Apply(plan) => {
@@ -1385,6 +1512,33 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
             details=details.push(note("Les fichiers modifiés depuis l’estimation sont ignorés. Les autres seront supprimés sans passer par la corbeille."));
         }
         _ => (),
+    }
+    if matches!(
+        job,
+        Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. }
+    ) {
+        for o in app.selection() {
+            details = details.push(label(&*o.title));
+            if o.older_than_installed(app.devices.as_deref().unwrap_or_default()) {
+                details = details.push(badge("Pilote plus ancien que la version locale", WARM));
+            }
+            if let Some(license) = &o.license {
+                details = details.push(scrollable(note(license.as_str())).height(145));
+            }
+        }
+        if app.needs_license() {
+            let consent = if matches!(job, Job::UpdateAll { apps: Some(_), .. }) {
+                "J’accepte les accords des sources et paquets WinGet du lot et les licences Windows affichées."
+            } else {
+                "J’accepte les licences affichées pour cette sélection."
+            };
+            details = details.push(
+                checkbox(app.consent)
+                    .label(consent)
+                    .text_size(14)
+                    .on_toggle(Message::Consent),
+            );
+        }
     }
     let enabled = !app.needs_license() || app.consent;
     body.push(card(details))

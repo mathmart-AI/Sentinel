@@ -13,6 +13,10 @@ pub struct Entry {
     #[serde(with = "time::serde::rfc3339")]
     pub when: time::OffsetDateTime,
     pub task: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<String>,
     pub status: Level,
     pub restart: bool,
     pub details: Vec<Finding>,
@@ -25,6 +29,8 @@ impl Entry {
         Self {
             when: dates::local_now(),
             task: task.into(),
+            version: Some(env!("CARGO_PKG_VERSION").into()),
+            trace: result.trace.clone(),
             status: result.level(),
             restart: result.restart,
             details: result.findings.clone(),
@@ -39,6 +45,12 @@ impl Entry {
             dates::timestamp(self.when),
             self.status.label()
         );
+        if let Some(version) = &self.version {
+            message.push_str(&format!("Version · {version}\n"));
+        }
+        if let Some(trace) = &self.trace {
+            message.push_str(&format!("Journal · {trace}\n"));
+        }
         if self.restart {
             message.push_str("Redémarrage demandé par Windows.\n");
         }
@@ -72,7 +84,7 @@ pub fn directory(local: &Path) -> io::Result<PathBuf> {
 
 const LIMIT: u64 = 512 * 1024;
 
-fn reports(dir: &Path) -> io::Result<Vec<PathBuf>> {
+fn files(dir: &Path, prefix: &str, suffix: &str) -> io::Result<Vec<PathBuf>> {
     safe_directory(dir)?;
     let mut list = Vec::new();
     for file in fs::read_dir(dir)? {
@@ -80,8 +92,8 @@ fn reports(dir: &Path) -> io::Result<Vec<PathBuf>> {
         let name = file.file_name();
         let Some(stamp) = name
             .to_str()
-            .and_then(|n| n.strip_prefix("bilan-"))
-            .and_then(|n| n.strip_suffix(".json"))
+            .and_then(|n| n.strip_prefix(prefix))
+            .and_then(|n| n.strip_suffix(suffix))
         else {
             continue;
         };
@@ -113,7 +125,7 @@ fn load(file: &Path) -> Option<Entry> {
 }
 
 pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
-    Ok(reports(dir)?
+    Ok(files(dir, "bilan-", ".json")?
         .into_iter()
         .filter_map(|path| load(&path))
         .take(30)
@@ -132,7 +144,7 @@ pub fn record(dir: &Path, entry: &Entry) -> io::Result<()> {
     stream.sync_all()?;
     drop(stream);
     // Retention is limited to previously generated Sentinel reports.
-    for file in reports(dir)?
+    for file in files(dir, "bilan-", ".json")?
         .into_iter()
         .filter(|path| load(path).is_some())
         .skip(30)
@@ -140,4 +152,85 @@ pub fn record(dir: &Path, entry: &Entry) -> io::Result<()> {
         fs::remove_file(file)?;
     }
     Ok(())
+}
+
+/// Append steps while work is running. An interrupted operation leaves its
+/// last known stage, without an invented completion record.
+pub struct Trace {
+    file: fs::File,
+    name: String,
+    lines: usize,
+    start: std::time::Instant,
+}
+
+impl Trace {
+    pub fn start(dir: &Path, title: &str) -> io::Result<Self> {
+        safe_directory(dir)?;
+        let name = format!("operation-{}.log", dates::stamp(dates::local_now()));
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(dir.join(&name))?;
+        writeln!(file, "Sentinel Maintenance · {name}")?;
+        let mut this = Self {
+            file,
+            name,
+            lines: 0,
+            start: std::time::Instant::now(),
+        };
+        this.line(&format!("Début · v{} · {title}", env!("CARGO_PKG_VERSION")))?;
+        for path in files(dir, "operation-", ".log")?
+            .into_iter()
+            .filter(|path| {
+                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                    return false;
+                };
+                let header = format!("Sentinel Maintenance · {name}\n");
+                let mut first = vec![0; header.len()];
+                fs::File::open(path)
+                    .and_then(|mut f| f.read_exact(&mut first))
+                    .is_ok()
+                    && first == header.as_bytes()
+            })
+            .skip(30)
+        {
+            fs::remove_file(path)?;
+        }
+        Ok(this)
+    }
+
+    fn line(&mut self, message: &str) -> io::Result<()> {
+        let single: String = message
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(240)
+            .collect();
+        let now = dates::local_now()
+            .format(&time::format_description::well_known::Rfc3339)
+            .map_err(io::Error::other)?;
+        writeln!(self.file, "{now} · {single}")?;
+        self.file.flush()
+    }
+
+    pub fn step(&mut self, message: &str) -> io::Result<()> {
+        if self.lines < 400 {
+            self.line(message)?;
+        } else if self.lines == 400 {
+            self.line("Limite de 400 étapes atteinte.")?;
+        }
+        self.lines += 1;
+        Ok(())
+    }
+
+    pub fn finish(mut self, result: &ResultSet) -> io::Result<String> {
+        self.line(&format!(
+            "Fin · {} · {} résultats · redémarrage : {} · {} s",
+            result.level().label(),
+            result.findings.len(),
+            if result.restart { "oui" } else { "non" },
+            self.start.elapsed().as_secs()
+        ))?;
+        self.file.sync_all()?;
+        Ok(self.name)
+    }
 }

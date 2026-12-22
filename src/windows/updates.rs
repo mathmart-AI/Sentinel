@@ -59,17 +59,27 @@ fn os_upgrade(item: &IUpdate) -> WinResult<bool> {
 fn driver_details(item: &IUpdate) -> WinResult<Driver> {
     let d = item.cast::<IWindowsDriverUpdate>()?;
     unsafe {
-        let entries = item
-            .cast::<IWindowsDriverUpdate4>()?
-            .WindowsDriverUpdateEntries()?;
         let mut additional = Vec::new();
-        for i in 0..entries.Count()? {
-            let entry = entries.get_Item(i)?;
-            additional.push(catalog::DriverTarget {
-                class: entry.DriverClass()?.to_string(),
-                hardware: entry.DriverHardwareID()?.to_string(),
-                model: entry.DriverModel().unwrap_or_default().to_string(),
-            });
+        // Older providers may only expose the primary target. A successful
+        // null collection is not an error, but real read failures are.
+        match item.cast::<IWindowsDriverUpdate4>() {
+            Ok(driver) => {
+                let mut raw = std::ptr::null_mut();
+                (driver.vtable().WindowsDriverUpdateEntries)(driver.as_raw(), &mut raw).ok()?;
+                if !raw.is_null() {
+                    let entries = IWindowsDriverUpdateEntryCollection::from_raw(raw);
+                    for i in 0..entries.Count()? {
+                        let entry = entries.get_Item(i)?;
+                        additional.push(catalog::DriverTarget {
+                            class: entry.DriverClass()?.to_string(),
+                            hardware: entry.DriverHardwareID()?.to_string(),
+                            model: entry.DriverModel().unwrap_or_default().to_string(),
+                        });
+                    }
+                }
+            }
+            Err(e) if e.code() == ::windows::Win32::Foundation::E_NOINTERFACE => (),
+            Err(e) => return Err(e),
         }
         additional.sort_unstable();
         additional.dedup();
@@ -159,18 +169,32 @@ fn describe(item: &IUpdate) -> WinResult<Offer> {
         let optional = manual_driver
             || optional.map(|v| v.as_bool()).unwrap_or(true)
             || !item.AutoSelectOnWebSites().is_ok_and(|v| v.as_bool());
-        let caution = if item.IsHidden()?.as_bool()
+        let mut caution = if item.IsHidden()?.as_bool()
             || item.IsInstalled()?.as_bool()
             || (deployment != daInstallation && !manual_driver)
         {
             Some("Paquet déjà installé, masqué ou retiré".into())
         } else if !is_driver && os_upgrade(item)? {
             Some("Changement de version · utiliser Windows Update".into())
-        } else if !bundle_allowed(item, is_driver, 0).unwrap_or(false) {
-            Some("Contenu groupé à vérifier dans Windows Update".into())
         } else {
-            None
+            match bundle_allowed(item, is_driver, 0) {
+                Ok(true) => None,
+                Ok(false) => Some("Paquet groupé · un composant est exclu ou incomplet".into()),
+                Err(e) => Some(format!(
+                    "Composants du paquet non vérifiables · 0x{:08X}",
+                    e.code().0
+                )),
+            }
         };
+        let driver = is_driver.then(|| {
+            driver_details(item).unwrap_or_else(|e| {
+                caution = Some(format!(
+                    "Métadonnées du pilote indisponibles · 0x{:08X}",
+                    e.code().0
+                ));
+                Driver::default()
+            })
+        });
         Ok(Offer {
             id: identity.UpdateID()?.to_string(),
             revision: identity.RevisionNumber()?,
@@ -181,11 +205,7 @@ fn describe(item: &IUpdate) -> WinResult<Offer> {
                 .InstallationBehavior()?
                 .CanRequestUserInput()?
                 .as_bool(),
-            driver: if is_driver {
-                Some(driver_details(item).unwrap_or_default())
-            } else {
-                None
-            },
+            driver,
             license: if item.EulaAccepted()?.as_bool() {
                 None
             } else {
@@ -232,12 +252,12 @@ fn catalog() -> Result<Catalog, String> {
     let mut entries = Vec::new();
     for i in 0..unsafe { list.Count() }.map_err(err)? {
         let item = unsafe { list.get_Item(i) }.map_err(err)?;
-        let offer = describe(&item).unwrap_or_else(|_| Offer {
+        let offer = describe(&item).unwrap_or_else(|e| Offer {
             title: unsafe { item.Title() }.unwrap_or_default().to_string(),
             driver: unsafe { item.Type() }
                 .is_ok_and(|t| t == utDriver)
                 .then(Driver::default),
-            caution: Some("Informations incomplètes".into()),
+            caution: Some(format!("Informations incomplètes · 0x{:08X}", e.code().0)),
             ..Offer::default()
         });
         entries.push((offer, item));
@@ -259,25 +279,53 @@ fn catalog() -> Result<Catalog, String> {
     })
 }
 
+/// Local history only: never copy support URLs or client IDs into a report.
+pub(super) fn history(out: &mut ResultSet) -> WinResult<()> {
+    unsafe {
+        let session: IUpdateSession = CoCreateInstance(&UpdateSession, None, CLSCTX_INPROC_SERVER)?;
+        let search = session.CreateUpdateSearcher()?;
+        let limit = search.GetTotalHistoryCount()?.clamp(0, 50);
+        if limit == 0 {
+            return Ok(());
+        }
+        let history = search.QueryHistory(0, limit)?;
+        let mut shown = 0;
+        for i in 0..history.Count()? {
+            let item = history.get_Item(i)?;
+            if item.Operation()? != uoInstallation
+                || ![orcFailed, orcAborted, orcSucceededWithErrors].contains(&item.ResultCode()?)
+            {
+                continue;
+            }
+            let title: String = item.Title()?.to_string().chars().take(200).collect();
+            let date = item
+                .Date()
+                .ok()
+                .filter(|v| v.is_finite() && *v > 0. && *v < 1_000_000.)
+                .and_then(|v| {
+                    time::macros::date!(1899 - 12 - 30).checked_add(time::Duration::days(v as i64))
+                })
+                .map(crate::dates::day)
+                .unwrap_or_else(|| "Date inconnue".into());
+            out.push(Level::Info, format!("Historique Windows · {title}"),
+                format!("{date} · échec ou interruption · 0x{:08X}. Une tentative ultérieure a pu réussir.", item.HResult()?));
+            shown += 1;
+            if shown == 5 {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn search(out: &mut ResultSet) -> Result<(), String> {
     let catalog = catalog()?;
     if !catalog.extended {
         out.push(Level::Warning,"Recherche limitée","Cette version de Windows n’accepte pas la recherche étendue. Consultez aussi les pilotes facultatifs dans Windows Update.");
     }
-    let drivers = catalog.offers.iter().filter(|o| o.driver.is_some()).count();
-    let allowed = catalog
-        .offers
-        .iter()
-        .filter(|o| o.blocked().is_none())
-        .count();
-    out.push(
-        Level::Info,
-        "Windows Update",
-        format!(
-            "Total proposé · {}     Pilotes · {drivers}     Disponibles dans Sentinel · {allowed}",
-            catalog.offers.len()
-        ),
-    );
+    let devices = out.devices.take();
+    catalog::report(&catalog.offers, devices.as_deref().unwrap_or_default(), out);
+    out.devices = devices;
     out.offers = Some(catalog.offers);
     match pending() {
         Ok(state) => out.restart = state,
@@ -442,28 +490,72 @@ fn install_one(
 
 pub(super) fn install(
     keys: &[String],
+    automatic: bool,
     out: &mut ResultSet,
     progress: &Progress,
 ) -> Result<(), String> {
     progress("Nouvelle vérification du catalogue Windows Update".into());
     let data = catalog()?;
-    let selected = catalog::resolve(&data.offers, keys)?;
+    let mut selected = catalog::resolve(&data.offers, keys)?;
     ready(&data.session, out)?;
+    if automatic && selected.iter().any(|i| data.offers[*i].driver.is_some()) {
+        let mut inventory = ResultSet::default();
+        let inspected = super::inventory::devices(&mut inventory, progress).is_ok()
+            && inventory.level() < Level::Error
+            && inventory.devices.is_some();
+        let devices = inventory.devices.as_deref().unwrap_or_default();
+        selected.retain(|i| {
+            let offer = &data.offers[*i];
+            if offer.driver.is_none() || (inspected && !offer.older_than_installed(devices)) {
+                return true;
+            }
+            out.push(
+                Level::Warning,
+                &offer.title,
+                "Pilote différé · inventaire incomplet ou pilote installé plus récent.",
+            );
+            false
+        });
+    }
     let mut point = if selected.iter().any(|i| data.offers[*i].driver.is_some()) {
         progress("Vérification du point de restauration système".into());
-        let (point,id)=RestorePoint::begin().map_err(|e|format!(
-            "Impossible de garantir un point de restauration ({e}). Aucune installation. Vérifiez la protection du système ou sélectionnez uniquement les logiciels."))?;
-        out.push(
-            Level::Info,
-            "Protection du système",
-            format!("Point n° {id} disponible. Windows peut réutiliser un point récent."),
-        );
-        Some(point)
+        match RestorePoint::begin() {
+            Ok((point, id)) => {
+                out.push(
+                    Level::Info,
+                    "Protection du système",
+                    format!("Point n° {id} disponible. Windows peut réutiliser un point récent."),
+                );
+                Some(point)
+            }
+            Err(e) if automatic => {
+                out.push(Level::Warning, "Pilotes différés", format!("Point de restauration non confirmé ({e}). Vérifiez la protection du système. Les autres mises à jour restent possibles."));
+                selected.retain(|i| {
+                    let offer = &data.offers[*i];
+                    if offer.driver.is_some() {
+                        out.push(
+                            Level::Warning,
+                            &offer.title,
+                            "Non installé · aucun point de restauration vérifiable.",
+                        );
+                        return false;
+                    }
+                    true
+                });
+                None
+            }
+            Err(e) => {
+                return Err(format!(
+                    "Point de restauration non confirmé ({e}). Aucune installation. Vérifiez la protection du système."
+                ));
+            }
+        }
     } else {
         None
     };
     for (pos, i) in selected.iter().enumerate() {
         let offer = &data.offers[*i];
+        progress(format!("{}/{} · {}", pos + 1, selected.len(), offer.title));
         let result = install_one(&data.session, &data.items[*i], offer, progress, out);
         let failed = result.is_err();
         match result {

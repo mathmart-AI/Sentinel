@@ -31,6 +31,7 @@ pub enum Category {
     #[default]
     Drivers,
     Windows,
+    Apps,
 }
 
 #[derive(Clone, Debug)]
@@ -54,6 +55,14 @@ pub enum Message {
     Category(Category),
     Select(String, bool),
     SelectRecommended,
+    SelectAll,
+    UpdateAll,
+    AppsOnly,
+    IncludeApps(bool),
+    Unknown(bool),
+    Pinned(bool),
+    QuickScan(bool),
+    RepairPreferences(bool),
     Clear,
     DevicePage(usize),
     Tick,
@@ -83,6 +92,8 @@ pub struct App {
     pub category: Category,
     pub devices: Option<Vec<Device>>,
     pub offers: Option<Vec<Offer>>,
+    pub applications: Option<crate::winget::Preview>,
+    pub repair_options: Vec<crate::preferences::Change>,
     pub environment: Option<Environment>,
     pub profile: Option<Profile>,
     pub cleanup: Option<Preview>,
@@ -160,7 +171,11 @@ fn work(job: &Job, progress: &crate::model::Progress) -> Result<ResultSet, Strin
             }
         }
     }
-    if matches!(job, Job::Admin(AdminTask::Install(_))) && !result.restart {
+    if matches!(
+        job,
+        Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. }
+    ) && !result.restart
+    {
         match crate::windows::execute(&Job::Inventory, progress) {
             Ok(devices) => {
                 result.devices = devices.devices;
@@ -225,8 +240,28 @@ impl App {
         self.selection().iter().map(|o| o.key()).collect()
     }
     pub fn needs_license(&self) -> bool {
-        matches!(self.confirmation, Some(Job::Admin(AdminTask::Install(_))))
-            && self.selection().iter().any(|o| o.license.is_some())
+        matches!(
+            self.confirmation,
+            Some(Job::UpdateAll { apps: Some(_), .. })
+        ) || (matches!(
+            self.confirmation,
+            Some(Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. })
+        ) && self.selection().iter().any(|o| o.license.is_some()))
+    }
+
+    pub fn can_upgrade_apps(&self) -> bool {
+        self.applications.as_ref().is_some_and(|p| p.can_upgrade)
+    }
+
+    pub fn automatic_keys(&self) -> Vec<String> {
+        let offers = self.offers.as_deref().unwrap_or_default();
+        let reasons = catalog::exclusions(offers, self.devices.as_deref().unwrap_or_default());
+        offers
+            .iter()
+            .zip(reasons)
+            .filter(|(_, reason)| reason.is_none())
+            .map(|(offer, _)| offer.key())
+            .collect()
     }
     pub fn selected_profile(&self) -> Profile {
         self.profile.unwrap_or(Profile::Gaming)
@@ -242,6 +277,39 @@ impl App {
             admin.validate()?;
         }
         match job {
+            Job::Admin(AdminTask::InstallAll(_) | AdminTask::RepairAll { .. }) => {
+                return Err("Passez par l’aperçu du lot.".into());
+            }
+            Job::PlanRepairs | Job::RepairAll { .. } if self.restart => {
+                return Err("Redémarrez avant d’appliquer les corrections.".into());
+            }
+            Job::RepairAll { preferences, .. } => {
+                if !preferences.is_empty()
+                    && (preferences != &self.repair_options
+                        || preferences.iter().any(|change| {
+                            change.before.backup.is_some()
+                                || change.after != Some(change.setting.target())
+                        }))
+                {
+                    return Err("Refaites l’aperçu des corrections.".into());
+                }
+            }
+            Job::UpdateAll { keys, apps } => {
+                if self.restart {
+                    return Err("Redémarrez avant d’installer les mises à jour.".into());
+                }
+                if self.page != Page::Updates
+                    || (keys.is_empty() && apps.is_none())
+                    || (apps.is_some() && !self.can_upgrade_apps())
+                    || keys != &self.keys()
+                    || (!keys.is_empty() && keys != &self.automatic_keys())
+                {
+                    return Err("Le lot a changé ou est vide. Actualisez les mises à jour.".into());
+                }
+                if !keys.is_empty() {
+                    catalog::resolve(self.offers.as_deref().unwrap_or_default(), keys)?;
+                }
+            }
             Job::Admin(AdminTask::CleanStore(store))
                 if self.page != Page::Maintenance || self.store != Some(*store) || self.restart =>
             {
@@ -299,11 +367,18 @@ impl App {
         self.started = Some(std::time::Instant::now());
         self.previous_steps.clear();
         self.notice = None;
-        self.last.remove(&self.page);
-        if self.page == Page::Maintenance || matches!(job, Job::Admin(AdminTask::Install(_))) {
+        if !matches!(job, Job::PlanRepairs) {
+            self.last.remove(&self.page);
+        }
+        if self.page == Page::Maintenance
+            || matches!(
+                job,
+                Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. } | Job::RepairAll { .. }
+            )
+        {
             self.store = None;
         }
-        if self.page == Page::Diagnostics {
+        if self.page == Page::Diagnostics && !matches!(job, Job::PlanRepairs) {
             self.diagnostics_filter.clear();
             self.diagnostics_issues = false;
             self.show_preferences = false;
@@ -311,7 +386,7 @@ impl App {
         }
         if matches!(
             job,
-            Job::Overview | Job::Search | Job::Admin(AdminTask::Install(_))
+            Job::Overview | Job::Search | Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. }
         ) {
             self.last.remove(&Page::Devices);
         }
@@ -321,8 +396,9 @@ impl App {
                 self.advice.clear();
                 self.selected.clear();
             }
-            Job::Search | Job::Admin(AdminTask::Install(_)) => {
+            Job::Search | Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. } => {
                 self.offers = None;
+                self.applications = None;
                 self.selected.clear();
                 self.devices = None;
             }
@@ -335,11 +411,26 @@ impl App {
             _ => (),
         }
         let (send, stream) = mpsc::unbounded();
+        let archive = self.archive.clone().filter(|_| {
+            !matches!(
+                job,
+                Job::PlanRepairs | Job::ReadProfiles | Job::PreviewCleanup
+            )
+        });
         let launch = std::thread::Builder::new()
             .name("sentinel-operation".into())
             .spawn(move || {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let trace = std::cell::RefCell::new(
+                    archive.map(|dir| history::Trace::start(&dir, job.title())),
+                );
+                let mut result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     work(&job, &|s| {
+                        let mut log = trace.borrow_mut();
+                        if let Some(Ok(file)) = &mut *log
+                            && let Err(e) = file.step(&s)
+                        {
+                            *log = Some(Err(e));
+                        }
                         let _ = send.unbounded_send(Message::Progress(s));
                     })
                 }))
@@ -347,6 +438,16 @@ impl App {
                     Err("Opération interrompue. Vérifiez le dernier état de Windows.".into())
                 })
                 .unwrap_or_else(|e| ResultSet::failure(job.title(), e));
+                if let Some(file) = trace.into_inner() {
+                    match file.and_then(|log| log.finish(&result)) {
+                        Ok(name) => result.trace = Some(name),
+                        Err(e) => result.push(
+                            Level::Warning,
+                            "Journal d’étapes non enregistré",
+                            e.to_string(),
+                        ),
+                    }
+                }
                 let _ = send.unbounded_send(Message::Completed(Arc::new(result)));
             });
         if let Err(e) = launch {
@@ -360,6 +461,40 @@ impl App {
         let Some(job) = self.busy.take() else {
             return;
         };
+        if matches!(job, Job::PlanRepairs) {
+            self.step.clear();
+            self.started = None;
+            self.previous_steps.clear();
+            self.consent = false;
+            self.repair_options = result
+                .preferences
+                .into_iter()
+                .filter(|change| {
+                    change.before.backup.is_none() && change.after == Some(change.setting.target())
+                })
+                .collect();
+            if result.findings.iter().any(|f| f.level >= Level::Error) {
+                self.notice = Some(Finding::new(
+                    Level::Warning,
+                    "Aperçu partiel",
+                    "Certaines préférences n’ont pas pu être vérifiées et ne seront pas modifiées.",
+                ));
+            }
+            self.confirmation = Some(Job::RepairAll {
+                quick_scan: false,
+                preferences: self.repair_options.clone(),
+            });
+            return;
+        }
+        if matches!(job, Job::RepairAll { .. }) {
+            self.repair_options.clear();
+            self.advice.clear();
+            self.preferences.clear();
+            self.last.remove(&Page::Home);
+            self.last.remove(&Page::Diagnostics);
+            self.last.remove(&Page::Protection);
+            self.page = Page::Maintenance;
+        }
         if self.page == Page::Diagnostics {
             self.preferences = std::mem::take(&mut result.preferences);
             self.diagnostics_issues = matches!(job, Job::Admin(AdminTask::Diagnostics))
@@ -396,6 +531,12 @@ impl App {
                 Category::Drivers
             };
             self.offers = Some(offers);
+        }
+        if let Some(applications) = result.applications.take() {
+            if self.offers.as_ref().is_none_or(Vec::is_empty) {
+                self.category = Category::Apps;
+            }
+            self.applications = Some(applications);
         }
         if let Some(env) = result.environment.take() {
             self.environment = Some(env);
@@ -459,9 +600,47 @@ impl App {
         if self.confirmation.is_some() {
             match msg {
                 Consent(value) => self.consent = value,
+                IncludeApps(enabled) => {
+                    if let Some(Job::UpdateAll { keys, apps }) = &mut self.confirmation
+                        && !keys.is_empty()
+                        && self.applications.as_ref().is_some_and(|p| p.can_upgrade)
+                    {
+                        *apps = enabled.then(crate::winget::Options::default);
+                        self.consent = false;
+                    }
+                }
+                Unknown(value) | Pinned(value) => {
+                    if let Some(Job::UpdateAll {
+                        apps: Some(options),
+                        ..
+                    }) = &mut self.confirmation
+                    {
+                        if matches!(msg, Unknown(_)) {
+                            options.unknown = value;
+                        } else {
+                            options.pinned = value;
+                        }
+                        self.consent = false;
+                    }
+                }
+                QuickScan(value) => {
+                    if let Some(Job::RepairAll { quick_scan, .. }) = &mut self.confirmation {
+                        *quick_scan = value;
+                    }
+                }
+                RepairPreferences(enabled) => {
+                    if let Some(Job::RepairAll { preferences, .. }) = &mut self.confirmation {
+                        *preferences = if enabled {
+                            self.repair_options.clone()
+                        } else {
+                            Vec::new()
+                        };
+                    }
+                }
                 Cancel => {
                     self.confirmation = None;
                     self.consent = false;
+                    self.notice = None;
                     return top();
                 }
                 Confirm if self.consent || !self.needs_license() => {
@@ -478,8 +657,15 @@ impl App {
                 self.notice = None;
                 self.page = page;
                 self.detail = None;
-                if cfg!(windows) {
+                if cfg!(all(windows, not(test))) {
                     match page {
+                        Page::Updates
+                            if self.offers.is_none()
+                                && self.applications.is_none()
+                                && !self.last.contains_key(&page) =>
+                        {
+                            return self.start(Job::Search);
+                        }
                         Page::Devices if self.devices.is_none() => {
                             return self.start(Job::Inventory);
                         }
@@ -566,15 +752,43 @@ impl App {
                 }
             }
             Clear => self.selected.clear(),
-            SelectRecommended => {
+            UpdateAll | AppsOnly => {
+                let keys = if matches!(msg, AppsOnly) {
+                    Vec::new()
+                } else {
+                    self.automatic_keys()
+                };
+                let apps = self
+                    .can_upgrade_apps()
+                    .then(crate::winget::Options::default);
+                if keys.is_empty() && apps.is_none() {
+                    return self.reject(
+                        "Aucune offre disponible pour ce lot. Actualisez les mises à jour.",
+                    );
+                }
+                self.selected = keys.iter().cloned().collect();
+                return self.update(Request(Job::UpdateAll { keys, apps }));
+            }
+            SelectRecommended | SelectAll => {
+                let all = matches!(msg, SelectAll);
+                if self.category == crate::app::Category::Apps {
+                    return Task::none();
+                }
                 let drivers = self.category == crate::app::Category::Drivers;
                 let devices = self.devices.as_deref().unwrap_or_default();
                 let mut skipped = false;
-                for o in self.offers.iter().flatten().filter(|o| {
-                    o.recommended()
-                        && o.driver.is_some() == drivers
-                        && !o.older_than_installed(devices)
-                }) {
+                let mut candidates: Vec<_> = self
+                    .offers
+                    .iter()
+                    .flatten()
+                    .filter(|o| {
+                        (o.recommended() || (all && o.blocked().is_none()))
+                            && o.driver.is_some() == drivers
+                            && !o.older_than_installed(devices)
+                    })
+                    .collect();
+                candidates.sort_by_key(|o| o.optional);
+                for o in candidates {
                     let mut keys = self.keys();
                     let key = o.key();
                     if self.selected.contains(&key) {
@@ -626,7 +840,8 @@ impl App {
                     return self.reject("Lien accessible uniquement sous Windows.");
                 }
             }
-            Tick | Confirm | Cancel | Consent(_) | Progress(_) | Completed(_) | Close => (),
+            Tick | Confirm | Cancel | Consent(_) | Progress(_) | Completed(_) | Close
+            | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_) | RepairPreferences(_) => (),
         }
         Task::none()
     }

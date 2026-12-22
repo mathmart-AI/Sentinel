@@ -25,56 +25,6 @@ pub fn driver_date(raw: &str) -> String {
     day.map(crate::dates::day).unwrap_or_default()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Manufacturer {
-    Nvidia,
-    Amd,
-    Intel,
-}
-
-impl Manufacturer {
-    pub const SUPPORTED: [Self; 3] = [Self::Nvidia, Self::Amd, Self::Intel];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Nvidia => "NVIDIA",
-            Self::Amd => "AMD",
-            Self::Intel => "Intel",
-        }
-    }
-
-    pub fn support_url(self) -> &'static str {
-        match self {
-            Self::Nvidia => "https://www.nvidia.com/fr-fr/drivers/",
-            Self::Amd => "https://www.amd.com/fr/support/download/drivers.html",
-            Self::Intel => "https://www.intel.fr/content/www/fr/fr/support/detect.html",
-        }
-    }
-
-    pub fn detected(self, devices: &[Device]) -> bool {
-        let (pci, brands): (&[&str], &[&str]) = match self {
-            Self::Nvidia => (&["10DE"], &["nvidia"]),
-            Self::Amd => (&["1002", "1022"], &["amd", "advanced micro devices"]),
-            Self::Intel => (&["8086"], &["intel"]),
-        };
-        devices.iter().any(|d| {
-            d.hardware.iter().any(|id| {
-                id.to_ascii_uppercase()
-                    .strip_prefix(r"PCI\VEN_")
-                    .and_then(|v| v.split('&').next())
-                    .is_some_and(|v| pci.contains(&v))
-            }) || [&d.name, &d.provider].iter().any(|value| {
-                let value = value.to_ascii_lowercase();
-                brands.iter().any(|b| {
-                    value.strip_prefix(b).is_some_and(|suffix| {
-                        !suffix.starts_with(|c: char| c.is_ascii_alphanumeric())
-                    })
-                })
-            })
-        })
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
     pub name: String,
@@ -220,7 +170,7 @@ impl Driver {
 impl Offer {
     pub fn blocked(&self) -> Option<&str> {
         if self.id.is_empty() || self.revision < 0 || self.title.trim().is_empty() {
-            return Some("Identité incomplète");
+            return Some(self.caution.as_deref().unwrap_or("Identité incomplète"));
         }
         let title = self.title.to_lowercase();
         let driver = self.driver.as_ref();
@@ -259,7 +209,11 @@ impl Offer {
             d.targets()
                 .any(|(class, _, id)| class.trim().is_empty() || id.trim().is_empty())
         }) {
-            return Some("Matériel non identifié");
+            return Some(
+                self.caution
+                    .as_deref()
+                    .unwrap_or("Classe ou identifiant du pilote absent"),
+            );
         }
         if self.license.as_deref().is_some_and(|s| s.trim().is_empty()) {
             return Some("Licence indisponible · utiliser Windows Update");
@@ -344,6 +298,38 @@ pub fn validate_keys(keys: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Default)]
+struct Conflicts {
+    devices: HashSet<(String, String)>,
+    updates: HashSet<String>,
+}
+
+impl Conflicts {
+    fn accept(&mut self, item: &Offer) -> Result<(), &'static str> {
+        let id = item.id.to_ascii_lowercase();
+        if self.updates.contains(&id) {
+            return Err("Plusieurs révisions du même paquet.");
+        }
+        if let Some(d) = &item.driver {
+            let ids = d
+                .targets()
+                .map(|(class, _, hw)| {
+                    (
+                        hw.trim().to_ascii_lowercase(),
+                        class.trim().to_ascii_lowercase(),
+                    )
+                })
+                .collect::<HashSet<_>>();
+            if !self.devices.is_disjoint(&ids) {
+                return Err("Un autre pilote est retenu pour la même classe et le même matériel.");
+            }
+            self.devices.extend(ids);
+        }
+        self.updates.insert(id);
+        Ok(())
+    }
+}
+
 pub fn resolve(offers: &[Offer], keys: &[String]) -> Result<Vec<usize>, String> {
     validate_keys(keys)?;
     let mut by_key = std::collections::HashMap::new();
@@ -353,35 +339,97 @@ pub fn resolve(offers: &[Offer], keys: &[String]) -> Result<Vec<usize>, String> 
             .and_modify(|slot| *slot = None)
             .or_insert(Some(index));
     }
-    let mut devices = HashSet::new();
-    let mut seen = HashSet::new();
+    let mut conflicts = Conflicts::default();
     let mut selected = vec![];
     for key in keys {
         let Some(Some(&index)) = by_key.get(key).map(|v| v.as_ref()) else {
             return Err("Le catalogue a changé. Relancez la recherche avant d’installer.".into());
         };
         let item = &offers[index];
-        if !seen.insert(item.id.to_ascii_lowercase()) {
-            return Err("Plusieurs révisions du même paquet. Actualisez le catalogue.".into());
-        }
         if let Some(reason) = item.blocked() {
             return Err(format!("{} · {reason}", item.title));
         }
-        if let Some(d) = &item.driver {
-            let ids = d
-                .targets()
-                .map(|(class, _, hw)| (hw.to_ascii_lowercase(), class.to_ascii_lowercase()))
-                .collect::<HashSet<_>>();
-            if !devices.is_disjoint(&ids) {
-                return Err(
-                    "Sélectionnez un seul pilote par classe et identifiant matériel.".into(),
-                );
-            }
-            devices.extend(ids);
-        }
+        conflicts.accept(item)?;
         selected.push(index);
     }
     Ok(selected)
+}
+
+/// Reason per offer, in catalogue order. Prefer recommended offers over
+/// optional alternatives; never pick a duplicate fingerprint.
+pub fn exclusions(offers: &[Offer], devices: &[Device]) -> Vec<Option<String>> {
+    let mut reasons = vec![None; offers.len()];
+    let mut conflicts = Conflicts::default();
+    let mut count = 0;
+    let mut keys = std::collections::HashMap::new();
+    for offer in offers {
+        *keys.entry(offer.key()).or_insert(0usize) += 1;
+    }
+    let mut order: Vec<_> = (0..offers.len()).collect();
+    order.sort_by_key(|i| offers[*i].optional);
+    for i in order {
+        let offer = &offers[i];
+        let reason = if let Some(reason) = offer.blocked() {
+            reason
+        } else if keys[&offer.key()] != 1 {
+            "Offre dupliquée dans le catalogue"
+        } else if offer.older_than_installed(devices) {
+            "Date antérieure au pilote local · sélection manuelle"
+        } else if count == MAX_BATCH {
+            "Limite de 64 atteinte · actualisez après ce lot"
+        } else if let Err(reason) = conflicts.accept(offer) {
+            reason
+        } else {
+            count += 1;
+            continue;
+        };
+        reasons[i] = Some(reason.into());
+    }
+    reasons
+}
+
+pub fn report(offers: &[Offer], devices: &[Device], out: &mut crate::model::ResultSet) {
+    use crate::model::Level;
+    let reasons = exclusions(offers, devices);
+    let included = reasons.iter().filter(|reason| reason.is_none()).count();
+    let drivers = offers.iter().filter(|o| o.driver.is_some()).count();
+    out.push(
+        Level::Info,
+        "Windows Update",
+        format!(
+            "{} propositions · {drivers} pilotes · {included} dans le lot automatique.",
+            offers.len()
+        ),
+    );
+    for (offer, reason) in offers.iter().zip(reasons).take(100) {
+        let kind = if offer.driver.is_some() {
+            "Pilote"
+        } else {
+            "Windows"
+        };
+        let priority = if offer.optional {
+            "facultative"
+        } else {
+            "recommandée"
+        };
+        let action = reason.map_or_else(
+            || "dans le lot".to_owned(),
+            |why| format!("hors lot : {why}"),
+        );
+        let title: String = offer.title.chars().take(220).collect();
+        out.push(
+            Level::Info,
+            format!("{kind} · {title}"),
+            format!("Offre {priority} · {action}"),
+        );
+    }
+    if offers.len() > 100 {
+        out.push(
+            Level::Info,
+            "Catalogue",
+            "Détail limité aux 100 premières propositions.",
+        );
+    }
 }
 
 #[cfg(test)]
@@ -468,35 +516,6 @@ mod tests {
         assert!(validate_keys(&["0".repeat(64); 1]).is_ok());
         assert!(validate_keys(&["0".repeat(64), "0".repeat(64)]).is_err());
         assert!(validate_keys(&[]).is_err());
-    }
-
-    #[test]
-    fn vendor_suggestions_match_only_known_hardware_or_brand() {
-        let devices = [
-            Device {
-                hardware: vec![r"PCI\VEN_10de&DEV_1".into()],
-                ..Device::default()
-            },
-            Device {
-                name: "Intel(R) Graphics".into(),
-                ..Device::default()
-            },
-            Device {
-                provider: "amdocs".into(),
-                ..Device::default()
-            },
-        ];
-        assert!(Manufacturer::Nvidia.detected(&devices));
-        assert!(Manufacturer::Intel.detected(&devices));
-        assert!(!Manufacturer::Amd.detected(&devices));
-        assert!(Manufacturer::Amd.detected(&[Device {
-            hardware: vec![r"PCI\VEN_1022&DEV_1".into()],
-            ..Device::default()
-        }]));
-        for vendor in Manufacturer::SUPPORTED {
-            let url = vendor.support_url();
-            assert!(url.starts_with("https://") && !url.contains('?'));
-        }
     }
 
     #[test]

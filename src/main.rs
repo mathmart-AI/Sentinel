@@ -22,17 +22,16 @@ mod tests;
 mod ui;
 #[cfg(windows)]
 mod windows;
+mod winget;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Destination {
     Defender,
-    Updates,
     Reports,
     Startup,
     EventViewer,
     DeviceManager,
     Reliability,
-    Support(catalog::Manufacturer),
 }
 
 #[cfg(windows)]

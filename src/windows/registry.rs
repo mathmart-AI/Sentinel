@@ -128,7 +128,13 @@ pub(super) fn audit(out: &mut ResultSet) {
 }
 
 pub(super) fn apply(out: &mut ResultSet, change: &Change) {
-    match change.apply(&mut Account::current()) {
+    apply_preferences(out, std::slice::from_ref(change));
+    audit(out);
+}
+
+pub(super) fn apply_preferences(out: &mut ResultSet, changes: &[Change]) {
+    for change in changes {
+        match change.apply(&mut Account::current()) {
         Ok(()) => out.push(
             Level::Ok,
             change.title(),
@@ -136,7 +142,7 @@ pub(super) fn apply(out: &mut ResultSet, change: &Change) {
         ),
         Err(e) => out.error(change.title(), e),
     }
-    audit(out);
+    }
 }
 
 #[test]

@@ -51,8 +51,16 @@ fn organization(state: HANDLE) -> Option<String> {
 
 // Hold a handle without FILE_SHARE_WRITE/DELETE until process creation.
 pub(super) fn defender(path: &Path) -> Result<File, String> {
-    if path.file_name() != Some(std::ffi::OsStr::new("MpCmdRun.exe")) {
-        return Err("Nom Defender inattendu.".into());
+    microsoft(path, "MpCmdRun.exe")
+}
+
+pub(super) fn winget(path: &Path) -> Result<File, String> {
+    microsoft(path, "winget.exe")
+}
+
+fn microsoft(path: &Path, expected: &str) -> Result<File, String> {
+    if path.file_name() != Some(std::ffi::OsStr::new(expected)) {
+        return Err("Nom d’exécutable inattendu.".into());
     }
     let file = OpenOptions::new()
         .read(true)
@@ -62,7 +70,7 @@ pub(super) fn defender(path: &Path) -> Result<File, String> {
         .map_err(err)?;
     let meta = file.metadata().map_err(err)?;
     if !meta.is_file() || crate::cleanup::is_link(&meta) {
-        return Err("Exécutable Defender redirigé.".into());
+        return Err(format!("Exécutable redirigé · {expected}"));
     }
     let name = HSTRING::from(path.as_os_str());
     let mut info = WINTRUST_FILE_INFO {
@@ -92,7 +100,7 @@ pub(super) fn defender(path: &Path) -> Result<File, String> {
     }
     if !valid {
         return Err(format!(
-            "Signature Microsoft de Defender non confirmée (0x{code:08X}). Utilisez Sécurité Windows."
+            "Signature Microsoft de {expected} non confirmée (0x{code:08X})."
         ));
     }
     Ok(file)

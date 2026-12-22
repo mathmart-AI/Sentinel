@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
@@ -102,6 +103,32 @@ def notices(target):
     (DIST / "Licences.txt").write_text("\n".join(output), encoding="utf-8-sig")
 
 
+def package(installer):
+    """The release archive contains the exact installer exercised by CI."""
+    archive = DIST / f"Sentinel-{VERSION}-Windows-x64.zip"
+    setup_hash = hashlib.sha256(installer.read_bytes()).hexdigest()
+    setup_line = f"{setup_hash}  {installer.name}\n"
+    guide = (
+        f"Sentinel Maintenance {VERSION} · Windows 10 et 11 x64\r\n\r\n"
+        f"Extrayez ce ZIP. Vérifiez le SHA-256 de {installer.name} sur la page de publication.\r\n"
+        "Fermez Sentinel puis lancez le Setup. Il installe l’application, sans lancer de maintenance.\r\n"
+        "Ouvrez Sentinel depuis Démarrer. Les rapports restent dans %LOCALAPPDATA%\\SentinelMaintenance.\r\n"
+        "L’installateur ne possède pas de signature Authenticode. Ne désactivez aucune protection.\r\n"
+        f"https://github.com/mathmart-AI/maintenance-AI/releases/tag/v{VERSION}\r\n"
+    )
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
+        bundle.write(installer, installer.name, compress_type=zipfile.ZIP_STORED)
+        bundle.write(DIST / "Licences.txt", "Licences.txt")
+        bundle.writestr("SHA256SUMS.txt", setup_line)
+        bundle.writestr("Lisez-moi.txt", guide.encode("utf-8-sig"))
+    with zipfile.ZipFile(archive) as bundle:
+        if bundle.testzip() or hashlib.sha256(bundle.read(installer.name)).hexdigest() != setup_hash:
+            raise RuntimeError("Archive non conforme à l’installateur")
+    sums = setup_line + f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n"
+    (DIST / "SHA256SUMS.txt").write_text(sums, encoding="ascii", newline="\n")
+    print(f"SHA-256\n{sums}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=["x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu"],
@@ -133,9 +160,7 @@ def main():
     verify_gui(installer, setup=True)
     if args.verify:
         verify(installer, binary, seven_zip)
-    checksum = hashlib.sha256(installer.read_bytes()).hexdigest()
-    (DIST / "SHA256SUMS.txt").write_text(f"{checksum}  {installer.name}\n", encoding="ascii")
-    print(f"{installer}\nSHA-256 {checksum}")
+    package(installer)
 
 
 if __name__ == "__main__":

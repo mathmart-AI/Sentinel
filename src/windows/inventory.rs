@@ -128,6 +128,30 @@ pub(super) fn devices(out: &mut ResultSet, progress: &Progress) -> Result<(), St
             devices.len()
         ),
     );
+    for d in devices.iter().filter(|d| d.needs_attention()).take(32) {
+        let name: String = d.name.chars().take(160).collect();
+        let version = if d.version.is_empty() {
+            "non lue"
+        } else {
+            &d.version
+        };
+        out.push(
+            Level::Info,
+            format!("À vérifier · {name}"),
+            format!(
+                "{} · Version {version}. {}",
+                d.status(),
+                d.guidance().unwrap_or_default()
+            ),
+        );
+    }
+    if issues > 32 {
+        out.push(
+            Level::Info,
+            "Périphériques",
+            "Détail limité à 32 appareils. Consultez la liste complète dans Matériel.",
+        );
+    }
     out.devices = Some(devices);
     Ok(())
 }
@@ -144,7 +168,7 @@ pub(super) fn overview(out: &mut ResultSet) {
                 ),
                 (
                     "Windows",
-                    "SELECT Caption,Version,OSArchitecture FROM Win32_OperatingSystem",
+                    "SELECT Caption,Version,OSArchitecture,BuildNumber,ProductType FROM Win32_OperatingSystem",
                     &["Caption", "Version", "OSArchitecture"],
                 ),
                 ("Processeur", "SELECT Name FROM Win32_Processor", &["Name"]),
@@ -180,6 +204,13 @@ pub(super) fn overview(out: &mut ResultSet) {
                                 .join(" · ");
                             if !description.is_empty() {
                                 out.push(Level::Info, name, description);
+                            }
+                            if name == "Windows"
+                                && row["ProductType"].as_u64() == Some(1)
+                                && field(&row, "BuildNumber") == "19045"
+                            {
+                                out.push(Level::Warning,"Windows 10 · version 22H2",
+                                    "Fin du support standard le 14 octobre 2025. Vérifiez la couverture des mises à jour de sécurité étendues (ESU) ou la migration vers une version prise en charge. Inscription ESU non vérifiée.");
                             }
                         }
                     }

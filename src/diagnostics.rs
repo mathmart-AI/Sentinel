@@ -45,7 +45,7 @@ impl Channel {
                 "EventID=1102 or EventID=4625 or EventID=4719 or EventID=4740 or EventID=4720 or EventID=4732"
             }
             Self::Defender => {
-                "Level=1 or Level=2 or Level=3 or EventID=1116 or EventID=1117 or EventID=5001 or EventID=5010 or EventID=5012"
+                "Level=1 or Level=2 or Level=3 or EventID=1002 or EventID=1116 or EventID=1117 or EventID=5001 or EventID=5010 or EventID=5012"
             }
             Self::Updates | Self::System => "Level=1 or Level=2 or Level=3",
             Self::Applications => "Level=1 or Level=2",
@@ -111,7 +111,11 @@ fn advice(channel:Channel, source:&str, id:u16, n:usize) -> Option<(Level, &'sta
         (Channel::System, "ntfs"|"microsoft-windows-ntfs",55|98|140) => (Critical,"Erreur du système de fichiers. Sauvegardez avant de vérifier le volume concerné. N’optimisez pas un disque suspect.",Maintenance),
         (Channel::System, "storahci"|"stornvme"|"iastora"|"iastorac"|"storport",129) => (Warning, "Délai du contrôleur de stockage. Vérifiez sa connexion, son pilote et la santé du support.",Updates),
         (Channel::System,"microsoft-windows-kernel-power",41) | (Channel::System,"eventlog",6008) => (Warning, "Arrêt inattendu. Vérifiez les événements juste avant l’arrêt, l’alimentation et les températures. La cause n’est pas déterminée.",Reliability),
+        (Channel::System,"microsoft-windows-whea-logger",1) => (Warning,"Erreur matérielle WHEA. Sauvegardez vos fichiers puis consultez le détail de cet événement. Ce numéro seul ne désigne ni un composant ni la cause d’un arrêt.",Logs),
         (Channel::System,"microsoft-windows-whea-logger",_) => (Warning,"Signal matériel WHEA. Vérifiez les détails, le refroidissement et la stabilité avec les réglages constructeur.",Logs),
+        (Channel::System,"microsoft-windows-distributedcom"|"distributedcom",10016) => (Info,"Souvent attendu sous Windows. Sans symptôme associé, ne modifiez pas les autorisations DCOM.",Logs),
+        (Channel::System,"microsoft-windows-dns-client"|"dns client events",1014) => (repeated,"Délai de résolution d’un nom réseau. Si les coupures persistent, vérifiez la connexion, le VPN et le service DNS avant tout changement.",Logs),
+        (Channel::System,"microsoft-windows-tpm-wmi"|"tpm-wmi",1801) => (Warning,"Certificats de démarrage sécurisé à vérifier. Consultez Windows Update et les consignes du fabricant avant toute intervention sur le firmware. N’effacez pas le TPM.",Updates),
         (Channel::System,"microsoft-windows-wer-systemerrorreporting"|"bugcheck",1001) => (Warning,"Erreur d’arrêt Windows. Comparez les dates avec les modifications de pilotes ou de matériel.",Reliability),
         (Channel::System,"display",4101) => (Warning,"Le pilote graphique a cessé de répondre. Vérifiez les versions proposées et la stabilité de la carte.",Updates),
         (Channel::System,"service control manager",7000|7001|7009|7011|7023|7031|7034) => (repeated,"Service en erreur. Identifiez le service concerné avant d’intervenir ; vérifiez Windows si les erreurs sont répétées.",Logs),
@@ -123,6 +127,7 @@ fn advice(channel:Channel, source:&str, id:u16, n:usize) -> Option<(Level, &'sta
         (Channel::Security,"microsoft-windows-security-auditing",4740) => (Warning,"Verrouillage de compte. Confirmez le contexte auprès du titulaire ou de l’administrateur.",Logs),
         (Channel::Security,"microsoft-windows-security-auditing",4719) => (Info,"Politique d’audit modifiée. Vérifiez les changements administratifs attendus.",Logs),
         (Channel::Security,"microsoft-windows-security-auditing",4720|4732) => (Info,"Création de compte ou ajout à un groupe local. Vérifiez que cette opération était prévue.",Logs),
+        (Channel::Defender,"microsoft-windows-windows defender",1002) => (Warning,"Analyse arrêtée avant la fin. Vérifiez la dernière analyse terminée puis relancez une analyse rapide si nécessaire. Ce n’est pas une détection.",Security),
         (Channel::Defender,"microsoft-windows-windows defender",1116|1118|1119) => (Warning,"Détection ou traitement en erreur dans l’historique. Vérifiez les menaces actuelles et lancez une analyse. Cet événement ne prouve pas une infection active.",Security),
         (Channel::Defender,"microsoft-windows-windows defender",1117) => (Info,"Action antivirus enregistrée. Consultez le résultat ; une action n’implique pas que la menace soit supprimée.",Security),
         (Channel::Defender,"microsoft-windows-windows defender",5001|5010|5012) => (Warning,"Une protection a été désactivée à cette date. Vérifiez l’état actuel de Defender ou de votre antivirus.",Security),

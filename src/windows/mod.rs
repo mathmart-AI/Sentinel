@@ -10,6 +10,7 @@ mod servicing;
 mod tests;
 mod trust;
 mod updates;
+mod winget;
 
 use crate::{
     cleanup,
@@ -131,9 +132,7 @@ pub fn open(target: crate::Destination) -> Result<(), String> {
             return Ok(());
         }
         Defender => "windowsdefender://threat".to_string(),
-        Updates => "ms-settings:windowsupdate".into(),
         Startup => "ms-settings:startupapps".into(),
-        Support(vendor) => vendor.support_url().into(),
         Reports => crate::history::directory(&local()?)
             .map_err(err)?
             .to_string_lossy()
@@ -162,11 +161,16 @@ pub fn worker(args: &[String]) -> Result<(), String> {
 }
 
 pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
-    let _com = Apartment::new(if matches!(job, Job::Admin(_)) {
-        COINIT_APARTMENTTHREADED
-    } else {
-        COINIT_MULTITHREADED
-    })?;
+    let _com = Apartment::new(
+        if matches!(
+            job,
+            Job::Admin(_) | Job::UpdateAll { .. } | Job::RepairAll { .. }
+        ) {
+            COINIT_APARTMENTTHREADED
+        } else {
+            COINIT_MULTITHREADED
+        },
+    )?;
     let mut out = ResultSet::default();
     match job {
         Job::Overview => {
@@ -192,16 +196,62 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
         }
         Job::Inventory => inventory::devices(&mut out, progress)?,
         Job::Search => {
+            if let Err(e) = inventory::devices(&mut out, progress) {
+                out.error("Inventaire", e);
+            }
             progress("Recherche des pilotes et mises à jour Windows".into());
             if let Err(e) = updates::search(&mut out) {
                 out.error("Windows Update", e);
             }
-            if let Err(e) = inventory::devices(&mut out, progress) {
-                out.error("Inventaire", e);
+            if let Err(e) = updates::history(&mut out) {
+                out.push(Level::Info, "Historique Windows indisponible", err(e));
+            }
+            if let Err(e) = winget::search(&mut out, progress) {
+                out.push(Level::Warning, "Applications · WinGet", e);
+            }
+        }
+        Job::UpdateAll { keys, apps } => {
+            if !keys.is_empty() {
+                // Cancellation or a failed handshake must stop the entire batch.
+                out = elevation::run(&AdminTask::InstallAll(keys.clone()), progress)?;
+            }
+            if let Some(options) = apps {
+                if out.restart || out.level() >= Level::Error {
+                    out.push(
+                        Level::Warning,
+                        "Applications différées",
+                        "Vérifiez Windows et relancez une recherche avant de poursuivre.",
+                    );
+                } else if let Err(e) = winget::upgrade(*options, &mut out, progress) {
+                    out.error("Applications · WinGet", e);
+                }
+            }
+        }
+        Job::RepairAll {
+            quick_scan,
+            preferences,
+        } => {
+            out = elevation::run(
+                &AdminTask::RepairAll {
+                    quick_scan: *quick_scan,
+                },
+                progress,
+            )?;
+            if !preferences.is_empty() {
+                if out.restart || out.level() >= Level::Error {
+                    out.push(
+                        Level::Warning,
+                        "Préférences différées",
+                        "Vérifiez le résultat des réparations avant de poursuivre.",
+                    );
+                } else {
+                    progress("Préférences du compte · sauvegarde et vérification".into());
+                    registry::apply_preferences(&mut out, preferences);
+                }
             }
         }
         Job::Protection => protection::audit(&mut out),
-        Job::Registry => {
+        Job::Registry | Job::PlanRepairs => {
             progress("Stratégies de sécurité et préférences du compte".into());
             registry::audit(&mut out);
         }
@@ -272,7 +322,13 @@ fn elevated(task: &AdminTask, progress: &Progress) -> ResultSet {
             }
             servicing::run(&AdminTask::DiskAnalysis, &mut result, progress)
         }
-        AdminTask::Install(keys) => updates::install(keys, &mut result, progress),
+        AdminTask::Install(keys) | AdminTask::InstallAll(keys) => updates::install(
+            keys,
+            matches!(task, AdminTask::InstallAll(_)),
+            &mut result,
+            progress,
+        ),
+        AdminTask::RepairAll { quick_scan } => repair(*quick_scan, &mut result, progress),
         AdminTask::SecurityAudit => {
             protection::advanced(&mut result, progress);
             Ok(())
@@ -293,4 +349,33 @@ fn elevated(task: &AdminTask, progress: &Progress) -> ResultSet {
         result.error(task.title(), e);
     }
     result
+}
+
+fn repair(quick_scan: bool, out: &mut ResultSet, progress: &Progress) -> Result<(), String> {
+    progress("Vérification du stockage et du redémarrage".into());
+    if updates::pending()? {
+        out.restart = true;
+        return Err("Redémarrez avant d’appliquer les corrections.".into());
+    }
+    servicing::storage_clearance()?;
+    out.push(
+        Level::Info,
+        "Stockage",
+        "Aucun blocage détecté par les contrôles préalables.",
+    );
+    let defender = if quick_scan {
+        AdminTask::Antivirus(crate::model::Scan::Quick)
+    } else {
+        AdminTask::Signatures
+    };
+    if let Err(e) = protection::scan(&defender, out, progress) {
+        out.push(Level::Warning, "Defender · étape non confirmée", e);
+    }
+    if out.level() == Level::Critical {
+        return Err(
+            "Une menace active a été signalée. Vérifiez Sécurité Windows avant de poursuivre."
+                .into(),
+        );
+    }
+    servicing::run(&AdminTask::RepairSystem, out, progress)
 }

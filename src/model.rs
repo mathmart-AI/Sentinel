@@ -77,6 +77,8 @@ pub enum Scan {
 #[serde(deny_unknown_fields)]
 pub enum AdminTask {
     Install(Vec<String>),
+    InstallAll(Vec<String>),
+    RepairAll { quick_scan: bool },
     Antivirus(Scan),
     Signatures,
     SecurityAudit,
@@ -93,7 +95,7 @@ pub enum AdminTask {
 
 impl AdminTask {
     pub fn validate(&self) -> Result<(), String> {
-        if let Self::Install(keys) = self {
+        if let Self::Install(keys) | Self::InstallAll(keys) = self {
             validate_keys(keys)?;
         }
         if let Self::CleanStore(store) = self
@@ -105,7 +107,8 @@ impl AdminTask {
     }
     pub fn title(&self) -> &'static str {
         match self {
-            Self::Install(_) => "Installation des mises à jour",
+            Self::Install(_) | Self::InstallAll(_) => "Installation des mises à jour",
+            Self::RepairAll { .. } => "Tout corriger",
             Self::Antivirus(Scan::Quick) => "Analyse rapide",
             Self::Antivirus(Scan::Full) => "Analyse complète",
             Self::Signatures => "Mise à jour des signatures",
@@ -123,8 +126,11 @@ impl AdminTask {
     }
     pub fn explanation(&self) -> &'static str {
         match self {
-            Self::Install(_) => {
+            Self::Install(_) | Self::InstallAll(_) => {
                 "Sentinel vérifie la sélection dans Windows Update et demande un point de restauration avant tout pilote. Branchez le PC et enregistrez votre travail. Le réseau ou l’écran peuvent être coupés brièvement. Aucun redémarrage automatique."
+            }
+            Self::RepairAll { .. } => {
+                "Contrôle du stockage, actualisation des signatures Defender, réparation des composants (DISM) et des fichiers Windows (SFC). Des fichiers peuvent être téléchargés ou remplacés. Branchez le PC et enregistrez votre travail."
             }
             Self::Antivirus(_) => {
                 "Sentinel essaiera d’actualiser les signatures puis exécutera Microsoft Defender. Selon vos règles Windows, Defender peut mettre des éléments en quarantaine. L’analyse complète peut durer plusieurs heures."
@@ -171,6 +177,15 @@ pub enum Job {
     Overview,
     Inventory,
     Search,
+    UpdateAll {
+        keys: Vec<String>,
+        apps: Option<crate::winget::Options>,
+    },
+    PlanRepairs,
+    RepairAll {
+        quick_scan: bool,
+        preferences: Vec<crate::preferences::Change>,
+    },
     Protection,
     Registry,
     Tuning,
@@ -187,7 +202,10 @@ impl Job {
         match self {
             Self::Overview => "Bilan du PC",
             Self::Inventory => "Inventaire des périphériques",
-            Self::Search => "Recherche Windows Update",
+            Self::Search => "Recherche des mises à jour",
+            Self::UpdateAll { .. } => "Tout mettre à jour",
+            Self::PlanRepairs => "Préparation des corrections",
+            Self::RepairAll { .. } => "Tout corriger",
             Self::Protection => "État de la protection",
             Self::Registry => "Audit du registre",
             Self::Tuning => "Diagnostic des performances",
@@ -203,7 +221,12 @@ impl Job {
     pub fn confirm(&self) -> bool {
         matches!(
             self,
-            Self::Admin(_) | Self::Apply(_) | Self::Preference(_) | Self::Cleanup(_)
+            Self::Admin(_)
+                | Self::Apply(_)
+                | Self::Preference(_)
+                | Self::Cleanup(_)
+                | Self::UpdateAll { .. }
+                | Self::RepairAll { .. }
         )
     }
 }
@@ -249,6 +272,8 @@ impl Advice {
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 pub struct ResultSet {
+    #[serde(skip)]
+    pub trace: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store: Option<crate::components::Store>,
     pub findings: Vec<Finding>,
@@ -263,6 +288,8 @@ pub struct ResultSet {
     pub devices: Option<Vec<Device>>,
     #[serde(skip)]
     pub offers: Option<Vec<Offer>>,
+    #[serde(skip)]
+    pub applications: Option<crate::winget::Preview>,
     #[serde(skip)]
     pub environment: Option<Environment>,
     #[serde(skip)]

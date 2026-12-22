@@ -86,8 +86,16 @@ jobs:
           if ((Test-Path $root) -or (Test-Path $key)) { throw 'Existing installation' }
           $file = Get-ChildItem dist -Filter 'Sentinel-Setup-*-x64.exe'
           if ($file.Count -ne 1) { throw 'Expected a single installer' }
-          if ((Get-FileHash $file.FullName).Hash -ne (Get-Content dist/SHA256SUMS.txt).Split(' ')[0]) {
-            throw 'Invalid installer checksum'
+          $checks = @(Get-Content dist/SHA256SUMS.txt)
+          if ($checks.Count -ne 2) { throw 'Expected two checksums' }
+          foreach ($line in $checks) {
+            if ($line -notmatch '^([0-9a-f]{64})  (Sentinel-[0-9a-z.-]+\.(exe|zip))$') { throw 'Invalid checksum entry' }
+            if ((Get-FileHash (Join-Path dist $Matches[2])).Hash -ne $Matches[1]) { throw 'Invalid checksum' }
+          }
+          $zip = Get-ChildItem dist -Filter 'Sentinel-*-Windows-x64.zip'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath "$env:RUNNER_TEMP\sentinel-extracted"
+          if ((Get-FileHash "$env:RUNNER_TEMP\sentinel-extracted\$($file.Name)").Hash -ne (Get-FileHash $file.FullName).Hash) {
+            throw 'Installer mismatch between EXE and ZIP'
           }
           $setup = Start-Process $file.FullName -ArgumentList '/S' -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw 'Installation failed' }
@@ -114,7 +122,7 @@ jobs:
             $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
             if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
           }
-      - name: Conserver l’installateur de test et son empreinte
+      - name: Conserver le Setup, le ZIP et leurs empreintes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Sentinel-Windows-x64
@@ -122,4 +130,31 @@ jobs:
           if-no-files-found: error
           path: |
             dist/Sentinel-Setup-*-x64.exe
+            dist/Sentinel-*-Windows-x64.zip
             dist/SHA256SUMS.txt
+
+  attest:
+    needs: [compatibility, native]
+    if: github.ref == 'refs/heads/main' && github.repository == 'mathmart-AI/maintenance-AI'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Sentinel-Windows-x64
+          path: dist
+      - name: Vérifier les deux fichiers de la compilation Windows
+        working-directory: dist
+        run: sha256sum --strict -c SHA256SUMS.txt
+      - name: Signer la provenance du Setup et du ZIP avec Sigstore
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          create-storage-record: false
+          subject-path: |
+            dist/Sentinel-Setup-*-x64.exe
+            dist/Sentinel-*-Windows-x64.zip

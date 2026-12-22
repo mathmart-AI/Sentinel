@@ -276,6 +276,9 @@ fn worker_refuses_malformed_and_unlisted_requests() {
         AdminTask::Antivirus(Scan::Quick),
         AdminTask::Antivirus(Scan::Full),
         AdminTask::Install(vec!["d".repeat(64)]),
+        AdminTask::InstallAll(vec!["a".repeat(64)]),
+        AdminTask::RepairAll { quick_scan: false },
+        AdminTask::RepairAll { quick_scan: true },
         AdminTask::CheckSystem,
         AdminTask::FileSystem,
         AdminTask::DiskAnalysis,
@@ -299,6 +302,7 @@ fn worker_refuses_malformed_and_unlisted_requests() {
     }
     assert!(protocol::decode(&"ff".repeat(6000)).is_err());
     assert!(protocol::encode(&AdminTask::Install(vec!["program.exe".into()])).is_err());
+    assert!(protocol::encode(&AdminTask::InstallAll(Vec::new())).is_err());
 }
 
 fn tmp() -> (tempfile::TempDir, PathBuf) {
@@ -473,6 +477,12 @@ fn history_is_bounded_and_excludes_device_identifiers() {
 fn demo_app() -> App {
     let mut app = App::default();
     app.environment = Some(environment());
+    app.applications = Some(crate::winget::Preview {
+        version: "v1.12.0".into(),
+        status: crate::winget::outcome(Some(0), false).0,
+        packages: vec!["Lecteur multimédia · Exemple.Player · 1.0 → 1.1".into()],
+        can_upgrade: true,
+    });
     app.offers = Some(vec![
         Offer {
             id: "1".into(),
@@ -701,6 +711,15 @@ fn rendering_important_operation_states() {
     let _ = app.update(Message::Request(Job::Admin(AdminTask::Install(app.keys()))));
     render("Consent", &app);
     let _ = app.update(Message::Cancel);
+    let _ = app.update(Message::UpdateAll);
+    render("All", &app);
+    let _ = app.update(Message::Cancel);
+    app.category = Category::Apps;
+    render("Apps", &app);
+    app.busy = Some(Job::PlanRepairs);
+    let _ = app.update(Message::Completed(ResultSet::default().into()));
+    render("Repair", &app);
+    let _ = app.update(Message::Cancel);
     app.page = Page::Diagnostics;
     app.busy = Some(Job::Admin(AdminTask::Diagnostics));
     let mut result = ResultSet::default();
@@ -884,4 +903,179 @@ fn store_cleanup_needs_matching_preview_and_explicit_confirmation() {
     app.restart = true;
     let _ = app.update(Message::Confirm);
     assert!(app.busy.is_none());
+}
+
+#[test]
+fn one_batch_includes_optional_drivers_and_apps_but_not_firmware() {
+    let mut app = demo_app();
+    app.page = Page::Updates;
+    let _ = app.update(Message::SelectAll);
+    assert_eq!(app.keys().len(), 2);
+    assert!(app.selection().iter().all(|o| o.driver.is_some()));
+    let _ = app.update(Message::UpdateAll);
+    assert_eq!(app.keys().len(), 3);
+    assert!(
+        app.selection()
+            .iter()
+            .all(|o| !o.title.contains("Firmware"))
+    );
+    assert!(matches!(
+        app.confirmation,
+        Some(Job::UpdateAll { apps: Some(_), .. })
+    ));
+    assert!(app.needs_license() && !app.consent);
+    let _ = app.update(Message::Confirm);
+    assert!(app.busy.is_none());
+    let _ = app.update(Message::Consent(true));
+    let _ = app.update(Message::Unknown(false));
+    assert!(!app.consent);
+    let _ = app.update(Message::Pinned(false));
+    assert!(matches!(
+        app.confirmation,
+        Some(Job::UpdateAll {
+            apps: Some(crate::winget::Options {
+                unknown: false,
+                pinned: false
+            }),
+            ..
+        })
+    ));
+    let _ = app.update(Message::IncludeApps(false));
+    assert!(app.needs_license()); // Windows EULA still applies
+    let _ = app.update(Message::Cancel);
+    assert!(!app.consent);
+}
+
+#[test]
+fn rechecks_automatic_selection_before_start_and_supports_independent_providers() {
+    let mut app = demo_app();
+    app.page = Page::Updates;
+    app.applications = None;
+    let _ = app.update(Message::UpdateAll);
+    assert!(matches!(
+        app.confirmation,
+        Some(Job::UpdateAll { apps: None, .. })
+    ));
+    app.devices.as_mut().unwrap()[0].date = "01/12/2026".into();
+    let _ = app.update(Message::Consent(true));
+    let _ = app.update(Message::Confirm);
+    assert!(app.busy.is_none() && app.notice.is_some());
+
+    let mut app = demo_app();
+    app.page = Page::Updates;
+    app.offers = None;
+    let _ = app.update(Message::UpdateAll);
+    assert!(
+        matches!(&app.confirmation, Some(Job::UpdateAll { keys, apps:Some(_) }) if keys.is_empty())
+    );
+    assert!(app.needs_license());
+    let _ = app.update(Message::Cancel);
+    app.restart = true;
+    let _ = app.update(Message::AppsOnly);
+    assert!(app.confirmation.is_none() && app.busy.is_none());
+}
+
+#[test]
+fn repair_batch_never_restores_preferences_or_starts_on_its_own() {
+    use crate::preferences::{Backup, Setting, State};
+    let mut app = App::default();
+    let correction = State {
+        current: Some(0),
+        backup: None,
+    }
+    .plan(Setting::AutoPlay)
+    .unwrap()
+    .unwrap();
+    let restore = State {
+        current: Some(0),
+        backup: Some(Backup(Some(1))),
+    }
+    .plan(Setting::Extensions)
+    .unwrap()
+    .unwrap();
+    let result = ResultSet {
+        preferences: vec![correction, restore],
+        ..ResultSet::default()
+    };
+    app.busy = Some(Job::PlanRepairs);
+    let _ = app.update(Message::Completed(result.into()));
+    assert!(app.busy.is_none());
+    assert_eq!(
+        app.confirmation,
+        Some(Job::RepairAll {
+            quick_scan: false,
+            preferences: vec![correction]
+        })
+    );
+    let _ = app.update(Message::QuickScan(true));
+    let _ = app.update(Message::RepairPreferences(false));
+    assert_eq!(
+        app.confirmation,
+        Some(Job::RepairAll {
+            quick_scan: true,
+            preferences: vec![]
+        })
+    );
+    let _ = app.update(Message::Cancel);
+    let _ = app.update(Message::Request(Job::RepairAll {
+        quick_scan: true,
+        preferences: vec![restore],
+    }));
+    assert!(app.confirmation.is_none() && app.busy.is_none());
+    assert!(app.entries.is_empty());
+}
+
+#[test]
+fn search_explains_each_exclusion_without_recording_hardware_ids_or_licenses() {
+    let app = demo_app();
+    let mut offers = app.offers.unwrap();
+    let private = "private-serial-0001";
+    offers[0].driver.as_mut().unwrap().hardware = private.into();
+    offers.push(offers[0].clone());
+    let mut out = ResultSet::default();
+    crate::catalog::report(&offers, &[], &mut out);
+    assert_eq!(out.findings.len(), offers.len() + 1);
+    let text = history::Entry::from_result("test", &out).text();
+    assert!(text.contains("dupliquée") && text.contains("BIOS"));
+    assert!(!text.contains(private) && !text.contains("Contrat de licence de test"));
+}
+
+#[test]
+fn interrupted_logs_remain_readable_and_retention_only_removes_owned_files() {
+    let (_keep, path) = tmp();
+    let dir = history::directory(&path).unwrap();
+    let foreign = dir.join("operation-00000000000000000000000.log");
+    fs::write(&foreign, "keep").unwrap();
+    let mut log = history::Trace::start(&dir, "Test").unwrap();
+    log.step("Étape\ninterrompue").unwrap();
+    drop(log);
+    let path = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|f| f.path())
+        .find(|p| p != &foreign)
+        .unwrap();
+    let log = fs::read_to_string(path).unwrap();
+    assert!(log.contains("Étapeinterrompue") && !log.contains("Fin ·"));
+    for _ in 0..31 {
+        // Trace names use wall time, which can have coarse granularity.
+        std::thread::sleep(Duration::from_millis(18));
+        let trace = history::Trace::start(&dir, "Essai").unwrap();
+        let name = trace.finish(&ResultSet::default()).unwrap();
+        assert!(
+            fs::read_to_string(dir.join(name))
+                .unwrap()
+                .contains("Fin ·")
+        );
+    }
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 31);
+    assert_eq!(fs::read_to_string(foreign).unwrap(), "keep");
+}
+
+#[test]
+fn legacy_json_before_52_can_still_be_loaded() {
+    let data = r#"{"when":"2024-12-01T10:00:00+01:00","task":"Ancien","status":"Info","restart":false,"details":[]}"#;
+    let entry: history::Entry = serde_json::from_str(data).unwrap();
+    assert!(entry.version.is_none() && entry.trace.is_none());
+    assert!(entry.text().contains("Ancien"));
 }
