@@ -148,6 +148,7 @@ pub struct App {
     pub detail: Option<usize>,
     pub last: HashMap<Page, Entry>,
     pub notice: Option<Finding>,
+    pub completed_page: Option<Page>,
     pub restart: bool,
     pub review_on_open: bool,
     pub advice: std::collections::BTreeSet<crate::model::Advice>,
@@ -172,6 +173,8 @@ pub fn run() -> iced::Result {
             let close = window::close_requests().map(|_| Message::Close);
             if app.busy.is_some() {
                 Subscription::batch([close, Subscription::run(timer)])
+            } else if app.held_count() > 0 {
+                Subscription::batch([close, Subscription::run(expiration_timer)])
             } else {
                 close
             }
@@ -179,14 +182,23 @@ pub fn run() -> iced::Result {
         .run()
 }
 
-// Only tick while a job is active. The channel is closed by iced on completion.
+// One-second timer for progress, slow invalidation only when an offer
+// is held. Channels are closed by iced when no longer subscribed.
 fn timer() -> mpsc::UnboundedReceiver<Message> {
+    ticks(1)
+}
+
+fn expiration_timer() -> mpsc::UnboundedReceiver<Message> {
+    ticks(30)
+}
+
+fn ticks(seconds: u64) -> mpsc::UnboundedReceiver<Message> {
     let (sender, receiver) = mpsc::unbounded();
     let _ = std::thread::Builder::new()
         .name("sentinel-elapsed".into())
         .spawn(move || {
             while !sender.is_closed() {
-                std::thread::sleep(std::time::Duration::from_secs(1));
+                std::thread::sleep(std::time::Duration::from_secs(seconds));
                 if sender.unbounded_send(Message::Tick).is_err() {
                     break;
                 }
@@ -483,7 +495,7 @@ impl App {
     pub fn can_upgrade_apps(&self) -> bool {
         self.applications.as_ref().is_some_and(|p| {
             p.can_upgrade
-                && (p.packages.is_empty()
+                && (p.store_pending
                     || p.packages
                         .iter()
                         .any(|a| self.attempt(a).is_none() && p.selectable(a)))
@@ -541,6 +553,7 @@ impl App {
             }
         }
         if skipped {
+            self.completed_page = None;
             self.notice = Some(Finding::new(
                 Level::Warning,
                 "Sélection limitée",
@@ -556,6 +569,7 @@ impl App {
     }
 
     fn reject(&mut self, message: impl Into<String>) -> Task<Message> {
+        self.completed_page = None;
         self.notice = Some(Finding::new(Level::Warning, "Action non lancée", message));
         top()
     }
@@ -691,6 +705,7 @@ impl App {
         }
         self.supersede_startup(&job);
         self.origin = Some(self.page);
+        self.completed_page = None;
         self.busy = Some(job.clone());
         if matches!(job, Job::Search) {
             self.review_on_open = false;
@@ -702,7 +717,11 @@ impl App {
             .map(|o| o.id.to_lowercase())
             .collect();
         let optional = self.options.optional;
-        let held = self.held_apps.clone();
+        let held = if matches!(job, Job::UpdateAll { apps: Some(_), .. }) {
+            self.held_apps.clone()
+        } else {
+            Default::default()
+        };
         self.step = "Préparation…".into();
         self.started = Some(std::time::Instant::now());
         self.previous_steps.clear();
@@ -957,7 +976,7 @@ impl App {
                 if let Err(e) = history::record(dir, &entry) {
                     self.notice = Some(Finding::error("Rapport non enregistré", e));
                 }
-            } else if cfg!(windows) {
+            } else if cfg!(all(windows, not(test))) {
                 self.notice = Some(Finding::error(
                     "Rapport non enregistré",
                     "Dossier local inaccessible.",
@@ -975,6 +994,7 @@ impl App {
                 crate::winget::recent_attempts(&self.entries, crate::dates::local_now());
         }
         if destination != self.page && self.notice.is_none() {
+            self.completed_page = Some(destination);
             self.notice = Some(Finding::new(
                 entry.status,
                 format!("{} · opération terminée", job.title()),
@@ -986,6 +1006,13 @@ impl App {
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         use Message::*;
+        // Never expand a frozen batch between preview and consent. A new
+        // preview uses the current time even after sleep or a long idle day.
+        if self.busy.is_none() && self.confirmation.is_none() && !self.held_apps.is_empty() {
+            let now = time::OffsetDateTime::now_utc();
+            self.held_apps
+                .retain(|_, a| a.until.is_none_or(|t| t > now));
+        }
         if let StartupChecked(result) = msg {
             if let Some(release) = self.startup.complete(result) {
                 self.release = Some(release);
@@ -1025,13 +1052,14 @@ impl App {
                     return Task::none();
                 }
                 Completed(result) => {
+                    let following = self.page == self.operation_page();
                     let quit =
                         matches!(self.busy, Some(Job::InstallRelease(_))) && result.setup_launched;
                     self.finish(Arc::unwrap_or_clone(result));
                     if quit {
                         return iced::exit();
                     }
-                    return top();
+                    return if following { top() } else {Task::none()};
                 }
                 // Permit browsing cached results, not writes or new jobs.
                 SearchStartup(_) | StartupFilter(_) | StartupPage(_) |
@@ -1039,7 +1067,7 @@ impl App {
                 | DiagnosticsIssues(_) | Category(_) | SearchUpdates(_) | ShowSoftware(_)
                 | Detail(_) | Copy(_) | SetProfile(_) | SelectPackage(_, _) | Clear
                 | SelectGroup(_, _) | Select(_, _) | SelectAll | SelectRecommended
-                | Open(Destination::Reports | Destination::Downloads) | DismissReview => (),
+                | Open(_) | DismissReview => (),
                 Tick | Progress(_) | Confirm | Cancel | AcceptAndInstall | UpdateSentinel(_)
                 | RemindLater => return Task::none(),
                 _ => return self.reject("Une opération est déjà en cours. Vous pouvez consulter les autres pages et revenir au suivi."),
@@ -1092,6 +1120,7 @@ impl App {
                 return self.start(Job::InstallRelease(release));
             }
             Go(page) => {
+                self.completed_page = None;
                 self.notice = None;
                 self.page = page;
                 self.detail = None;
@@ -1322,6 +1351,7 @@ impl App {
             }
             Copy(index) => {
                 if let Some(item) = self.entries.get(index) {
+                    self.completed_page = None;
                     self.notice = Some(Finding::new(
                         Level::Info,
                         "Rapport copié",

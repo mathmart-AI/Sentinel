@@ -62,6 +62,7 @@ pub struct Preview {
     pub packages: Vec<Package>,
     pub status: Finding,
     pub can_upgrade: bool,
+    pub store_pending: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,6 +145,9 @@ impl Package {
 pub struct Attempt {
     pub fingerprint: String,
     pub code: Option<i32>,
+    // Derived only from the report timestamp. Do not trust a stored expiry.
+    #[serde(skip)]
+    pub until: Option<time::OffsetDateTime>,
 }
 
 impl Attempt {
@@ -151,6 +155,7 @@ impl Attempt {
         Self {
             fingerprint: package.fingerprint(),
             code,
+            until: None,
         }
     }
 
@@ -219,22 +224,26 @@ pub fn recent_attempts(entries: &[crate::history::Entry], now: time::OffsetDateT
         if entry.when > now || now - entry.when >= time::Duration::hours(24) {
             continue;
         }
-        if matches!(entry.version.as_deref(), Some("5.4.0" | "5.5.0"))
-            && matches!(
-                entry.task.as_str(),
-                "Tout mettre à jour" | "Installer la sélection"
-            )
-        {
+        if !matches!(
+            entry.task.as_str(),
+            "Tout mettre à jour" | "Installer la sélection"
+        ) {
+            continue;
+        }
+        let mut remember = |mut item: Attempt| {
+            item.until = entry.when.checked_add(time::Duration::hours(24));
+            held.entry(item.fingerprint.clone()).or_insert(item);
+        };
+        if matches!(entry.version.as_deref(), Some("5.4.0" | "5.5.0")) {
             for item in entry.details.iter().rev().filter_map(legacy_attempt) {
-                held.entry(item.fingerprint.clone()).or_insert(item);
+                remember(item);
             }
         }
         for item in entry.app_attempts.iter().rev() {
             if item.fingerprint.len() == 64
                 && item.fingerprint.bytes().all(|b| b.is_ascii_hexdigit())
             {
-                held.entry(item.fingerprint.clone())
-                    .or_insert_with(|| item.clone());
+                remember(item.clone());
             }
         }
     }
@@ -676,6 +685,7 @@ mod tests {
         Preview {
             version: "v1.30.0".into(),
             can_upgrade: true,
+            store_pending: false,
             status: outcome(Some(0), false).0,
             packages: (0..n)
                 .map(|i| Package {

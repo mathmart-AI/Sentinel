@@ -563,6 +563,7 @@ fn demo_app() -> App {
         })
         .collect(),
         can_upgrade: true,
+        store_pending: false,
     });
     app.offers = Some(vec![
         Offer {
@@ -813,6 +814,34 @@ fn rendering_important_operation_states() {
     let _ = app.update(Message::Cancel);
     app.category = Category::Apps;
     render("Apps", &app);
+    {
+        let mut held = demo_app();
+        held.page = Page::Updates;
+        held.category = Category::Apps;
+        for p in &held.applications.as_ref().unwrap().packages {
+            held.held_apps.insert(
+                p.fingerprint(),
+                crate::winget::Attempt::new(p, Some(0x8a150010u32 as i32)),
+            );
+        }
+        render("AppsHeld", &held);
+        held.page = Page::Home;
+        held.review_on_open = true;
+        render("ReviewAfterReboot", &held);
+        held.busy = Some(Job::Admin(AdminTask::Antivirus(Scan::Full)));
+        held.origin = Some(Page::Protection);
+        held.step = "Microsoft Defender · analyse complète".into();
+        render("Background", &held);
+        held.busy = None;
+        held.page = Page::Startup;
+        let row = &mut held.startup_report.as_mut().unwrap().items[0];
+        row.state = crate::startup::State::Disabled;
+        row.change.as_mut().unwrap().restore = true;
+        let change = row.change.clone().unwrap();
+        render("StartupRestore", &held);
+        let _ = held.update(Message::Request(Job::ChangeStartup(change)));
+        render("StartupConfirm", &held);
+    }
     app.admin = Some(true);
     app.software =
         vec![crate::winget::Software::new("Exemple Lecteur", "1.2.3", "Exemple").unwrap()];
@@ -1649,6 +1678,9 @@ fn unchanged_app_offers_are_held_across_batches_but_still_manually_selectable() 
     app.applications = Some(preview);
     assert_eq!(app.held_count(), 3);
     assert!(!app.can_upgrade_apps());
+    app.applications.as_mut().unwrap().store_pending = true;
+    assert!(app.can_upgrade_apps());
+    app.applications.as_mut().unwrap().store_pending = false;
     let _ = app.update(Message::SelectAll);
     assert!(app.selected_apps.is_empty());
     let _ = app.update(Message::AppsOnly);
@@ -1715,6 +1747,14 @@ fn minimize_and_navigate_during_defender_without_losing_the_report() {
     assert_eq!(app.page, Page::Updates);
     assert!(app.last.contains_key(&Page::Protection));
     assert!(!app.last.contains_key(&Page::Updates));
+    assert_eq!(app.completed_page, Some(Page::Protection));
+    let mut sim = iced_test::simulator(app.view());
+    sim.click("Voir le résultat").unwrap();
+    for msg in sim.into_messages().collect::<Vec<_>>() {
+        let _ = app.update(msg);
+    }
+    assert_eq!(app.page, Page::Protection);
+    assert!(app.completed_page.is_none() && app.busy.is_none());
 }
 
 #[test]
@@ -1822,4 +1862,55 @@ fn startup_changes_require_an_exact_confirmation_in_the_current_account() {
         let _ = app.update(Message::Request(job));
         assert!(app.busy.is_none() && app.confirmation.is_none());
     }
+}
+
+#[test]
+fn active_defender_paths_are_read_only_and_not_matched_by_file_name() {
+    use crate::startup::*;
+    let mut report = demo_app().startup_report.unwrap();
+    let mut second = report.items[0].clone();
+    second.target = r"C:\Other\steam.exe".into();
+    second.change = None;
+    report.items.push(second);
+    for resource in [
+        r"webfile:_C:\path\steam.exe|https://example.test",
+        r"file:_steam.exe",
+        r"file:_C:\steam.exe|other",
+        r"regkey:_HKCU\test",
+    ] {
+        assert!(threat_file(resource).is_none());
+    }
+    let file = threat_file(r"file:_C:\Program Files (x86)\Steam\STEAM.EXE").unwrap();
+    assert_eq!(report.mark_active(&[file].into()), 1);
+    report.sort(&Default::default());
+    assert_eq!(report.items[0].review, Some(ACTIVE));
+    assert!(report.items[0].change.is_none());
+    assert_eq!(
+        report
+            .items
+            .iter()
+            .filter(|i| i.review == Some(ACTIVE))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn an_expired_hold_is_removed_in_an_idle_session_but_not_during_consent() {
+    use crate::winget::Attempt;
+    let mut app = demo_app();
+    app.page = Page::Updates;
+    let p = app.applications.as_ref().unwrap().packages[0].clone();
+    let mut attempt = Attempt::new(&p, Some(0));
+    attempt.until = Some(time::OffsetDateTime::now_utc() - time::Duration::seconds(1));
+    app.held_apps.insert(p.fingerprint(), attempt);
+    app.confirmation = Some(Job::UpdateAll {
+        keys: vec![],
+        apps: Some(Default::default()),
+    });
+    let _ = app.update(Message::Tick);
+    assert_eq!(app.held_count(), 1);
+    let _ = app.update(Message::Cancel);
+    let _ = app.update(Message::Tick);
+    assert_eq!(app.held_count(), 0);
 }

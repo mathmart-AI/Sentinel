@@ -126,6 +126,16 @@ fn light<'a>(s: impl text::IntoFragment<'a>, msg: Message) -> View<'a> {
     action(s, Some(msg), false)
 }
 
+// Cached pages remain usable during long operations. Disable controls
+// that would request a second operation, but keep navigation and filters.
+fn launch<'a>(app: &App, s: impl text::IntoFragment<'a>, job: Job, primary: bool) -> View<'a> {
+    action(
+        s,
+        app.busy.is_none().then_some(Message::Request(job)),
+        primary,
+    )
+}
+
 #[derive(Copy, Clone)]
 enum Icon {
     Home,
@@ -415,7 +425,15 @@ pub fn view(app: &App) -> View<'_> {
         body = body.push(new_version(release));
     }
     if let Some(item) = &app.notice {
-        body = body.push(card(finding(item)));
+        let link = app
+            .completed_page
+            .filter(|_| app.confirmation.is_none())
+            .map(|page| light("Voir le résultat", Message::Go(page)));
+        body = body.push(card(
+            row![container(finding(item)).width(Fill), link]
+                .align_y(Center)
+                .spacing(10),
+        ));
     }
     if !cfg!(windows) && !cfg!(test) {
         body = body.push(badge(
@@ -540,10 +558,10 @@ fn home(app: &App) -> View<'_> {
             )
             .style(|_, state| button::Style {
                 background: Some(
-                    if state == button::Status::Active {
-                        MINT
-                    } else {
-                        PAPER
+                    match state {
+                        button::Status::Active => MINT,
+                        button::Status::Disabled => PALE,
+                        _ => PAPER,
                     }
                     .into()
                 ),
@@ -552,7 +570,11 @@ fn home(app: &App) -> View<'_> {
                 ..Default::default()
             })
             .padding([11, 17])
-            .on_press(Message::Request(Job::Overview))
+            .on_press_maybe(
+                app.busy
+                    .is_none()
+                    .then_some(Message::Request(Job::Overview))
+            )
         ]
         .spacing(9)
         .width(Length::FillPortion(6)),
@@ -568,7 +590,11 @@ fn home(app: &App) -> View<'_> {
         row![
             heading("Vue d’ensemble", "Bilan et entretien du PC."),
             space::horizontal(),
-            go("Tout corriger", Message::Repair)
+            action(
+                "Tout corriger",
+                app.busy.is_none().then_some(Message::Repair),
+                true
+            )
         ]
         .align_y(Center),
         container(hero).padding([23, 26]).style(|_| surface(
@@ -712,7 +738,7 @@ fn devices(app: &App) -> View<'_> {
             "Versions, fournisseurs et état des périphériques détectés par Windows."
         ),
         row![
-            go("Actualiser", Message::Request(Job::Inventory)),
+            launch(app, "Actualiser", Job::Inventory, true),
             light("Mises à jour", Message::Go(Page::Updates)),
             light(
                 "Gestionnaire de périphériques",
@@ -817,12 +843,13 @@ fn updates(app: &App) -> View<'_> {
     let apps = app.applications.as_ref().map_or(0, |p| p.packages.len());
     let automatic = app.automatic_keys();
     let count = app.selected.len() + app.selected_apps.len();
-    let ready = !app.restart && (!automatic.is_empty() || app.can_upgrade_apps());
+    let ready =
+        app.busy.is_none() && !app.restart && (!automatic.is_empty() || app.can_upgrade_apps());
     let mut body = column![
         row![
             text("Mises à jour").size(28).font(BOLD),
             space::horizontal(),
-            light("Actualiser", Message::Request(Job::Search)),
+            launch(app, "Actualiser", Job::Search, false),
             action(
                 "Tout mettre à jour",
                 ready.then_some(Message::UpdateAll),
@@ -843,13 +870,17 @@ fn updates(app: &App) -> View<'_> {
                     ]
                     .spacing(5)
                     .width(Fill),
-                    light(
+                    launch(
+                        app,
                         "Télécharger",
-                        Message::Request(Job::FetchRelease(release.clone()))
+                        Job::FetchRelease(release.clone()),
+                        false
                     ),
-                    go(
+                    launch(
+                        app,
                         "Mettre à jour Sentinel",
-                        Message::Request(Job::InstallRelease(release.clone()))
+                        Job::InstallRelease(release.clone()),
+                        true
                     )
                 ]
                 .align_y(Center)
@@ -861,9 +892,11 @@ fn updates(app: &App) -> View<'_> {
             row![
                 note(concat!("Sentinel · v", env!("CARGO_PKG_VERSION"))),
                 space::horizontal(),
-                light(
+                launch(
+                    app,
                     "Vérifier la version de Sentinel",
-                    Message::Request(Job::CheckRelease)
+                    Job::CheckRelease,
+                    false
                 )
             ]
             .spacing(8)
@@ -906,7 +939,7 @@ fn updates(app: &App) -> View<'_> {
         if app.restart {
             return body.push(card(column![
                 label("Redémarrage nécessaire pour continuer"),
-                note("Enregistrez votre travail, redémarrez Windows puis rouvrez Sentinel. Le catalogue sera revérifié, sans relancer d’installation à votre place."),
+                note("Enregistrez votre travail, redémarrez Windows puis rouvrez Sentinel. Sur la vue d’ensemble, choisissez « Vérifier maintenant » pour relire le catalogue."),
             ].spacing(10))).into();
         }
         return body.push(card(column![
@@ -1005,7 +1038,8 @@ fn updates(app: &App) -> View<'_> {
     } else {
         tools = tools.push(action(
             "Applis disponibles",
-            (!app.restart && app.can_upgrade_apps()).then_some(Message::AppsOnly),
+            (app.busy.is_none() && !app.restart && app.can_upgrade_apps())
+                .then_some(Message::AppsOnly),
             false,
         ));
     }
@@ -1025,7 +1059,8 @@ fn updates(app: &App) -> View<'_> {
                 action("Effacer", (count > 0).then_some(Message::Clear), false),
                 action(
                     "Installer la sélection",
-                    (count > 0 && !app.restart).then_some(Message::InstallSelected),
+                    (app.busy.is_none() && count > 0 && !app.restart)
+                        .then_some(Message::InstallSelected),
                     true
                 )
             ]
@@ -1051,6 +1086,9 @@ fn updates(app: &App) -> View<'_> {
             .collect();
         if preview.status.level >= Level::Warning || apps == 0 {
             body = body.push(finding(&preview.status));
+        }
+        if preview.store_pending {
+            body = body.push(note("Le Microsoft Store attend votre accord. Utilisez « Applis disponibles » pour inclure cette source dans le lot."));
         }
         let held = app.held_count();
         if held > 0 {
@@ -1123,9 +1161,16 @@ fn updates(app: &App) -> View<'_> {
                     .code
                     .map_or_else(String::new, |n| format!(" · 0x{n:08X}"));
                 table = table.push(
-                    text(format!("En pause{code}  ·  {}", attempt.reason()))
-                        .size(13)
-                        .color(WARM),
+                    text(format!(
+                        "En pause{}{code}  ·  {}",
+                        attempt.until.map_or_else(String::new, |date| format!(
+                            " jusqu’au {}",
+                            crate::dates::timestamp(date)
+                        )),
+                        attempt.reason()
+                    ))
+                    .size(13)
+                    .color(WARM),
                 );
             }
         }
@@ -1252,10 +1297,12 @@ fn protection(app: &App) -> View<'_> {
             "Vérifiez les protections Windows et lancez une analyse antivirus à la demande."
         ),
         row![
-            go("Vérifier la protection", Message::Request(Job::Protection)),
-            light(
+            launch(app, "Vérifier la protection", Job::Protection, true),
+            launch(
+                app,
                 "Audit avancé",
-                Message::Request(Job::Admin(AdminTask::SecurityAudit))
+                Job::Admin(AdminTask::SecurityAudit),
+                false
             ),
             light("Sécurité Windows", Message::Open(Destination::Defender))
         ]
@@ -1273,12 +1320,14 @@ fn protection(app: &App) -> View<'_> {
                 icon(Icon::Shield, TEAL, 26),
                 label(name),
                 note(desc),
-                go(
+                launch(
+                    app,
                     match kind {
                         Scan::Quick => "Lancer l’analyse rapide",
                         Scan::Full => "Lancer l’analyse complète",
                     },
-                    Message::Request(Job::Admin(AdminTask::Antivirus(kind)))
+                    Job::Admin(AdminTask::Antivirus(kind)),
+                    true
                 )
             ]
             .spacing(12),
@@ -1300,10 +1349,7 @@ fn protection(app: &App) -> View<'_> {
             ]
             .spacing(13),
         )
-        .push(light(
-            "Actualiser les signatures",
-            Message::Request(Job::Admin(AdminTask::Signatures)),
-        ));
+        .push(launch(app,"Actualiser les signatures",Job::Admin(AdminTask::Signatures),false));
     if let Some(entry) = app.last.get(&Page::Protection)
         && entry.status != Level::Critical
     {
@@ -1318,20 +1364,17 @@ fn profiles(app: &App) -> View<'_> {
             "Profils d’optimisation",
             "Les réglages s’appliquent à votre compte. Une sauvegarde conserve votre état initial."
         ),
-        light(
-            "Actualiser les profils",
-            Message::Request(Job::ReadProfiles)
-        ),
+        launch(app, "Actualiser les profils", Job::ReadProfiles, false),
     ]
     .spacing(14);
     let readings = app.last.get(&Page::Profiles);
     let mut prefs = column![
         label("Options de maintenance"),
         note("Enregistrées pour ce compte. Elles s’appliquent aux prochains lots, indépendamment du profil de jeu."),
-        checkbox(app.options.optional).label("Inclure les mises à jour facultatives compatibles").text_size(14).on_toggle(Message::Optional),
-        checkbox(app.options.apps.unknown).label("Inclure les versions inconnues (réinstallation possible)").text_size(14).on_toggle(Message::Unknown),
-        checkbox(app.options.apps.pinned).label("Inclure les applications épinglées sans blocage strict").text_size(14).on_toggle(Message::Pinned),
-        checkbox(app.options.quick_scan).label("Inclure l’analyse rapide dans « Tout corriger »").text_size(14).on_toggle(Message::QuickScan),
+        checkbox(app.options.optional).label("Inclure les mises à jour facultatives compatibles").text_size(14).on_toggle_maybe(app.busy.is_none().then_some(Message::Optional)),
+        checkbox(app.options.apps.unknown).label("Inclure les versions inconnues (réinstallation possible)").text_size(14).on_toggle_maybe(app.busy.is_none().then_some(Message::Unknown)),
+        checkbox(app.options.apps.pinned).label("Inclure les applications épinglées sans blocage strict").text_size(14).on_toggle_maybe(app.busy.is_none().then_some(Message::Pinned)),
+        checkbox(app.options.quick_scan).label("Inclure l’analyse rapide dans « Tout corriger »").text_size(14).on_toggle_maybe(app.busy.is_none().then_some(Message::QuickScan)),
     ].spacing(10);
     for change in &app.preferences {
         prefs = prefs.push(
@@ -1342,7 +1385,7 @@ fn profiles(app: &App) -> View<'_> {
                 ]
                 .spacing(3)
                 .width(Fill),
-                light(change.title(), Message::Request(Job::Preference(*change)))
+                launch(app, change.title(), Job::Preference(*change), false)
             ]
             .spacing(10)
             .align_y(Center),
@@ -1423,13 +1466,15 @@ fn profiles(app: &App) -> View<'_> {
                 );
             }
             if plan.target != env.current || selected == Profile::Restore {
-                content = content.push(go(
+                content = content.push(launch(
+                    app,
                     if selected == Profile::Restore {
                         "Restaurer les réglages"
                     } else {
                         "Appliquer ce profil"
                     },
-                    Message::Request(Job::Apply(Box::new(plan))),
+                    Job::Apply(Box::new(plan)),
+                    true,
                 ));
             } else {
                 content = content.push(badge("Déjà configuré", TEAL));
@@ -1453,7 +1498,7 @@ fn diagnostics(app: &App) -> View<'_> {
     }
     let panel = |title: &'static str, desc: String, btn: &'static str, job| {
         container(card(
-            column![label(title), note(desc), light(btn, Message::Request(job))].spacing(10),
+            column![label(title), note(desc), launch(app, btn, job, false)].spacing(10),
         ))
         .width(Fill)
     };
@@ -1463,9 +1508,11 @@ fn diagnostics(app: &App) -> View<'_> {
             "Examiner le PC, comprendre les alertes et choisir la suite."
         ),
         row![
-            go(
+            launch(
+                app,
                 "Diagnostic complet",
-                Message::Request(Job::Admin(AdminTask::Diagnostics))
+                Job::Admin(AdminTask::Diagnostics),
+                true
             ),
             note("Lecture seule · aucune réparation. L’analyse antivirus reste séparée.")
         ]
@@ -1536,8 +1583,16 @@ fn diagnostic_results<'a>(app: &'a App, entry: &'a Entry) -> View<'a> {
         }
     }
     let actions = row![
-        go("Tout corriger", Message::Repair),
-        light("Nouveau diagnostic", Message::DiagnosticsMenu)
+        action(
+            "Tout corriger",
+            app.busy.is_none().then_some(Message::Repair),
+            true
+        ),
+        action(
+            "Nouveau diagnostic",
+            app.busy.is_none().then_some(Message::DiagnosticsMenu),
+            false
+        )
     ]
     .spacing(10);
     let body = column![
@@ -1599,7 +1654,11 @@ fn maintenance(app: &App) -> View<'_> {
         row![
             heading("Entretien", "Windows, fichiers temporaires et stockage."),
             space::horizontal(),
-            go("Tout corriger", Message::Repair)
+            action(
+                "Tout corriger",
+                app.busy.is_none().then_some(Message::Repair),
+                true
+            )
         ]
         .align_y(Center)
     ]
@@ -1610,7 +1669,7 @@ fn maintenance(app: &App) -> View<'_> {
     let mut clean=column![
         label("Fichiers temporaires et caches"),
         note("Fichiers de plus de 7 jours du compte actuel. Fermez Edge et Chrome avant le nettoyage. Cookies, téléchargements et mots de passe exclus."),
-        light("Estimer l’espace",Message::Request(Job::PreviewCleanup)),
+        launch(app,"Estimer l’espace",Job::PreviewCleanup,false),
     ].spacing(12);
     if let Some(preview) = &app.cleanup {
         let mut total_selected = 0;
@@ -1626,7 +1685,8 @@ fn maintenance(app: &App) -> View<'_> {
                 .label(*name)
                 .text_size(14)
                 .on_toggle_maybe(
-                    (n > 0).then_some(move |enabled| Message::CleanupTarget(i, enabled)),
+                    (app.busy.is_none() && n > 0)
+                        .then_some(move |enabled| Message::CleanupTarget(i, enabled)),
                 );
             clean = clean.push(
                 row![
@@ -1641,35 +1701,35 @@ fn maintenance(app: &App) -> View<'_> {
         if preview.count() != 0 {
             clean = clean.push(action(
                 format!("Nettoyer · {}", bytes(total_selected)),
-                (selected_count > 0).then_some(Message::RequestCleanup),
+                (app.busy.is_none() && selected_count > 0).then_some(Message::RequestCleanup),
                 true,
             ));
         }
     }
-    let admin = |task| Message::Request(Job::Admin(task));
+    let admin = |title: &'static str, task| launch(app, title, Job::Admin(task), false);
     let mut store=column![
         label("Composants Windows"),
         note("DISM vérifie si Windows recommande de retirer des composants remplacés. Aucune suppression pendant l’analyse."),
-        light("Analyser les composants",admin(AdminTask::InspectStore))
+        admin("Analyser les composants",AdminTask::InspectStore)
     ].spacing(12);
     if let Some(preview) = app.store
         && !app.restart
     {
-        store = store.push(note(preview.describe())).push(light(
+        store = store.push(note(preview.describe())).push(admin(
             "Nettoyer après vérification",
-            admin(AdminTask::CleanStore(preview)),
+            AdminTask::CleanStore(preview),
         ));
     }
     body.push(card(clean))
         .push(card(store))
         .push(card(column![
             label("Intégrité de Windows"),note("DISM vérifie les composants Windows. SFC contrôle les fichiers système protégés."),
-            row![light("Vérifier sans réparer",admin(AdminTask::CheckSystem)),light("Réparer Windows",admin(AdminTask::RepairSystem))].spacing(10)
+            row![admin("Vérifier sans réparer",AdminTask::CheckSystem),admin("Réparer Windows",AdminTask::RepairSystem)].spacing(10)
         ].spacing(12)))
         .push(card(column![
             label("Stockage et démarrage"),note("Vérifiez le volume système avant de l’optimiser. L’analyse seule ne défragmente pas les disques."),
-            row![light("Analyser la fragmentation",admin(AdminTask::DiskAnalysis)),light("Vérifier le volume",admin(AdminTask::FileSystem))].spacing(10),
-            row![light("Optimiser le disque",admin(AdminTask::OptimizeDisk)),light("Gérer le démarrage",Message::Go(Page::Startup))].spacing(10)
+            row![admin("Analyser la fragmentation",AdminTask::DiskAnalysis),admin("Vérifier le volume",AdminTask::FileSystem)].spacing(10),
+            row![admin("Optimiser le disque",AdminTask::OptimizeDisk),light("Gérer le démarrage",Message::Go(Page::Startup))].spacing(10)
         ].spacing(12))).into()
 }
 

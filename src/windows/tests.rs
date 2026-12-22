@@ -289,6 +289,9 @@ fn live_startup() {
     );
     assert!(services > 0, "No automatic services");
     assert!(tasks > 0, "No boot/logon tasks");
+    for msg in &report.notes {
+        println!("Startup limit: {msg}");
+    }
     for i in &report.items {
         if let Some(change) = &i.change {
             assert!(report.permits(change));

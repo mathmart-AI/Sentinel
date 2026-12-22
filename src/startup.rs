@@ -115,6 +115,17 @@ pub struct Report {
 }
 
 impl Report {
+    pub fn mark_active(&mut self, files: &std::collections::HashSet<String>) -> usize {
+        let mut count = 0;
+        for item in &mut self.items {
+            if fixed_path(&item.target) && files.contains(&item.target.to_lowercase()) {
+                item.review = Some(ACTIVE);
+                item.change = None;
+                count += 1;
+            }
+        }
+        count
+    }
     pub fn permits(&self, change: &Change) -> bool {
         self.items
             .iter()
@@ -144,6 +155,7 @@ impl Report {
         }
         self.items.sort_by_cached_key(|i| {
             (
+                i.review != Some(ACTIVE),
                 i.review.is_none(),
                 i.change.is_none(),
                 Reverse(i.metrics.boot_ms),
@@ -158,6 +170,15 @@ impl Report {
             self.notes.push(note);
         }
     }
+}
+
+pub const ACTIVE: &str =
+    "Chemin associé à une menace active dans Defender · consultez Sécurité Windows";
+
+pub fn threat_file(resource: &str) -> Option<String> {
+    let resource = resource.to_lowercase();
+    let path = resource.strip_prefix("file:_")?;
+    (fixed_path(path) && !path.contains(['|', '"', '<', '>', '*', '?'])).then(|| path.to_owned())
 }
 
 pub fn clean(value: &str, limit: usize) -> String {

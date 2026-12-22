@@ -70,7 +70,11 @@ fn item<'a>(i: &'a Item, idle: bool) -> View<'a> {
         body = body.push(
             text(format!("À examiner · {reason}"))
                 .size(14)
-                .color(WARM)
+                .color(if reason == crate::startup::ACTIVE {
+                    RED
+                } else {
+                    WARM
+                })
                 .font(MEDIUM),
         );
     }
@@ -95,7 +99,9 @@ pub(super) fn view(app: &App) -> View<'_> {
     ]
     .spacing(13);
     if let Some(last) = app.last.get(&Page::Startup)
-        && (last.task != Job::Startup.title() || app.startup_report.is_none())
+        && (last.task != Job::Startup.title()
+            || app.startup_report.is_none()
+            || last.status >= Level::Warning)
     {
         body = body.push(report(last));
     }

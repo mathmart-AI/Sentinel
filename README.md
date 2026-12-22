@@ -19,6 +19,10 @@ L’interface reste sur votre compte. Une autorisation Windows à l’ouverture 
 
 > Les essais sur VM Windows Server 2025 x64 couvrent notamment les fournisseurs Windows, l’installation, l’ouverture et la désinstallation. Ils ne remplacent pas un essai du matériel, des pilotes ou des profils sur votre Windows 10 ou 11. Voir [la procédure de validation](docs/validation-windows.md).
 
+### Pendant une opération
+
+Utilisez **Réduire** ou la commande de la barre de titre. Laissez Sentinel ouvert. Pendant une analyse, consultez les autres pages et leurs résultats déjà chargés. **Voir le suivi** ramène à la progression. Une seule opération de maintenance à la fois : si une page n’a pas encore de données, actualisez-la après la fin de l’opération. Le résultat reste sur la page qui a lancé l’analyse et dans **Historique** pour les opérations journalisées.
+
 ## Tout corriger
 
 Sur l’accueil, dans **Entretien** ou après un diagnostic, **Tout corriger** prépare un lot. L’analyse rapide Defender est incluse par défaut et peut mettre des éléments en quarantaine. Modifiez ce choix dans **Profils → Options de maintenance**.
@@ -54,12 +58,12 @@ La page **Matériel** fusionne l’état Plug-and-Play avec les versions, fourni
 
 Le filtre accepte aussi un état ou un code, par exemple `code 43`. Sentinel donne des pistes selon [les codes du Gestionnaire de périphériques](https://support.microsoft.com/fr-fr/windows/hardware/drivers/error-codes-in-device-manager-in-windows), dont le [code 52 de signature](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/cm-prob-unsigned-driver). Le raccourci vers le gestionnaire n’active ni ne désinstalle aucun périphérique.
 
-**Mises à jour** lance la première recherche à l’ouverture. **Actualiser** relit l’inventaire et les catalogues sans installer. Laissez Sentinel ouvert, sans le lancer en administrateur. Vous pouvez changer de page pendant le travail ; une seule opération s’exécute à la fois.
+La première visite de la page **Mises à jour** lance une recherche si aucune autre opération n’est en cours. L’ouverture de Sentinel reste sur **Vue d’ensemble**. **Actualiser** relit l’inventaire et les catalogues sans installer. Laissez Sentinel ouvert, sans le lancer en administrateur. Vous pouvez changer de page pendant le travail ; une seule opération s’exécute à la fois.
 
 - **Installer la sélection** : filtrez par nom ou version, cochez les lignes voulues dans **Pilotes**, **Windows** et **Applications**. Les cases restent cochées entre les onglets. **Tout sélectionner** cible les résultats admissibles du filtre courant, **Recommandés** les offres non facultatives. La case de groupe sélectionne par exemple l’audio ou le réseau.
-- **Tout mettre à jour** ignore les cases et propose le lot complet admissible. **Toutes les applis** ne vise que WinGet. Annuler l’aperçu conserve les cases manuelles. Pour exclure une application, utilisez **Tout sélectionner**, décochez-la et utilisez **Installer la sélection**.
+- **Tout mettre à jour** ignore les cases et propose le lot complet admissible. **Applis disponibles** ne vise que WinGet. Annuler l’aperçu conserve les cases manuelles. Pour exclure une application, utilisez **Tout sélectionner**, décochez-la et utilisez **Installer la sélection**.
 - **Accepter et installer** valide les accords présentés pour le lot. Pas de redirection vers les paramètres Windows Update. Sentinel utilise le [mode silencieux de Windows Update](https://learn.microsoft.com/en-us/windows/win32/api/wuapi/nf-wuapi-iupdateinstaller2-put_forcequiet) ; un éditeur peut refuser une installation silencieuse.
-- Les applications passent avant Windows et les pilotes. Le lot global inclut les offres facultatives compatibles par défaut. Après une installation système confirmée, un second passage peut prendre les nouvelles offres Windows sans nouvelle licence, jamais un nouveau pilote. Les mises à jour non confirmées sont signalées. Si un redémarrage bloque la suite, enregistrez votre travail, redémarrez Windows puis rouvrez Sentinel : la recherche reprend à partir de l’historique local, sans installer à votre place.
+- Les applications passent avant Windows et les pilotes. Le lot global inclut les offres facultatives compatibles par défaut. Après une installation système confirmée, un second passage peut prendre les nouvelles offres Windows sans nouvelle licence, jamais un nouveau pilote. Les mises à jour non confirmées sont signalées. Si un redémarrage bloque la suite, enregistrez votre travail, redémarrez Windows puis rouvrez Sentinel : cliquez sur **Vérifier maintenant** dans **Vue d’ensemble**. Aucun catalogue n’est relancé automatiquement au démarrage.
 
 ### D’où viennent les pilotes ?
 
@@ -78,9 +82,11 @@ Avant un pilote, Sentinel demande un [point de restauration Windows](https://lea
 
 Après votre accord, chaque [mise à jour WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/upgrade) est demandée par identifiant exact et par source, en mode silencieux, sans `--force` ni `--allow-reboot`. Pour la source `winget`, la version proposée est aussi imposée. L’assistant administrateur revérifie la source Microsoft et les offres. Les applications du Store et les installations qui interdisent l’élévation passent par le compte d’origine. Le Store peut recevoir le code pays de Windows lors de l’acceptation de ses conditions.
 
-**Installer la sélection** ne complète jamais vos cases. **Toutes les applis** et **Tout mettre à jour** autorisent jusqu’à trois passages pour les nouvelles offres et une reprise par erreur temporaire éligible. Un contrôle final distingue les logiciels ciblés, ceux encore proposés et un éventuel catalogue partiel. Un succès de WinGet ne prouve pas à lui seul un changement de version.
+**Installer la sélection** ne complète jamais vos cases. **Applis disponibles** et **Tout mettre à jour** autorisent jusqu’à trois passages pour les nouvelles offres et une reprise par erreur temporaire éligible. Un contrôle final distingue les logiciels ciblés, ceux encore proposés et un éventuel catalogue partiel. Un succès de WinGet ne prouve pas à lui seul un changement de version.
 
 **Profils → Options de maintenance** enregistre pour ce compte les choix de lots : offres facultatives compatibles, versions inconnues (réinstallation possible), applications épinglées sans blocage strict et analyse rapide dans **Tout corriger**. Les quatre choix sont activés par défaut. La sélection manuelle reste indépendante.
+
+**En pause** : les offres déjà tentées à l’identique (source, identifiant, versions installée et proposée) ne sont pas reprises par les lots suivants ni par **Tout sélectionner**. La pause dure au plus 24 h, dans la limite des 30 derniers rapports locaux. Les tentatives communautaires des versions 5.4 et 5.5 sont reprises quand les versions et le code sont lisibles. Un changement de version rend la nouvelle offre éligible. Si WinGet annonce un succès mais repropose la même version, vérifiez directement dans le logiciel. Après correction, cochez individuellement l’offre puis choisissez **Installer la sélection**. Les [codes WinGet](https://github.com/microsoft/winget-cli/blob/master/doc/windows/package-manager/winget/returnCodes.md) aident à distinguer installateur incompatible, téléchargement manquant ou échec de lancement.
 
 ### Mettre Sentinel à jour
 
@@ -88,7 +94,7 @@ Après votre accord, chaque [mise à jour WinGet](https://learn.microsoft.com/en
 
 - **Mettre à jour maintenant** : vérifie à nouveau la publication officielle, télécharge et contrôle le Setup, puis demande son ouverture à Windows. Après autorisation, Sentinel se ferme, la mise à jour s’installe et l’application se rouvre dans la session du Bureau. Aucun redémarrage du PC. En cas de refus avant le lancement du Setup, Sentinel reste ouvert.
 - **Plus tard** : masque l’encart pour cette ouverture. La mise à niveau reste disponible sous **Mises à jour**. Utilisez **Vérifier la version de Sentinel** ou **Actualiser** pour relancer la recherche manuellement. **Télécharger** seul n’ouvre pas le Setup.
-- **Depuis la 5.4** : **Mises à jour → Mettre à jour Sentinel → Confirmer**. Au besoin, cliquez d’abord sur **Vérifier la version de Sentinel**. À la dernière page du Setup 5.5, laissez la case **Relancer Sentinel** cochée puis cliquez sur **Terminer**, même si l’ancienne interface mentionne le menu Démarrer. Depuis la 5.3, utilisez **Actualiser → Télécharger le Setup**, fermez l’application et lancez le fichier. Les versions antérieures peuvent utiliser le téléchargement direct.
+- **Depuis la 5.4** : **Mises à jour → Mettre à jour Sentinel → Confirmer**. Au besoin, cliquez d’abord sur **Vérifier la version de Sentinel**. À la dernière page du Setup, laissez la case **Relancer Sentinel** cochée puis cliquez sur **Terminer**, même si l’ancienne interface mentionne le menu Démarrer. Depuis la 5.3, utilisez **Actualiser → Télécharger le Setup**, fermez l’application et lancez le fichier. Les versions antérieures peuvent utiliser le téléchargement direct.
 
 La mise à niveau de Sentinel reste distincte de **Tout mettre à jour**. Le Setup peut nécessiter une autorisation Windows distincte. La nouvelle session peut demander ses propres droits de maintenance. Si le Bureau Windows n’est pas disponible pour la relance, ouvrez **Sentinel Maintenance** depuis Démarrer. Une installation silencieuse classique (`/S`) n’ouvre pas l’application.
 
@@ -98,9 +104,17 @@ Aucun inventaire n’est envoyé à GitHub. Sentinel contrôle le nom, l’URL, 
 
 **Vérifier la protection** lit les états disponibles. **Audit avancé** ajoute des lectures administrateur pour le TPM, la protection BitLocker du volume Windows, Credential Guard, l’intégrité mémoire et la configuration du Bureau à distance. Le contrôle ne lit pas les clés de récupération. Certains fournisseurs sont absents selon l’édition de Windows et le matériel.
 
-**Analyse rapide** et **Analyse complète** utilisent [Microsoft Defender](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus). Sentinel vérifie le mode actif et la signature Microsoft de l’outil, tente une mise à jour des définitions puis lance l’analyse. En cas de définitions non actualisées, consultez l’avertissement. Defender peut traiter ou mettre en quarantaine des éléments selon vos règles. Une analyse complète peut durer plusieurs heures.
+**Analyse rapide** et **Analyse complète** utilisent [Microsoft Defender](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus). Sentinel vérifie le mode actif et la signature Microsoft de l’outil, tente une mise à jour des définitions puis lance l’analyse. En cas de définitions non actualisées, consultez l’avertissement. Defender peut traiter ou mettre en quarantaine des éléments selon vos règles. Une [analyse complète](https://learn.microsoft.com/en-us/defender-endpoint/schedule-antivirus-scans) peut durer plusieurs heures. Sentinel délègue le parcours des disques à Defender et ne lance pas une analyse concurrente par volume.
 
 Un résultat sans menace active nécessite à la fois un retour réussi, une nouvelle date de fin cohérente pour l’analyse demandée et une liste de menaces lisible sans élément actif. Vérifiez aussi l’historique de protection de Windows. Aucune analyse ne prouve l’absence de tout logiciel malveillant. Si Defender est passif, utilisez votre antivirus actif.
+
+## Démarrage
+
+Ouvrez **Démarrage → Actualiser** pour consulter les lancements [Run et RunOnce](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys), les dossiers de démarrage, les stratégies de lancement, les [tâches planifiées](https://learn.microsoft.com/en-us/windows/win32/taskschd/itaskfolder-gettasks) au démarrage ou à la connexion et les services automatiques accessibles. La liste est bornée et plusieurs mécanismes peuvent concerner le même programme. Les entrées masquées et les lectures partielles sont signalées. Les raccourcis ne sont pas exécutés.
+
+- **Mesures** : dernière durée totale signalée pour ce chemin par Diagnostics-Performance (événement 101 sur sept jours), et mémoire actuelle des processus du même chemin. Aucun rapprochement par nom seul. Ce n’est ni le temps gagné en désactivant l’application, ni [l’indice du Gestionnaire des tâches](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows). Une mesure absente n’est pas un zéro.
+- **À examiner** : chemin temporaire, exécutable introuvable, lancement indirect ou signature non confirmée pour certaines entrées. Ces indices ne prouvent pas une infection. Lorsque les [ressources des menaces actives de Defender](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/defender/msft-mpthreat) sont accessibles, les correspondances exactes avec un chemin de fichier sont prioritaires et restent en lecture seule. Consultez **Sécurité**. L’inventaire détaillé reste en mémoire ; le rapport de cette page contient des compteurs et les limites de lecture.
+- **Gérables** : uniquement certaines applications personnelles signées et reconnues sous **Mon compte · Run**. Choisissez **Désactiver**, relisez la cible, puis **Confirmer**. À la prochaine ouverture de session, cette entrée ne doit plus lancer l’application. Pour annuler, utilisez **Restaurer → Confirmer**. La commande d’origine reste intacte ; la sauvegarde locale de l’état de lancement est vérifiée avant modification. Si l’entrée ou sa sauvegarde a changé, Sentinel refuse de l’écraser. Les services, tâches, composants système et protections n’ont pas de commande de désactivation.
 
 ## Optimisation et entretien
 
@@ -124,7 +138,7 @@ Dans **Entretien**, estimez d’abord l’espace récupérable et décochez les 
 
 - **Vérifier le volume** demande [CHKDSK](https://learn.microsoft.com/fr-fr/windows-server/administration/windows-commands/chkdsk) sans option de réparation. **Vérifier sans réparer** lance DISM ScanHealth et SFC VerifyOnly. **Réparer Windows** utilise DISM RestoreHealth puis SFC Scannow si possible.
 - **Analyser les composants** demande à DISM si un nettoyage est recommandé. La suppression des composants remplacés reste une action séparée et irréversible : [elle n’attend pas les 30 jours habituels](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder). L’application n’utilise pas `/ResetBase`.
-- **Analyser la fragmentation** mesure les volumes compatibles. **Optimiser le disque** laisse [Windows choisir l’opération adaptée](https://learn.microsoft.com/fr-fr/windows-server/administration/windows-commands/defrag) au volume système après les contrôles de santé. **Gérer le démarrage** ouvre les paramètres Windows.
+- **Analyser la fragmentation** mesure les volumes compatibles. **Optimiser le disque** laisse [Windows choisir l’opération adaptée](https://learn.microsoft.com/fr-fr/windows-server/administration/windows-commands/defrag) au volume système après les contrôles de santé. **Gérer le démarrage** ouvre la page **Démarrage** de Sentinel.
 
 ## Historique et désinstallation
 

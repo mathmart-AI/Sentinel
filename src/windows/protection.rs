@@ -41,6 +41,24 @@ fn status(conn: &WMIConnection) -> Result<Protection, String> {
     })
 }
 
+// Compare only unambiguous active file resources in memory. Never log
+// raw resource strings, which can include URLs or personal paths.
+pub(super) fn active_files() -> Result<std::collections::HashSet<String>, String> {
+    let conn = WMIConnection::with_namespace_path(NAMESPACE).map_err(err)?;
+    let rows = query(&conn, "SELECT IsActive,Resources FROM MSFT_MpThreat")?;
+    let mut files = std::collections::HashSet::new();
+    for row in rows {
+        if row["IsActive"].as_bool().ok_or("État non vérifié.")? {
+            for value in row["Resources"].as_array().into_iter().flatten() {
+                if let Some(path) = value.as_str().and_then(crate::startup::threat_file) {
+                    files.insert(path);
+                }
+            }
+        }
+    }
+    Ok(files)
+}
+
 fn threats(conn: &WMIConnection, out: &mut ResultSet) -> Result<usize, String> {
     let rows = query(conn, "SELECT ThreatName,IsActive FROM MSFT_MpThreat")?;
     let mut count = 0;
@@ -286,6 +304,7 @@ fn live_defender() {
     );
     let mut result = ResultSet::default();
     threats(&conn, &mut result).expect("détections illisibles");
+    active_files().expect("ressources de démarrage");
     let path = executable().expect("MpCmdRun absent");
     super::trust::defender(&path).expect("signature non confirmée");
 }

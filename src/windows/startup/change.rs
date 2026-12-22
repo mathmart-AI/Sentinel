@@ -2,7 +2,7 @@
 //! move an executable, touch a service/task or ask a privileged worker.
 //! Unknown binary formats and changes made outside Sentinel are read-only.
 use super::super::{err, trust};
-use super::{RUN, Source, approved_path, command, local_file};
+use super::{Local, RUN, Source, approved_path, command, local_kind};
 use crate::startup::{Change, State, executable, identity, personal_app};
 use std::{io::ErrorKind, path::Path};
 use winreg::{RegKey, RegValue, enums::*, transaction::Transaction};
@@ -178,7 +178,12 @@ pub(super) fn apply(change: &Change) -> Result<(), String> {
         .map_err(err)?;
     let line = command(&raw).ok_or(REFRESH)?;
     let target = executable(&line).ok_or(REFRESH)?;
-    if local_file(Path::new(target)) != Some(true) {
+    if super::super::protection::active_files()
+        .is_ok_and(|files| files.contains(&target.to_lowercase()))
+    {
+        return Err("Chemin signalé par Defender. Consultez Sécurité Windows.".into());
+    }
+    if local_kind(Path::new(target)) != Some(Local::File) {
         return Err(REFRESH.into());
     }
     let (_handle, publisher) = trust::signed_file(Path::new(target))?;

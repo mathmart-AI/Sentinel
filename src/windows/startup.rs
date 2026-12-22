@@ -100,14 +100,21 @@ fn on_disk(path: &Path) -> bool {
         })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Local {
+    File,
+    Folder,
+    Missing,
+}
+
 // Walk from the disk root, stopping before any reparse point.
-fn local_file(path: &Path) -> Option<bool> {
+fn local_kind(path: &Path) -> Option<Local> {
     if !on_disk(path) {
         return None;
     }
     for entry in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
         let meta = match fs::symlink_metadata(entry) {
-            Err(e) if e.kind() == ErrorKind::NotFound => return Some(false),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Some(Local::Missing),
             Err(_) => return None,
             Ok(meta) => meta,
         };
@@ -115,7 +122,13 @@ fn local_file(path: &Path) -> Option<bool> {
             return None;
         }
         if entry == path {
-            return Some(meta.is_file());
+            return if meta.is_file() {
+                Some(Local::File)
+            } else if meta.is_dir() {
+                Some(Local::Folder)
+            } else {
+                None
+            };
         }
     }
     None
@@ -169,8 +182,8 @@ fn registry(report: &mut Report, root: &RegKey, path: &str, source: Source, view
             Source::Account | Source::Machine | Source::Machine32 | Source::Once
         ) {
             let path = Path::new(&row.target);
-            match local_file(path) {
-                Some(true) if index < 100 => {
+            match local_kind(path) {
+                Some(Local::File) if index < 100 => {
                     if let Ok((_file, org)) = trust::signed_file(path) {
                         if source == Source::Account && row.review.is_none() && name == row.name {
                             row.change = change::offer(root, &name, &raw, &row.target, &org);
@@ -182,7 +195,9 @@ fn registry(report: &mut Report, root: &RegKey, path: &str, source: Source, view
                         );
                     }
                 }
-                Some(false) => row.review = Some("Exécutable local introuvable"),
+                Some(Local::Missing | Local::Folder) => {
+                    row.review = Some("Exécutable local introuvable")
+                }
                 _ => row.detail = Some("Chemin ou signature non vérifié"),
             }
         }
@@ -202,7 +217,7 @@ fn folders(report: &mut Report) {
         let root = RegKey::predef(hive);
         let path = known_folder(&id)
             .ok()
-            .filter(|dir| on_disk(dir) && local_file(dir) == Some(false));
+            .filter(|dir| local_kind(dir) == Some(Local::Folder));
         let Some(files) = path.and_then(|dir| fs::read_dir(dir).ok()) else {
             report.partial("Un dossier de démarrage est absent, redirigé ou inaccessible.");
             continue;
@@ -315,6 +330,17 @@ pub(super) fn inspect(out: &mut ResultSet, progress: &Progress) {
     processes(&mut report, &mut measurements);
     if events::startup_times(&mut measurements).is_err() {
         report.partial("Journal de démarrage inaccessible · temps non mesurés ou partiels.");
+    }
+    progress("Comparaison locale avec les fichiers signalés par Defender".into());
+    match super::protection::active_files() {
+        Ok(paths) => {
+            let count = report.mark_active(&paths);
+            if count != 0 {
+                out.push(Level::Critical, "Démarrage et Defender",format!("{count} entrée(s) associée(s) à une menace active. Consultez Sécurité Windows."));
+            }
+        }
+        Err(_) => report
+            .partial("Liste des menaces actives Defender inaccessible. Vérifiez votre antivirus."),
     }
     report.sort(&measurements);
     if let Ok(profile) = known_folder(&FOLDERID_Profile) {

@@ -218,6 +218,7 @@ fn preview(options: Options, query: Query, progress: &Progress) -> Result<Previe
         packages,
         status,
         can_upgrade,
+        store_pending,
     };
     let exact = view.packages.iter().filter(|p| view.selectable(p)).count();
     view.can_upgrade = exact > 0 || store_pending;
@@ -475,7 +476,6 @@ pub(super) fn install(
         passes.next(&initial, &[])
     };
     let initial_count = batch.len();
-    let mut attempted = std::collections::BTreeSet::new();
     let mut attempts = 0;
     for pass in 1..=3 {
         if batch.is_empty() || out.restart {
@@ -485,7 +485,7 @@ pub(super) fn install(
             "Applications · passage {pass} · {} logiciel(s)",
             batch.len()
         ));
-        attempted.extend(batch.iter().map(Package::key));
+        out.app_targets.extend(batch.iter().map(Package::key));
         attempts += batch.len();
         install_pass(&batch, options, out, progress)?;
         if out.restart || pass == 3 {
@@ -518,7 +518,6 @@ pub(super) fn install(
             batch = passes.next(&next, &retry);
         }
     }
-    out.app_targets = attempted;
     out.push(
         Level::Info,
         "Lot WinGet",
