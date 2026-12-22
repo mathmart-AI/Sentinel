@@ -84,3 +84,77 @@ fn live_catalog() {
         assert!(crate::catalog::resolve(&offers, &[o.key()]).is_ok());
     }
 }
+
+#[test]
+#[ignore = "Reads Windows account preferences, events and performance counters. Requires an elevated test VM."]
+fn live_diagnostics() {
+    let registry = execute(&Job::Registry, &|_| {}).expect("registre");
+    assert!(registry.findings.len() >= crate::checks::SECURITY.len());
+    assert!(
+        registry
+            .findings
+            .iter()
+            .any(|f| f.title == "UAC · contrôle de compte"
+                && matches!(f.level, Level::Ok | Level::Warning))
+    );
+    let performance = execute(&Job::Tuning, &|_| {}).expect("performances");
+    assert!(performance.findings.len() > crate::checks::TUNING.len());
+    for name in ["Charge processeur", "Alimentation", "Mémoire vive"] {
+        assert!(
+            performance
+                .findings
+                .iter()
+                .any(|f| f.title == name && f.level != Level::Error),
+            "Mesure absente : {name}"
+        );
+    }
+    let _com = Apartment::new(COINIT_MULTITHREADED).unwrap();
+    let mut logs = ResultSet::default();
+    events::audit(&mut logs, &|_| {}).unwrap();
+    for channel in crate::diagnostics::Channel::ALL {
+        let title = format!("{} · 7 jours", channel.label());
+        let present = logs.findings.iter().any(|f| f.title == title);
+        println!(
+            "Journal {} : {}",
+            channel.label(),
+            if present { "lu" } else { "indisponible" }
+        );
+        if !matches!(channel, crate::diagnostics::Channel::Defender) {
+            assert!(
+                present,
+                "Journal indisponible : {title} ({:?})",
+                logs.findings
+                    .iter()
+                    .filter(|f| f.level == Level::Error)
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+    println!(
+        "Registre : {} résultats, performances : {} résultats, journaux : {} résultats.",
+        registry.findings.len(),
+        performance.findings.len(),
+        logs.findings.len()
+    );
+}
+
+#[test]
+#[ignore = "Read-only defrag analysis and volume state. Requires a disposable elevated Windows VM."]
+fn live_volume_analysis() {
+    let _com = Apartment::new(COINIT_MULTITHREADED).unwrap();
+    let mut out = ResultSet::default();
+    servicing::run(&AdminTask::DiskAnalysis, &mut out, &|_| {}).unwrap();
+    for item in &out.findings {
+        println!("{} : {}", item.title, item.detail);
+    }
+    assert!(
+        out.findings
+            .iter()
+            .any(|f| f.title.starts_with("Volume ") && f.level < Level::Error)
+    );
+    assert!(
+        out.findings
+            .iter()
+            .any(|f| f.title.starts_with("Fragmentation · ") && f.level < Level::Error)
+    );
+}

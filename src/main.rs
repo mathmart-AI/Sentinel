@@ -4,11 +4,15 @@
 mod app;
 mod battery;
 mod catalog;
+mod checks;
 mod cleanup;
 mod dates;
+mod diagnostics;
+mod disks;
 mod health;
 mod history;
 mod model;
+mod preferences;
 mod profiles;
 mod protocol;
 #[cfg(test)]
@@ -23,6 +27,8 @@ enum Destination {
     Updates,
     Reports,
     Startup,
+    EventViewer,
+    Reliability,
     Support(catalog::Manufacturer),
 }
 

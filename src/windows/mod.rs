@@ -4,6 +4,7 @@ mod events;
 mod inventory;
 mod optimization;
 mod protection;
+mod registry;
 mod servicing;
 #[cfg(test)]
 mod tests;
@@ -112,7 +113,26 @@ fn system_dir() -> Result<PathBuf, String> {
 
 pub fn open(target: crate::Destination) -> Result<(), String> {
     use crate::Destination::*;
+    if matches!(target, EventViewer | Reliability) {
+        let system = system_dir()?;
+        let (name, arg) = if target == Reliability {
+            ("perfmon.exe", "/rel")
+        } else {
+            ("mmc.exe", "eventvwr.msc")
+        };
+        std::process::Command::new(system.join(name))
+            .current_dir(&system)
+            .arg(if target == EventViewer {
+                system.join(arg)
+            } else {
+                PathBuf::from(arg)
+            })
+            .spawn()
+            .map_err(err)?;
+        return Ok(());
+    }
     let path = match target {
+        EventViewer | Reliability => unreachable!(),
         Defender => "windowsdefender://threat".to_string(),
         Updates => "ms-settings:windowsupdate".into(),
         Startup => "ms-settings:startupapps".into(),
@@ -184,6 +204,22 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
             }
         }
         Job::Protection => protection::audit(&mut out),
+        Job::Registry => {
+            progress("Stratégies de sécurité et préférences du compte".into());
+            registry::audit(&mut out);
+        }
+        Job::Preference(change) => {
+            progress("Sauvegarde, écriture et vérification de la préférence".into());
+            registry::apply(&mut out, change);
+        }
+        Job::Tuning => {
+            progress("Paramètres de performance et charge du PC".into());
+            out.findings.extend(crate::checks::inspect(
+                crate::checks::TUNING,
+                registry::read,
+            ));
+            inventory::tuning(&mut out);
+        }
         Job::ReadProfiles => {
             let env = optimization::WindowsProfile.inspect()?;
             out.push(
@@ -240,9 +276,12 @@ fn elevated(task: &AdminTask, progress: &Progress) -> ResultSet {
         AdminTask::Signatures | AdminTask::Antivirus(_) => {
             protection::scan(task, &mut result, progress)
         }
-        AdminTask::CheckSystem | AdminTask::RepairSystem | AdminTask::OptimizeDisk => {
-            servicing::run(task, &mut result, progress)
-        }
+        AdminTask::Logs => events::audit(&mut result, progress),
+        AdminTask::DiskAnalysis
+        | AdminTask::FileSystem
+        | AdminTask::CheckSystem
+        | AdminTask::RepairSystem
+        | AdminTask::OptimizeDisk => servicing::run(task, &mut result, progress),
     };
     if let Err(e) = action {
         result.error(task.title(), e);

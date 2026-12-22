@@ -20,6 +20,7 @@ pub enum Page {
     Devices,
     Updates,
     Protection,
+    Diagnostics,
     Profiles,
     Maintenance,
     History,
@@ -46,6 +47,8 @@ pub enum Message {
     SetProfile(Profile),
     Filter(String),
     OnlyIssues(bool),
+    DiagnosticsFilter(String),
+    DiagnosticsIssues(bool),
     Category(Category),
     Select(String, bool),
     SelectRecommended,
@@ -70,6 +73,9 @@ pub struct App {
     pub selected: HashSet<String>,
     pub filter: String,
     pub issues_only: bool,
+    pub diagnostics_filter: String,
+    pub diagnostics_issues: bool,
+    pub preferences: Vec<crate::preferences::Change>,
     pub device_page: usize,
     pub category: Category,
     pub devices: Option<Vec<Device>>,
@@ -219,6 +225,13 @@ impl App {
 
     fn validate(&self, job: &Job) -> Result<(), String> {
         match job {
+            Job::Preference(change)
+                if self.page != Page::Diagnostics || !self.preferences.contains(change) =>
+            {
+                return Err(
+                    "Relancez l’audit du registre avant de corriger cette préférence.".into(),
+                );
+            }
             Job::Admin(AdminTask::Install(keys)) => {
                 if self.restart {
                     return Err("Redémarrez avant d’installer les mises à jour.".into());
@@ -263,6 +276,11 @@ impl App {
         self.previous_steps.clear();
         self.notice = None;
         self.last.remove(&self.page);
+        if self.page == Page::Diagnostics {
+            self.diagnostics_filter.clear();
+            self.diagnostics_issues = false;
+            self.preferences.clear();
+        }
         if matches!(
             job,
             Job::Overview | Job::Search | Job::Admin(AdminTask::Install(_))
@@ -314,6 +332,9 @@ impl App {
         let Some(job) = self.busy.take() else {
             return;
         };
+        if self.page == Page::Diagnostics {
+            self.preferences = std::mem::take(&mut result.preferences);
+        }
         if matches!(job, Job::Overview) {
             self.advice = std::mem::take(&mut result.advice);
             result
@@ -466,6 +487,8 @@ impl App {
                 self.filter = q;
                 self.device_page = 0;
             }
+            DiagnosticsFilter(text) => self.diagnostics_filter = text.chars().take(100).collect(),
+            DiagnosticsIssues(flag) => self.diagnostics_issues = flag,
             OnlyIssues(flag) => {
                 self.issues_only = flag;
                 self.device_page = 0;

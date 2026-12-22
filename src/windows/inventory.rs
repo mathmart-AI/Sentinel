@@ -1,7 +1,7 @@
 use super::{err, updates};
 use crate::{
     catalog::Device,
-    model::{Advice, Level, Progress, ResultSet, bytes},
+    model::{Advice, Finding, FollowUp, Level, Progress, ResultSet, bytes},
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -194,34 +194,7 @@ pub(super) fn overview(out: &mut ResultSet) {
             performance(&cim, out);
             out.assess(Area::Reliability, first);
             let first = out.findings.len();
-            match query(&cim, "SELECT Name FROM Win32_StartupCommand") {
-                Ok(items) => {
-                    let count = items.len();
-                    if count >= 15 {
-                        out.advise(Advice::Startup);
-                    }
-                    let names = items
-                        .iter()
-                        .map(|r| field(r, "Name"))
-                        .take(10)
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    out.push(
-                        if count >= 15 {
-                            Level::Warning
-                        } else {
-                            Level::Info
-                        },
-                        format!("Démarrage · {count} entrées"),
-                        if count == 0 {
-                            "Aucune entrée trouvée.".into()
-                        } else {
-                            names
-                        },
-                    );
-                }
-                Err(e) => out.error("Démarrage", e),
-            }
+            startup(&cim, out);
             out.assess(Area::Performance, first);
         }
         Err(e) => {
@@ -231,12 +204,54 @@ pub(super) fn overview(out: &mut ResultSet) {
             }
         }
     }
+    let first = out.findings.len();
+    ram(out);
+    out.assess(Area::Performance, first);
+    let first = out.findings.len();
+    restart(out);
+    out.assess(Area::Reliability, first);
+}
+
+fn startup(cim: &WMIConnection, out: &mut ResultSet) {
+    match query(cim, "SELECT Name FROM Win32_StartupCommand") {
+        Ok(items) => {
+            let count = items.len();
+            if count >= 15 {
+                out.advise(Advice::Startup);
+            }
+            let names = items
+                .iter()
+                .map(|r| field(r, "Name"))
+                .take(10)
+                .collect::<Vec<_>>()
+                .join(", ");
+            out.findings.push(
+                Finding::new(
+                    if count >= 15 {
+                        Level::Warning
+                    } else {
+                        Level::Info
+                    },
+                    format!("Démarrage · {count} entrées"),
+                    if count == 0 {
+                        "Aucune entrée trouvée.".into()
+                    } else {
+                        names
+                    },
+                )
+                .suggest(FollowUp::Startup),
+            );
+        }
+        Err(e) => out.error("Démarrage", e),
+    }
+}
+
+fn ram(out: &mut ResultSet) {
     use ::windows::Win32::System::SystemInformation::*;
     let mut memory = MEMORYSTATUSEX {
         dwLength: size_of::<MEMORYSTATUSEX>() as u32,
         ..Default::default()
     };
-    let first = out.findings.len();
     match unsafe { GlobalMemoryStatusEx(&mut memory) } {
         Ok(()) => {
             if memory.dwMemoryLoad >= 90 {
@@ -259,8 +274,9 @@ pub(super) fn overview(out: &mut ResultSet) {
         }
         Err(e) => out.error("Mémoire vive", e),
     }
-    out.assess(Area::Performance, first);
-    let first = out.findings.len();
+}
+
+fn restart(out: &mut ResultSet) {
     match updates::pending() {
         Ok(true) => {
             out.restart = true;
@@ -278,7 +294,6 @@ pub(super) fn overview(out: &mut ResultSet) {
         ),
         Err(e) => out.error("État du redémarrage", e),
     }
-    out.assess(Area::Reliability, first);
 }
 
 fn storage(cim: &WMIConnection, out: &mut ResultSet) {
@@ -360,6 +375,117 @@ fn storage(cim: &WMIConnection, out: &mut ResultSet) {
             }
         }
     }
+}
+
+fn cpu_time() -> Result<[u64; 3], String> {
+    use ::windows::Win32::{Foundation::FILETIME, System::Threading::GetSystemTimes};
+    let mut idle = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    unsafe {
+        GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)).map_err(err)?;
+    }
+    Ok([idle, kernel, user]
+        .map(|v| (u64::from(v.dwHighDateTime) << 32) | u64::from(v.dwLowDateTime)))
+}
+
+pub(super) fn tuning(out: &mut ResultSet) {
+    use crate::profiles::Backend;
+    let first = cpu_time();
+    let start = std::time::Instant::now();
+    ram(out);
+    match WMIConnection::new() {
+        Ok(cim) => {
+            performance(&cim, out);
+            startup(&cim, out);
+            battery(&cim, out);
+            match query(&cim,"SELECT AllocatedBaseSize,CurrentUsage,PeakUsage FROM Win32_PageFileUsage"){
+                Ok(rows) if rows.is_empty()=>out.push(Level::Warning,"Fichier d’échange","Aucun fichier actif signalé. Vérifiez la gestion de la mémoire virtuelle dans Windows."),
+                Ok(rows)=>{
+                    for (i,row) in rows.iter().enumerate(){
+                        let title=format!("Fichier d’échange · {}",i+1);
+                        let (Some(size),Some(current),Some(peak))=(row["AllocatedBaseSize"].as_u64(),row["CurrentUsage"].as_u64(),row["PeakUsage"].as_u64()) else {
+                            out.error(title,"Données incomplètes.");
+                            continue;
+                        };
+                        if size==0 || current>size {
+                            out.error(title,"Taille non vérifiable.");
+                        } else {
+                            let load=(current as f64/size as f64)*100.;
+                            out.push(if load>=90. {Level::Warning}else{Level::Info},title,
+                                format!("{current} Mo utilisés sur {size} Mo · pic {peak} Mo. Ne désactivez pas la mémoire virtuelle pour jouer."));
+                        }
+                    }
+                }
+                Err(e)=>out.error("Fichier d’échange",e),
+            }
+            match query(
+                &cim,
+                "SELECT AutomaticManagedPagefile FROM Win32_ComputerSystem",
+            )
+            .and_then(|rows| {
+                rows.first()
+                    .and_then(|r| r["AutomaticManagedPagefile"].as_bool())
+                    .ok_or("État non disponible.".to_string())
+            }) {
+                Ok(true) => out.push(
+                    Level::Info,
+                    "Gestion de la mémoire virtuelle",
+                    "Taille gérée automatiquement.",
+                ),
+                Ok(false) => out.push(
+                    Level::Info,
+                    "Gestion de la mémoire virtuelle",
+                    "Taille personnalisée. Vérifiez l’usage avant de la modifier.",
+                ),
+                Err(e) => out.error("Mémoire virtuelle", e),
+            }
+            match query(&cim, "SELECT LastBootUpTime FROM Win32_OperatingSystem")
+                .ok()
+                .and_then(|rows| crate::dates::wmi(rows.first()?["LastBootUpTime"].as_str()?))
+            {
+                Some(last) if last <= time::OffsetDateTime::now_utc() => {
+                    let hours = (time::OffsetDateTime::now_utc() - last).whole_hours();
+                    out.push(Level::Info,"Dernier démarrage du système",format!("{} · {} j {} h. Le démarrage rapide peut conserver la session du noyau.",crate::dates::timestamp(last),hours/24,hours%24));
+                }
+                _ => out.error("Dernier démarrage", "Date inconnue."),
+            }
+        }
+        Err(e) => out.error("Performances WMI", e),
+    }
+    match super::optimization::WindowsProfile.inspect() {
+        Ok(env) => out.findings.push(
+            Finding::new(
+                Level::Info,
+                "Alimentation",
+                format!(
+                    "Plan actif · {}. Haute performance pour le jeu : {}.",
+                    env.current.describe(crate::profiles::LABELS.len()),
+                    if env.desktop_ac
+                        && env
+                            .schemes
+                            .iter()
+                            .any(|s| s == crate::profiles::PERFORMANCE)
+                    {
+                        "disponible"
+                    } else {
+                        "non proposée sur ce PC"
+                    }
+                ),
+            )
+            .suggest(FollowUp::Profiles),
+        ),
+        Err(e) => out.error("Alimentation", e),
+    }
+    // A one-second minimum avoids converting a single idle tick into a recommendation.
+    std::thread::sleep(std::time::Duration::from_secs(1).saturating_sub(start.elapsed()));
+    match first.and_then(|a|crate::diagnostics::cpu(a,cpu_time()?).ok_or("Échantillon non exploitable.".to_string())) {
+        Ok(load)=>out.push(if load>=90{Level::Warning}else{Level::Info},"Charge processeur",
+            format!("{load} % sur {:.1} s · mesure ponctuelle. Refaire la mesure au repos avant de conclure.",start.elapsed().as_secs_f32())),
+        Err(e)=>out.error("Charge processeur",e),
+    }
+    out.findings
+        .sort_by_key(|item| std::cmp::Reverse(item.level));
 }
 
 fn capacity() -> Option<Vec<u32>> {

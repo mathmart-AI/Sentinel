@@ -64,6 +64,10 @@ jobs:
           cargo test --locked windows::tests::live_overview -- --exact --ignored --nocapture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked windows::tests::live_profiles -- --exact --ignored
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked windows::tests::live_diagnostics -- --exact --ignored --nocapture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked windows::tests::live_volume_analysis -- --exact --ignored --nocapture
       - name: Compiler, extraire et comparer le contenu de l’installateur
         run: python installer/package.py --verify
       - name: Installation, fenêtre native et désinstallation sur machine jetable

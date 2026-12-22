@@ -277,6 +277,9 @@ fn worker_refuses_malformed_and_unlisted_requests() {
         AdminTask::Antivirus(Scan::Full),
         AdminTask::Install(vec!["d".repeat(64)]),
         AdminTask::CheckSystem,
+        AdminTask::FileSystem,
+        AdminTask::DiskAnalysis,
+        AdminTask::Logs,
     ] {
         let wire = protocol::encode(&task).unwrap();
         assert_eq!(protocol::decode(&wire).unwrap(), task);
@@ -713,6 +716,7 @@ fn all_pages_render_at_minimum_and_normal_sizes() {
     let target = std::env::var_os("SENTINEL_UI_TEST_DIR").map(PathBuf::from);
     for page in [
         Page::Home,
+        Page::Diagnostics,
         Page::Devices,
         Page::Updates,
         Page::Profiles,

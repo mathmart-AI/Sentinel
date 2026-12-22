@@ -3,7 +3,7 @@ use crate::{
     app::{App, Category, Message, Page},
     cleanup::TARGETS,
     history::Entry,
-    model::{AdminTask, Advice, Finding, Job, Level, Scan, bytes},
+    model::{AdminTask, Advice, Finding, FollowUp, Job, Level, Scan, bytes},
     profiles::{LABELS, Profile},
 };
 use iced::{
@@ -128,6 +128,7 @@ fn light<'a>(s: impl text::IntoFragment<'a>, msg: Message) -> View<'a> {
 #[derive(Copy, Clone)]
 enum Icon {
     Home,
+    Pulse,
     Chip,
     Download,
     Shield,
@@ -141,6 +142,7 @@ enum Icon {
 
 fn icon<'a>(kind: Icon, tone: Color, size: u16) -> View<'a> {
     let path = match kind {
+        Icon::Pulse => "M2 12h5l3-8 4 16 3-8h5",
         Icon::Home => "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
         Icon::Chip => {
             "M5 5h14v14H5z M9 9h6v6H9z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3"
@@ -168,8 +170,9 @@ fn icon<'a>(kind: Icon, tone: Color, size: u16) -> View<'a> {
         .into()
 }
 
-const NAVIGATION: [(Page, &str, Icon); 7] = [
+const NAVIGATION: [(Page, &str, Icon); 8] = [
     (Page::Home, "Vue d’ensemble", Icon::Home),
+    (Page::Diagnostics, "Diagnostics", Icon::Pulse),
     (Page::Devices, "Matériel", Icon::Chip),
     (Page::Updates, "Mises à jour", Icon::Download),
     (Page::Protection, "Sécurité", Icon::Shield),
@@ -187,10 +190,10 @@ fn sidebar(app: &App) -> View<'_> {
     let brand = row![logo, text("Sentinel").color(PAPER).size(25).font(BOLD)]
         .spacing(10)
         .align_y(Center);
-    let mut list = column![container(brand).padding([8, 10]), space().height(22)].spacing(5);
+    let mut list = column![container(brand).padding([8, 10]), space().height(15)].spacing(4);
     for (page, name, symbol) in NAVIGATION {
         if page == Page::History {
-            list = list.push(space().height(14));
+            list = list.push(space().height(9));
         }
         let active = app.page == page;
         let tint = if active { MINT } else { PALE };
@@ -203,7 +206,7 @@ fn sidebar(app: &App) -> View<'_> {
             .align_y(Center),
         )
         .width(Fill)
-        .padding([13, 14])
+        .padding([11, 14])
         .style(move |_, status| button::Style {
             background: Some(
                 if active {
@@ -252,11 +255,36 @@ fn heading<'a>(title: &'a str, subtitle: &'a str) -> View<'a> {
         .into()
 }
 fn finding(item: &Finding) -> View<'_> {
+    let mut details = column![label(item.title.as_str()), note(item.detail.as_str())]
+        .spacing(4)
+        .width(Fill);
+    if let Some(next) = item.follow_up {
+        let (name, msg) = match next {
+            FollowUp::Security => ("Vérifier la protection", Message::Go(Page::Protection)),
+            FollowUp::Updates => ("Mises à jour", Message::Go(Page::Updates)),
+            FollowUp::Maintenance => ("Entretien", Message::Go(Page::Maintenance)),
+            FollowUp::Profiles => ("Comparer les profils", Message::Go(Page::Profiles)),
+            FollowUp::Reliability => (
+                "Historique de fiabilité",
+                Message::Open(Destination::Reliability),
+            ),
+            FollowUp::Logs => (
+                "Observateur d’événements",
+                Message::Open(Destination::EventViewer),
+            ),
+            FollowUp::Diagnostics => ("Diagnostics", Message::Go(Page::Diagnostics)),
+            FollowUp::Startup => ("Gérer le démarrage", Message::Open(Destination::Startup)),
+        };
+        details = details.push(
+            button(text(name).size(13).font(MEDIUM).color(TEAL))
+                .padding([4, 0])
+                .style(button::text)
+                .on_press(msg),
+        );
+    }
     row![
         container(badge(item.level.label(), color_for(item.level))).width(98),
-        column![label(item.title.as_str()), note(item.detail.as_str())]
-            .spacing(4)
-            .width(Fill)
+        details
     ]
     .spacing(7)
     .align_y(Center)
@@ -359,6 +387,7 @@ pub fn view(app: &App) -> View<'_> {
             Page::Devices => devices(app),
             Page::Updates => updates(app),
             Page::Protection => protection(app),
+            Page::Diagnostics => diagnostics(app),
             Page::Profiles => profiles(app),
             Page::Maintenance => maintenance(app),
             Page::History => history(app),
@@ -966,6 +995,127 @@ fn profiles(app: &App) -> View<'_> {
     body.push(card(content)).push(note("Les stratégies d’entreprise peuvent primer sur ces réglages. Les performances dépendent du jeu et du matériel.")).into()
 }
 
+fn diagnostics(app: &App) -> View<'_> {
+    let panel = |title: &'static str, desc: String, btn: &'static str, job| {
+        container(card(
+            column![label(title), note(desc), light(btn, Message::Request(job))].spacing(10),
+        ))
+        .width(Fill)
+    };
+    let mut body = column![
+        heading(
+            "Diagnostics",
+            "Examiner le PC, comprendre les alertes et choisir la suite."
+        ),
+        row![
+            panel(
+                "Registre et sécurité",
+                format!(
+                    "{} réglages du PC et du compte. Corrections réversibles sur demande.",
+                    crate::checks::SECURITY.len()
+                ),
+                "Vérifier le registre",
+                Job::Registry
+            ),
+            panel(
+                "Journaux Windows",
+                "Cinq journaux sur sept jours. Erreurs récurrentes et pistes de résolution.".into(),
+                "Lire les journaux",
+                Job::Admin(AdminTask::Logs)
+            ),
+        ]
+        .spacing(12),
+        row![
+            panel(
+                "Performances",
+                "Charge, mémoire, alimentation, captures et réglages de jeu.".into(),
+                "Analyser les performances",
+                Job::Tuning
+            ),
+            panel(
+                "Fragmentation",
+                "Analyse des volumes fixes, sans défragmentation ni TRIM.".into(),
+                "Analyser les disques",
+                Job::Admin(AdminTask::DiskAnalysis)
+            ),
+        ]
+        .spacing(12),
+    ]
+    .spacing(14);
+    if let Some(entry) = app.last.get(&Page::Diagnostics) {
+        let issues = entry
+            .details
+            .iter()
+            .filter(|item| item.level >= Level::Warning)
+            .count();
+        let mut results = column![
+            row![
+                label(&*entry.task),
+                space::horizontal(),
+                note(crate::dates::timestamp(entry.when))
+            ]
+            .align_y(Center),
+            note(format!(
+                "{} résultats   ·   {issues} à examiner ou non vérifiables",
+                entry.details.len()
+            )),
+        ]
+        .spacing(13);
+        if !app.preferences.is_empty() {
+            results = results.push(label("Préférences du compte"))
+                .push(note("Chaque changement demande confirmation. Une valeur absente suit les réglages Windows."));
+            for change in &app.preferences {
+                results = results.push(
+                    row![
+                        note(change.setting.describe(change.before.current)),
+                        space::horizontal(),
+                        light(change.title(), Message::Request(Job::Preference(*change)))
+                    ]
+                    .spacing(8)
+                    .align_y(Center),
+                );
+            }
+        }
+        results = results.push(
+            row![
+                text_input(
+                    "Rechercher un réglage, une source, un numéro…",
+                    &app.diagnostics_filter
+                )
+                .padding(9)
+                .size(14)
+                .on_input(Message::DiagnosticsFilter),
+                checkbox(app.diagnostics_issues)
+                    .label("À examiner")
+                    .text_size(14)
+                    .on_toggle(Message::DiagnosticsIssues)
+            ]
+            .spacing(12)
+            .align_y(Center),
+        );
+        let filter = app.diagnostics_filter.trim().to_lowercase();
+        let mut shown = 0;
+        for item in &entry.details {
+            if app.diagnostics_issues && item.level < Level::Warning {
+                continue;
+            }
+            if !filter.is_empty()
+                && !item.title.to_lowercase().contains(&filter)
+                && !item.detail.to_lowercase().contains(&filter)
+            {
+                continue;
+            }
+            shown += 1;
+            results = results.push(finding(item));
+        }
+        if shown == 0 {
+            results = results.push(note("Aucun résultat pour ce filtre."));
+        }
+        body = body.push(card(results));
+    }
+    body.into()
+}
+
 fn maintenance(app: &App) -> View<'_> {
     let mut body = column![heading(
         "Entretien",
@@ -1021,7 +1171,8 @@ fn maintenance(app: &App) -> View<'_> {
             row![light("Vérifier sans réparer",admin(AdminTask::CheckSystem)),light("Réparer Windows",admin(AdminTask::RepairSystem))].spacing(10)
         ].spacing(12)))
         .push(card(column![
-            label("Stockage et démarrage"),note("Optimisez le volume système selon son type ou examinez les applications lancées au démarrage."),
+            label("Stockage et démarrage"),note("Vérifiez le volume système avant de l’optimiser. L’analyse seule ne défragmente pas les disques."),
+            row![light("Analyser la fragmentation",admin(AdminTask::DiskAnalysis)),light("Vérifier le volume",admin(AdminTask::FileSystem))].spacing(10),
             row![light("Optimiser le disque",admin(AdminTask::OptimizeDisk)),light("Gérer le démarrage",Message::Open(Destination::Startup))].spacing(10)
         ].spacing(12))).into()
 }
@@ -1085,6 +1236,19 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
     .spacing(16);
     let mut details = column![].spacing(12);
     match job {
+        Job::Preference(change) => {
+            let setting = change.setting;
+            let (path, name) = setting.key();
+            details = details.push(badge("Compte actuel uniquement", BLUE))
+                .push(label(format!("{}  →  {}",setting.describe(change.before.current),setting.describe(change.after))))
+                .push(note(format!("HKCU\\{path} · {name}")))
+                .push(note(if change.before.backup.is_some() {
+                    "La valeur d’origine sera rétablie. Si elle était absente, seule la valeur créée par Sentinel sera retirée."
+                } else {
+                    "L’état d’origine sera sauvegardé et vérifié avant l’écriture. Vous pourrez le rétablir dans Diagnostics → Registre."
+                }))
+                .push(note("La préférence peut nécessiter de rouvrir votre session. Une stratégie d’entreprise peut primer."));
+        }
         Job::Admin(task) => {
             details = details
                 .push(badge("Autorisation administrateur", BLUE))

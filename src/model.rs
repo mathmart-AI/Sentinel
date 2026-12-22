@@ -32,6 +32,21 @@ pub struct Finding {
     pub level: Level,
     pub title: String,
     pub detail: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_up: Option<FollowUp>,
+}
+
+/// Results can only direct users to a fixed page, not start a system command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum FollowUp {
+    Security,
+    Updates,
+    Maintenance,
+    Profiles,
+    Reliability,
+    Logs,
+    Diagnostics,
+    Startup,
 }
 
 impl Finding {
@@ -40,7 +55,12 @@ impl Finding {
             level,
             title: title.into(),
             detail: detail.into(),
+            follow_up: None,
         }
+    }
+    pub fn suggest(mut self, action: FollowUp) -> Self {
+        self.follow_up = Some(action);
+        self
     }
     pub fn error(title: impl Into<String>, e: impl fmt::Display) -> Self {
         Self::new(Level::Error, title, e.to_string())
@@ -60,6 +80,9 @@ pub enum AdminTask {
     Antivirus(Scan),
     Signatures,
     SecurityAudit,
+    Logs,
+    DiskAnalysis,
+    FileSystem,
     CheckSystem,
     RepairSystem,
     OptimizeDisk,
@@ -79,6 +102,9 @@ impl AdminTask {
             Self::Antivirus(Scan::Full) => "Analyse complète",
             Self::Signatures => "Mise à jour des signatures",
             Self::SecurityAudit => "Audit de sécurité avancé",
+            Self::Logs => "Journaux Windows · 7 jours",
+            Self::DiskAnalysis => "Analyse de fragmentation",
+            Self::FileSystem => "Vérification du volume Windows",
             Self::CheckSystem => "Vérification de Windows",
             Self::RepairSystem => "Réparation de Windows",
             Self::OptimizeDisk => "Optimisation du disque système",
@@ -97,6 +123,15 @@ impl AdminTask {
             }
             Self::SecurityAudit => {
                 "Relit les protections avec les droits administrateur et vérifie aussi le TPM, BitLocker, la sécurité basée sur la virtualisation et le Bureau à distance. Aucun réglage ne sera modifié."
+            }
+            Self::Logs => {
+                "Examine les journaux Système, Application, Sécurité, Defender et Windows Update. Seuls les sources, numéros, dates et compteurs sont utilisés. Aucun journal n’est effacé."
+            }
+            Self::DiskAnalysis => {
+                "Analyse les volumes fixes locaux compatibles avec defrag /A /V. Peut occuper les disques plusieurs minutes. Aucune optimisation n’est lancée."
+            }
+            Self::FileSystem => {
+                "Exécute CHKDSK sans option de réparation sur le volume Windows. Pas de démontage, pas de redémarrage. Un volume très actif peut provoquer des résultats provisoires."
             }
             Self::CheckSystem => {
                 "Analyse le magasin de composants (DISM) et vérifie les fichiers protégés (SFC). Les résultats détaillés sont conservés dans les journaux Windows."
@@ -117,6 +152,9 @@ pub enum Job {
     Inventory,
     Search,
     Protection,
+    Registry,
+    Tuning,
+    Preference(crate::preferences::Change),
     ReadProfiles,
     Apply(Box<Plan>),
     Admin(AdminTask),
@@ -131,6 +169,9 @@ impl Job {
             Self::Inventory => "Inventaire des périphériques",
             Self::Search => "Recherche Windows Update",
             Self::Protection => "État de la protection",
+            Self::Registry => "Audit du registre",
+            Self::Tuning => "Diagnostic des performances",
+            Self::Preference(change) => change.title(),
             Self::ReadProfiles => "Lecture des profils",
             Self::Apply(p) => p.profile.name(),
             Self::Admin(task) => task.title(),
@@ -140,7 +181,10 @@ impl Job {
     }
 
     pub fn confirm(&self) -> bool {
-        matches!(self, Self::Admin(_) | Self::Apply(_) | Self::Cleanup(_))
+        matches!(
+            self,
+            Self::Admin(_) | Self::Apply(_) | Self::Preference(_) | Self::Cleanup(_)
+        )
     }
 }
 
@@ -201,6 +245,8 @@ pub struct ResultSet {
     pub environment: Option<Environment>,
     #[serde(skip)]
     pub cleanup: Option<crate::cleanup::Preview>,
+    #[serde(skip)]
+    pub preferences: Vec<crate::preferences::Change>,
 }
 
 impl ResultSet {
