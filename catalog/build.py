@@ -17,6 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import providers
 
 HERE = Path(__file__).resolve().parent
 LIMIT = 2 * 1024 * 1024
@@ -28,11 +29,11 @@ class Direct(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def get(url, limit=LIMIT, repository=None, headers=None, first=True):
+def get(url, limit=LIMIT, repository=None, headers=None, first=True, body=None):
     """No credentials on redirects. Only GitHub's exact project CDN is eligible."""
     if urllib.parse.urlsplit(url).scheme != "https":
         raise ValueError("HTTPS required")
-    request = urllib.request.Request(url, headers={"User-Agent": "Sentinel-catalog/1", **(headers or {})})
+    request = urllib.request.Request(url, data=body,headers={"User-Agent": "Sentinel-catalog/1", **(headers or {})})
     try:
         response = urllib.request.build_opener(Direct).open(request, timeout=35)
     except urllib.error.HTTPError as error:
@@ -267,7 +268,20 @@ def build():
             apps.append(app)
     baseline = json.loads((HERE / "drivers.json").read_text(encoding="utf-8"))
     wireless = [r for r in baseline if r["family"] in ("wifi", "wifi6")]
-    others = [r for r in baseline if r not in wireless]
+    others = []
+    graphics=[r for r in baseline if r["family"] in providers.NV]
+    for r in baseline:
+        if r["family"] in providers.MS:
+            found=probe(r["family"], lambda: providers.ms_update(r,get))
+            if found:
+                drivers.extend(found)
+            else:
+                others.append(r)
+    nv=probe("NVIDIA WHQL", lambda: providers.nvidia_updates(graphics,get,check_pinned,check_signer))
+    if nv:
+        drivers.extend(nv)
+    else:
+        others.extend(graphics)
     dynamic = probe("Intel Wi-Fi", lambda: wifi(wireless))
     if dynamic:
         drivers.extend(dynamic)
