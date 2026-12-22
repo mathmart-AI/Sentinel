@@ -111,11 +111,44 @@ pub fn translation(data: &[u8]) -> Option<u16> {
     }
 }
 
+// WinGet rewrites its spinner and source download progress with CR, not
+// newlines. Only discard recognizable progress before an explicit answer.
+fn progress_frame(line: &str) -> bool {
+    if matches!(line, "-" | "\\" | "|" | "/") {
+        return true;
+    }
+    let Some((bar, value)) = line.split_once(char::is_whitespace) else {
+        return false;
+    };
+    if bar.chars().count() != 30 || !bar.chars().all(|c| matches!(c, '█' | '▒')) {
+        return false;
+    }
+    let value = value.trim();
+    if let Some(percent) = value.strip_suffix('%') {
+        return percent.parse::<u8>().is_ok_and(|n| n <= 100);
+    }
+    let quantity = |s: &str| {
+        let Some((number, unit)) = s.trim().split_once(char::is_whitespace) else {
+            return false;
+        };
+        matches!(
+            unit.trim(),
+            "B" | "KB" | "MB" | "GB" | "o" | "Ko" | "Mo" | "Go"
+        ) && number.starts_with(|c: char| c.is_ascii_digit())
+            && number
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b','))
+    };
+    value
+        .split_once('/')
+        .is_some_and(|(a, b)| quantity(a) && quantity(b))
+}
+
 // Pin list is local to the account. Unknown translations, failures and
 // partial output disable direct packages; WinGet still enforces its own pins.
 pub fn unpinned(code: Option<i32>, output: &str) -> bool {
     let mut lines = output
-        .lines()
+        .split(['\r', '\n'])
         .map(|l| l.trim().trim_start_matches('\u{feff}'))
         .filter(|s| !s.is_empty());
     let last = lines.next_back();
@@ -137,7 +170,7 @@ pub fn unpinned(code: Option<i32>, output: &str) -> bool {
                     | "Aucune épingle n'est configurée."
             )
         )
-        && !lines.any(|l| l.contains("----") || l.chars().any(|c| c.is_alphanumeric()))
+        && lines.all(progress_frame)
 }
 
 // A failure before an installer ran is different from an installer failure.
@@ -524,6 +557,39 @@ mod tests {
             assert!(!fallback_allowed(Some(code as i32)));
         }
         assert!(!fallback_allowed(None));
+    }
+
+    #[test]
+    fn winget_first_run_progress_does_not_mask_pins_or_errors() {
+        let first = concat!(
+            "\r   - \r          \r\r  ███████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒  1024 KB / 4.10 MB",
+            "\r  ██████████████████████████████  4.10 MB / 4.10 MB",
+            "\r  ██████████████████████████████  100%\r     \r\r   - \r  \r",
+            "There are no pins configured.\r\n"
+        );
+        assert!(unpinned(Some(0), first));
+        assert!(unpinned(
+            Some(0),
+            "\r - \r    \rThere are no pins configured.\r\n"
+        ));
+        assert!(unpinned(
+            Some(0),
+            "\r  ██████████████████████████████  4,10 Mo / 4,10 Mo\rAucune épingle n’est configurée.\r\n"
+        ));
+        for preceding in [
+            "Some.App    Blocking",
+            "------",
+            "Failed to open source",
+            "█ Header",
+            "",
+        ] {
+            assert!(!unpinned(Some(0), &format!("{preceding}\r  - \r")));
+            if !preceding.is_empty() {
+                assert!(!unpinned(Some(0), &format!("{preceding}{first}")));
+            }
+        }
+        assert!(!unpinned(Some(0), &format!("{first}Some.App")));
+        assert!(!unpinned(Some(-1), first));
     }
 
     #[test]
