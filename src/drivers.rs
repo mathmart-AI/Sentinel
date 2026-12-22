@@ -1,18 +1,22 @@
-//! Offline index of reviewed, vendor-signed driver packages. No hardware ID
-//! is sent over the network. The worker reconstructs offers from this index.
+//! Offline floor and installation policies for the signed catalogue.
+//! No hardware ID is sent over the network.
 use crate::catalog::{Device, Driver, Offer};
 
 pub const NVIDIA_LICENSE: &str = "https://www.nvidia.com/en-us/drivers/nvidia-license/";
 pub const INTEL_LICENSE: &str = "https://www.intel.com/content/www/us/en/download/18231/intel-proset-wireless-software-and-wi-fi-drivers-for-it-administrators.html";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Family {
     Wifi,
+    Wifi6,
     Bluetooth,
     Ethernet,
     Mei,
+    #[serde(rename = "gpu")]
     Display,
     Audio,
+    #[serde(rename = "vad")]
     VirtualAudio,
 }
 
@@ -25,15 +29,15 @@ pub enum Bundle {
     Nvidia,
 }
 
-pub struct Source {
+pub struct Source<'a> {
     pub host: &'static str,
-    pub path: &'static str,
+    pub path: &'a str,
     pub bytes: u64,
-    pub sha256: &'static str,
+    pub sha256: &'a str,
 }
 
 impl Bundle {
-    pub fn source(self) -> Source {
+    pub fn source(self) -> Source<'static> {
         const MS: &str = "catalog.s.download.windowsupdate.com";
         match self {
             Self::IntelWifi => Source {
@@ -88,8 +92,9 @@ pub struct Component {
 }
 
 impl Family {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Wifi,
+        Self::Wifi6,
         Self::Bluetooth,
         Self::Ethernet,
         Self::Mei,
@@ -103,6 +108,14 @@ impl Family {
                 "wifi",
                 Bundle::IntelWifi,
                 "Netwtw08.INF",
+                "24.90.0.3",
+                "25/10/2026",
+                "Net",
+            ),
+            Self::Wifi6 => (
+                "wifi6",
+                Bundle::IntelWifi,
+                "Netwtw6e.INF",
                 "24.90.0.3",
                 "25/10/2026",
                 "Net",
@@ -167,6 +180,130 @@ impl Family {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Record {
+    pub family: Family,
+    pub version: String,
+    pub date: String,
+    pub path: String,
+    pub bytes: u64,
+    pub sha256: String,
+    #[serde(default)]
+    pub models: Vec<String>,
+}
+
+impl Record {
+    pub fn source(&self) -> Source<'_> {
+        Source {
+            host: self.family.component().bundle.source().host,
+            path: &self.path,
+            bytes: self.bytes,
+            sha256: &self.sha256,
+        }
+    }
+
+    fn valid(&self) -> bool {
+        let c = self.family.component();
+        let base = c.bundle.source();
+        let parse = |s: &str| {
+            time::Date::parse(s, time::macros::format_description!("[day]/[month]/[year]")).ok()
+        };
+        let format = match c.bundle {
+            Bundle::IntelWifi => {
+                self.path.ends_with("-Driver64-Win10-Win11.zip") && self.path.contains("/WiFi-")
+            }
+            Bundle::Nvidia => {
+                self.path.starts_with("/Windows/")
+                    && self
+                        .path
+                        .ends_with("-desktop-win10-win11-64bit-international-dch-whql.exe")
+            }
+            _ => {
+                self.path.starts_with("/d/msdownload/update/driver/") && self.path.ends_with(".cab")
+            }
+        };
+        format
+            && crate::distribution::safe_path(&self.path)
+            && crate::distribution::digest(&self.sha256)
+            && (10_000..=1_800_000_000).contains(&self.bytes)
+            && version(&self.version) >= version(c.version)
+            && parse(&self.date) >= parse(c.date)
+            && (self.path != base.path
+                || (self.sha256 == base.sha256
+                    && self.bytes == base.bytes
+                    && self.version == c.version
+                    && self.date == c.date))
+            && self.models.len() <= 4096
+            && self.models.iter().all(|id| self.family.accepts(id))
+    }
+}
+
+impl Family {
+    pub fn bundled(self) -> Record {
+        let c = self.component();
+        let s = c.bundle.source();
+        Record {
+            family: self,
+            version: c.version.into(),
+            date: c.date.into(),
+            path: s.path.into(),
+            bytes: s.bytes,
+            sha256: s.sha256.into(),
+            models: vec![],
+        }
+    }
+
+    fn accepts(self, id: &str) -> bool {
+        let hex = |s: &str, n| {
+            s.len() == n
+                && s.bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_lowercase())
+        };
+        match self {
+            Self::Wifi | Self::Wifi6 => id
+                .strip_prefix(r"PCI\VEN_8086&DEV_")
+                .and_then(|s| s.split_once("&SUBSYS_"))
+                .is_some_and(|(dev, sub)| hex(dev, 4) && hex(sub, 8)),
+            Self::Ethernet | Self::Mei => id.strip_prefix(r"PCI\VEN_8086&DEV_").is_some_and(|s| {
+                hex(s, 4)
+                    || s.split_once("&REV_")
+                        .is_some_and(|(dev, r)| hex(dev, 4) && hex(r, 2))
+            }),
+            Self::Display => id
+                .strip_prefix(r"PCI\VEN_10DE&DEV_")
+                .is_some_and(|v| hex(v, 4)),
+            Self::Audio => id
+                .strip_prefix(r"HDAUDIO\FUNC_01&VEN_10DE&DEV_")
+                .is_some_and(|v| hex(v, 4)),
+            Self::VirtualAudio => id
+                .strip_prefix(r"USB\VID_0955&PID_")
+                .is_some_and(|v| hex(v, 4)),
+            Self::Bluetooth => id
+                .strip_prefix(r"USB\VID_8087&PID_")
+                .and_then(|s| s.split_once("&REV_"))
+                .is_some_and(|(pid, r)| hex(pid, 4) && hex(r, 4)),
+        }
+    }
+}
+
+pub fn valid_records(records: &[Record]) -> bool {
+    let mut families = std::collections::HashSet::new();
+    let mut ids = std::collections::HashSet::new();
+    records.len() <= Family::ALL.len()
+        && records.iter().all(|r| {
+            r.valid()
+                && families.insert(r.family)
+                && r.models
+                    .iter()
+                    .all(|h| ids.insert(h) && models().get(h).is_none_or(|f| *f == r.family))
+                && records
+                    .iter()
+                    .filter(|o| o.family.component().bundle == r.family.component().bundle)
+                    .all(|o| o.path == r.path && o.sha256 == r.sha256 && o.bytes == r.bytes)
+        })
+}
+
 pub fn version(raw: &str) -> Option<[u16; 4]> {
     let mut fields = raw.trim().split('.');
     let mut result = [0; 4];
@@ -204,10 +341,19 @@ fn models() -> &'static std::collections::HashMap<String, Family> {
     })
 }
 
-pub fn match_device(device: &Device) -> Option<(Family, String)> {
+fn match_device(device: &Device, records: &[Record]) -> Option<(Family, String)> {
     device.hardware.iter().find_map(|hw| {
         let id = hw.to_ascii_uppercase();
-        let family = *models().get(&id)?;
+        let family = records
+            .iter()
+            .find(|r| {
+                if r.models.is_empty() {
+                    models().get(&id) == Some(&r.family)
+                } else {
+                    r.models.contains(&id)
+                }
+            })?
+            .family;
         device
             .class
             .eq_ignore_ascii_case(family.component().class)
@@ -215,12 +361,25 @@ pub fn match_device(device: &Device) -> Option<(Family, String)> {
     })
 }
 
+#[cfg(test)]
 pub fn offers(devices: &[Device], build: u32, desktop: bool) -> Vec<Offer> {
+    from_records(devices, build, desktop, &Family::ALL.map(Family::bundled))
+}
+
+pub fn from_records(
+    devices: &[Device],
+    build: u32,
+    desktop: bool,
+    records: &[Record],
+) -> Vec<Offer> {
+    if !valid_records(records) {
+        return vec![];
+    }
     // These INFs can cover more than one device. Do not select one device
     // silently on behalf of several matching devices.
     let matched: Vec<_> = devices
         .iter()
-        .filter_map(|d| match_device(d).map(|(f, id)| (d, f, id)))
+        .filter_map(|d| match_device(d, records).map(|(f, id)| (d, f, id)))
         .collect();
     let mut result = Vec::new();
     for (device, family, hw) in &matched {
@@ -235,7 +394,10 @@ pub fn offers(devices: &[Device], build: u32, desktop: bool) -> Vec<Offer> {
         let Some(local) = version(&device.version) else {
             continue;
         };
-        if local >= version(c.version).unwrap() {
+        let Some(record) = records.iter().find(|r| r.family == *family) else {
+            continue;
+        };
+        if local >= version(&record.version).unwrap() {
             continue;
         }
         let caution = if device.problem != Some(0) || device.signed != Some(true) {
@@ -254,7 +416,7 @@ pub fn offers(devices: &[Device], build: u32, desktop: bool) -> Vec<Offer> {
         };
         result.push(Offer {
             id: format!("inf:{}:{}", c.key, device.version),
-            title: format!("{} · {}", device.name, c.version),
+            title: format!("{} · {}", device.name, record.version),
             driver: Some(Driver {
                 class: c.class.into(),
                 model: device.name.clone(),
@@ -265,11 +427,11 @@ pub fn offers(devices: &[Device], build: u32, desktop: bool) -> Vec<Offer> {
                 }
                 .into(),
                 hardware: hw.clone(),
-                date: c.date.into(),
+                date: record.date.clone(),
                 additional: vec![],
             }),
             optional: true,
-            supplement: Some(*family),
+            supplement: Some(record.clone()),
             caution: caution.map(str::to_owned),
             license: license.map(str::to_owned),
             ..Offer::default()

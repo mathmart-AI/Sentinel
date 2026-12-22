@@ -129,7 +129,7 @@ pub struct Offer {
     pub optional: bool,
     pub beta: bool,
     pub interactive: bool,
-    pub supplement: Option<crate::drivers::Family>,
+    pub supplement: Option<crate::drivers::Record>,
     pub driver: Option<Driver>,
     pub license: Option<String>,
     pub caution: Option<String>,
@@ -186,7 +186,7 @@ impl Offer {
         let network = driver
             .targets()
             .any(|(class, _, _)| crate::drivers::group(class) == "Réseau");
-        match (network, self.supplement) {
+        match (network, self.supplement.as_ref().map(|r| r.family)) {
             (false, None) => 1,
             (false, Some(crate::drivers::Family::Bluetooth)) => 3,
             (false, _) => 2,
@@ -252,15 +252,19 @@ impl Offer {
 
     pub fn target_version(&self) -> Option<&str> {
         self.driver.as_ref()?;
-        self.supplement.map(|f| f.component().version).or_else(|| {
-            let token = self.title.split_whitespace().next_back()?;
-            crate::drivers::version(token).map(|_| token)
-        })
+        self.supplement
+            .as_ref()
+            .map(|r| r.version.as_str())
+            .or_else(|| {
+                let token = self.title.split_whitespace().next_back()?;
+                crate::drivers::version(token).map(|_| token)
+            })
     }
 
     pub fn source(&self) -> &'static str {
-        self.supplement
-            .map_or("Windows Update", |f| f.component().bundle.publisher())
+        self.supplement.as_ref().map_or("Windows Update", |r| {
+            r.family.component().bundle.publisher()
+        })
     }
 
     pub fn older_than_installed(&self, devices: &[Device]) -> bool {
@@ -301,10 +305,8 @@ impl Offer {
         } else {
             "regular"
         });
-        if let Some(f) = self.supplement {
-            let component = f.component();
-            part(component.key);
-            part(component.bundle.source().sha256);
+        if let Some(r) = &self.supplement {
+            part(&serde_json::to_string(r).expect("driver data"));
         }
         part(if self.optional {
             "optional"
@@ -642,7 +644,7 @@ mod tests {
         let mut network = driver();
         network.id = "lan".into();
         network.driver.as_mut().unwrap().class = "Net".into();
-        network.supplement = Some(crate::drivers::Family::Ethernet);
+        network.supplement = Some(crate::drivers::Family::Ethernet.bundled());
         assert!(network.install_order() > display.install_order());
         let keys = [network.key(), display.key()];
         let remaining = remaining_keys(std::slice::from_ref(&display), &keys).unwrap();

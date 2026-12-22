@@ -2,6 +2,7 @@
 mod drivers;
 mod elevation;
 mod events;
+mod feed;
 mod http;
 mod inventory;
 mod optimization;
@@ -21,7 +22,12 @@ mod startup;
 mod tests;
 mod trust;
 mod updates;
+mod vendor;
 mod winget;
+
+pub(crate) fn catalog_status(force: bool) -> String {
+    feed::status(force)
+}
 
 use crate::{
     cleanup,
@@ -180,12 +186,18 @@ pub fn session() -> Option<bool> {
 }
 
 pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
-    execute_with_holds(job, &crate::winget::Holds::new(), progress)
+    execute_with_holds(
+        job,
+        &crate::winget::Holds::new(),
+        &Default::default(),
+        progress,
+    )
 }
 
 pub fn execute_with_holds(
     job: &Job,
     held: &crate::winget::Holds,
+    approved: &crate::vendors::Consent,
     progress: &Progress,
 ) -> Result<ResultSet, String> {
     let _com = Apartment::new(
@@ -229,6 +241,8 @@ pub fn execute_with_holds(
         }
         Job::Inventory => inventory::devices(&mut out, progress)?,
         Job::Search => {
+            progress("Synchronisation du catalogue signé".into());
+            out.push(Level::Info, "Catalogue Sentinel", catalog_status(true));
             if let Err(e) = inventory::devices(&mut out, progress) {
                 out.error("Inventaire", e);
             }
@@ -255,7 +269,7 @@ pub fn execute_with_holds(
         )?,
         Job::UpdateAll { keys, apps } => {
             if let Some(options) = apps
-                && let Err(e) = winget::install(None, *options, held, &mut out, progress)
+                && let Err(e) = winget::install(None, *options, held, approved, &mut out, progress)
             {
                 out.error("Applications · WinGet", e);
             }
@@ -263,8 +277,14 @@ pub fn execute_with_holds(
         }
         Job::UpdateSelected { keys, packages } => {
             if !packages.is_empty()
-                && let Err(e) =
-                    winget::install(Some(packages), Default::default(), held, &mut out, progress)
+                && let Err(e) = winget::install(
+                    Some(packages),
+                    Default::default(),
+                    held,
+                    approved,
+                    &mut out,
+                    progress,
+                )
             {
                 out.error("Applications · WinGet", e);
             }

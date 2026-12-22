@@ -10,6 +10,7 @@ mod components;
 mod dates;
 mod diagnostics;
 mod disks;
+mod distribution;
 mod drivers;
 mod health;
 mod history;
@@ -24,6 +25,7 @@ mod startup;
 #[cfg(test)]
 mod tests;
 mod ui;
+mod vendors;
 #[cfg(windows)]
 mod windows;
 mod winget;

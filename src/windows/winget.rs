@@ -1,6 +1,6 @@
 //! Resolve the registered App Installer for this account, never an executable
 //! from PATH or a user-controlled alias. No shell or custom command line.
-use super::{err, known_folder, system_dir, trust, updates};
+use super::{err, known_folder, system_dir, trust, updates, vendor};
 use crate::{
     model::{Level, Progress, ResultSet},
     winget::{self, Options, Package, Preview},
@@ -142,6 +142,24 @@ fn store_verified() -> bool {
         Ok((Some(0),text)) if winget::official_store(&text))
 }
 
+pub(super) fn vendor_allowed() -> bool {
+    use winreg::{RegKey, enums::*};
+    for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        for path in [
+            r"Software\Policies\Microsoft\Windows\AppInstaller",
+            r"Software\Policies\Microsoft\Windows\WindowsUpdate",
+        ] {
+            match RegKey::predef(hive)
+                .open_subkey_with_flags(path, KEY_QUERY_VALUE | KEY_WOW64_64KEY)
+            {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                _ => return false,
+            }
+        }
+    }
+    matches!(invoke(&["pin","list","--disable-interactivity"],true),Ok((code,text)) if crate::vendors::unpinned(code,&text))
+}
+
 fn preview(options: Options, query: Query, progress: &Progress) -> Result<Preview, String> {
     let community_only = query == Query::Worker;
     let version = current_version()?;
@@ -233,6 +251,31 @@ fn preview(options: Options, query: Query, progress: &Progress) -> Result<Previe
     progress(format!(
         "Applications · {count} offres WinGet · {exact} ciblables"
     ));
+    if view
+        .packages
+        .iter()
+        .any(|p| p.id.eq_ignore_ascii_case("Logitech.GHUB"))
+        && let Some(file) = vendor::hub_version()
+    {
+        crate::vendors::check_hub(&mut view, &file);
+    }
+    let remote = if community_only {
+        super::feed::authoritative().ok().map(std::sync::Arc::new)
+    } else {
+        super::feed::snapshot()
+    };
+    if let Some(index) = remote {
+        let installed = vendor::installed(&index.apps);
+        if !installed.is_empty() {
+            let allowed = verify_source().is_ok() && vendor_allowed();
+            crate::vendors::enrich(&mut view, &index.apps, &installed, allowed);
+            if !allowed {
+                view.status.detail.push_str(
+                    " Accès éditeur désactivé : épinglage, stratégie ou source non vérifiable.",
+                );
+            }
+        }
+    }
     Ok(view)
 }
 
@@ -262,6 +305,10 @@ fn run_package(
     out: &mut ResultSet,
     progress: &Progress,
 ) -> Result<(), String> {
+    if p.route.as_ref().is_some_and(|r| r.direct) {
+        vendor::run(p, out, progress);
+        return Ok(());
+    }
     let args = p
         .command(options)
         .ok_or("Identifiant ou version WinGet non vérifiable.")?;
@@ -289,6 +336,15 @@ fn run_package(
             label,
             "L’éditeur exige le mode utilisateur. Reprise avec votre compte.",
         );
+        return Ok(());
+    }
+    if crate::vendors::fallback_allowed(code) && p.route.is_some() {
+        out.push(
+            Level::Info,
+            format!("Relais · {}", p.id),
+            format!("WinGet {display} · contrôle du paquet éditeur autorisé."),
+        );
+        vendor::run(p, out, progress);
         return Ok(());
     }
     out.app_attempts.push(winget::Attempt::new(p, code));
@@ -344,7 +400,7 @@ pub(super) fn elevated(
         let Some(p) = fresh
             .packages
             .iter()
-            .find(|p| p.source == "winget" && p.fingerprint() == *key && fresh.selectable(p))
+            .find(|p| p.machine() && p.fingerprint() == *key && fresh.selectable(p))
         else {
             out.push(
                 Level::Warning,
@@ -378,9 +434,15 @@ fn install_pass(
     let mut standard = Vec::new();
     let mut elevated = Vec::new();
     for p in batch {
-        if p.source == "winget" && same_account {
+        if p.machine() && same_account {
             elevated.push(p.fingerprint());
-        } else if p.source == "msstore" || !same_account {
+        } else if p.machine() && p.route.is_some() {
+            out.push(
+                Level::Warning,
+                &p.id,
+                "Compte administrateur différent : mise à jour éditeur écartée.",
+            );
+        } else {
             standard.push(p);
         }
     }
@@ -435,6 +497,7 @@ pub(super) fn install(
     selected: Option<&[Package]>,
     options: Options,
     held: &winget::Holds,
+    approved: &crate::vendors::Consent,
     out: &mut ResultSet,
     progress: &Progress,
 ) -> Result<(), String> {
@@ -478,6 +541,17 @@ pub(super) fn install(
     let initial_count = batch.len();
     let mut attempts = 0;
     for pass in 1..=3 {
+        batch.retain(|p| {
+            if approved.allows(p) {
+                return true;
+            }
+            out.push(
+                Level::Warning,
+                &p.id,
+                "Fiche éditeur nouvelle ou modifiée : actualisez et confirmez de nouveau.",
+            );
+            false
+        });
         if batch.is_empty() || out.restart {
             break;
         }

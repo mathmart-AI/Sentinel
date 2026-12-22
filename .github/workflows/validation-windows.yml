@@ -59,6 +59,12 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
       - name: Tests natifs et rendu logiciel
         run: cargo test --locked
+      - name: Valider les règles du catalogue et ses paquets éditeurs sans installation
+        timeout-minutes: 8
+        run: |
+          python -m unittest discover -s catalog
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked windows::vendor::live_signed_catalog -- --exact --ignored --nocapture
       - name: Inventaire, journaux et plans Windows en lecture seule
         run: |
           cargo test --locked windows::tests::live_overview -- --exact --ignored --nocapture
@@ -82,6 +88,9 @@ jobs:
         run: cargo test --locked windows::release::live_downloads -- --exact --ignored --nocapture
       - name: Compiler, extraire et comparer le contenu de l’installateur
         run: python installer/package.py --verify
+      - name: Vérifier les archives, identifiants matériels et signatures Windows sans installer de pilote
+        timeout-minutes: 12
+        run: cargo test --release --locked windows::drivers::live_signed_drivers -- --exact --ignored --nocapture
       - name: Installation, réinstallation et désinstallation sur machine jetable
         timeout-minutes: 4
         run: |
@@ -122,7 +131,7 @@ jobs:
           if (@(InstalledProcesses).Count -ne 0) { throw 'Silent setup opened the desktop' }
           $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
-      - name: Mise à jour intégrée depuis la 5.5, relance et réduction de la fenêtre
+      - name: Mise à jour intégrée depuis la 5.6, relance et réduction de la fenêtre
         timeout-minutes: 5
         run: |
           $ErrorActionPreference = 'Stop'
@@ -130,15 +139,15 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SentinelMaintenance'
           $app = Join-Path $root 'Sentinel.exe'
           if ((Test-Path $app) -or (Test-Path $key)) { throw 'Existing installation' }
-          $old = Join-Path $env:RUNNER_TEMP 'Sentinel-Setup-5.5.0-x64.exe'
-          Invoke-WebRequest 'https://api.github.com/repositories/1309076352/releases/assets/923796445' -Headers @{ Accept = 'application/octet-stream' } -OutFile $old -MaximumRetryCount 2
-          if ((Get-FileHash $old -Algorithm SHA256).Hash -ne 'acf93ed0a9a85cbd4dca52df902470e65add6ac8aade47ee5b2b886a269e8940') {
+          $old = Join-Path $env:RUNNER_TEMP 'Sentinel-Setup-5.6.0-x64.exe'
+          Invoke-WebRequest 'https://api.github.com/repositories/1309076352/releases/assets/924188019' -Headers @{ Accept = 'application/octet-stream' } -OutFile $old -MaximumRetryCount 2
+          if ((Get-FileHash $old -Algorithm SHA256).Hash -ne '74965a26371677ea3f6d83ddc8040dc1792ae75efd8f39af8f770ce325f31a09') {
             throw 'Unexpected previous installer'
           }
           $file = Get-ChildItem dist -Filter 'Sentinel-Setup-*-x64.exe'
           $expected = $file.Name -replace '^Sentinel-Setup-|-x64\.exe$',''
           $initial = Start-Process $old -ArgumentList '/S' -Wait -PassThru
-          if ($initial.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne '5.5.0') { throw '5.5 not installed' }
+          if ($initial.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne '5.6.0') { throw '5.6 not installed' }
           function InstalledProcesses {
             Get-Process -Name Sentinel -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }
           }
@@ -179,7 +188,7 @@ jobs:
             if ((Get-FileHash $app).Hash -ne (Get-FileHash 'target/x86_64-pc-windows-msvc/release/Sentinel.exe').Hash) {
               throw 'Unexpected upgraded binary'
             }
-            Write-Host "Verified relaunch: 5.5.0 -> $expected"
+            Write-Host "Verified relaunch: 5.6.0 -> $expected"
             Add-Type -Name SentinelWindow -Namespace Validation -MemberDefinition @'
           [System.Runtime.InteropServices.DllImport("user32.dll")]
           public static extern bool ShowWindowAsync(System.IntPtr hwnd, int cmd);

@@ -555,6 +555,7 @@ fn demo_app() -> App {
         ]
         .into_iter()
         .map(|(name, id, current, available)| crate::winget::Package {
+            route: None,
             name: name.into(),
             id: id.into(),
             current: current.into(),

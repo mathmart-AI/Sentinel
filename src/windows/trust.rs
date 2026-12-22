@@ -72,6 +72,14 @@ fn microsoft(path: &Path, expected: &str) -> Result<File, String> {
 // Keep the verified file handle open through the registry transaction.
 // The startup inventory never executes the file.
 pub(super) fn signed_file(path: &Path) -> Result<(File, String), String> {
+    checked(path, false)
+}
+
+pub(super) fn downloaded(path: &Path) -> Result<(File, String), String> {
+    checked(path, true)
+}
+
+fn checked(path: &Path, online: bool) -> Result<(File, String), String> {
     let file = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ.0)
@@ -95,7 +103,11 @@ pub(super) fn signed_file(path: &Path) -> Result<(File, String), String> {
         dwUnionChoice: WTD_CHOICE_FILE,
         Anonymous: WINTRUST_DATA_0 { pFile: &mut info },
         dwStateAction: WTD_STATEACTION_VERIFY,
-        dwProvFlags: WTD_CACHE_ONLY_URL_RETRIEVAL,
+        dwProvFlags: if online {
+            WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
+        } else {
+            WTD_CACHE_ONLY_URL_RETRIEVAL
+        },
         ..Default::default()
     };
     let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;

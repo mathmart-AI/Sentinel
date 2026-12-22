@@ -54,6 +54,8 @@ pub enum Category {
 
 #[derive(Clone, Debug)]
 pub enum Message {
+    #[cfg(windows)]
+    CatalogStatus(String),
     StartupChecked(Result<Option<Release>, String>),
     UpdateSentinel(Release),
     RemindLater,
@@ -129,6 +131,7 @@ pub struct App {
     pub devices: Option<Vec<Device>>,
     pub offers: Option<Vec<Offer>>,
     pub applications: Option<crate::winget::Preview>,
+    pub catalog_status: String,
     pub held_apps: crate::winget::Holds,
     pub software: Vec<crate::winget::Software>,
     pub show_software: bool,
@@ -171,6 +174,8 @@ pub fn run() -> iced::Result {
         .theme(|_: &App| crate::ui::theme())
         .subscription(|app: &App| {
             let close = window::close_requests().map(|_| Message::Close);
+            #[cfg(windows)]
+            let close = Subscription::batch([close, Subscription::run(catalog_timer)]);
             if app.busy.is_some() {
                 Subscription::batch([close, Subscription::run(timer)])
             } else if app.held_count() > 0 {
@@ -180,6 +185,32 @@ pub fn run() -> iced::Result {
             }
         })
         .run()
+}
+
+// The subscription lasts only while Sentinel is open. It wakes after
+// sleep, never changes an existing selection and never runs maintenance.
+#[cfg(windows)]
+fn catalog_timer() -> mpsc::UnboundedReceiver<Message> {
+    let (sender, receiver) = mpsc::unbounded();
+    let _ = std::thread::Builder::new()
+        .name("sentinel-catalog".into())
+        .spawn(move || {
+            let mut last = String::new();
+            while !sender.is_closed() {
+                let status = crate::windows::catalog_status(false);
+                if status != last {
+                    last = status.clone();
+                    if sender
+                        .unbounded_send(Message::CatalogStatus(status))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_secs(60));
+            }
+        });
+    receiver
 }
 
 // One-second timer for progress, slow invalidation only when an offer
@@ -222,9 +253,10 @@ fn work(
     seen: HashSet<String>,
     optional: bool,
     held: &crate::winget::Holds,
+    approved: &crate::vendors::Consent,
     progress: &crate::model::Progress,
 ) -> Result<ResultSet, String> {
-    let mut result = crate::windows::execute_with_holds(job, held, progress)?;
+    let mut result = crate::windows::execute_with_holds(job, held, approved, progress)?;
     if matches!(job, Job::Admin(AdminTask::Diagnostics)) {
         // HKCU must be read by the interactive account, even when UAC accepted
         // a different administrator's credentials. Never forward its backup.
@@ -314,6 +346,7 @@ fn work(
     _: HashSet<String>,
     _: bool,
     _: &crate::winget::Holds,
+    _: &crate::vendors::Consent,
     _: &crate::model::Progress,
 ) -> Result<ResultSet, String> {
     Err("Cette opération nécessite Windows 10 ou 11.".into())
@@ -717,6 +750,7 @@ impl App {
             .map(|o| o.id.to_lowercase())
             .collect();
         let optional = self.options.optional;
+        let approved = crate::vendors::Consent::from_preview(self.applications.as_ref());
         let held = if matches!(job, Job::UpdateAll { apps: Some(_), .. }) {
             self.held_apps.clone()
         } else {
@@ -794,7 +828,7 @@ impl App {
                     archive.map(|dir| history::Trace::start(&dir, job.title())),
                 );
                 let mut result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    work(&job, seen, optional, &held, &|s| {
+                    work(&job, seen, optional, &held, &approved, &|s| {
                         let mut log = trace.borrow_mut();
                         if let Some(Ok(file)) = &mut *log
                             && let Err(e) = file.step(&s)
@@ -912,6 +946,13 @@ impl App {
         }
         // A fresh search can miss an INF-only NeedReboot flag. Never clear
         // it in this process: a genuine reboot always starts a new session.
+        if let Some(item) = result
+            .findings
+            .iter()
+            .find(|f| f.title == "Catalogue Sentinel")
+        {
+            self.catalog_status = item.detail.clone();
+        }
         if let Some(devices) = result.devices.take() {
             self.device_page = 0;
             self.devices = Some(devices);
@@ -1006,6 +1047,11 @@ impl App {
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         use Message::*;
+        #[cfg(windows)]
+        if let CatalogStatus(value) = msg {
+            self.catalog_status = value;
+            return Task::none();
+        }
         // Never expand a frozen batch between preview and consent. A new
         // preview uses the current time even after sleep or a long idle day.
         if self.busy.is_none() && self.confirmation.is_none() && !self.held_apps.is_empty() {
@@ -1371,6 +1417,8 @@ impl App {
                     return self.reject("Lien accessible uniquement sous Windows.");
                 }
             }
+            #[cfg(windows)]
+            CatalogStatus(_) => (),
             StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize
             | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close
             | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),

@@ -3,7 +3,7 @@
 use super::{err, http, inventory, optimization, updates};
 use crate::{
     catalog::{Device, Offer},
-    drivers::{self, Bundle},
+    drivers::{self, Family, Record},
     model::{Level, Progress, ResultSet},
     packages,
 };
@@ -90,20 +90,35 @@ pub(super) fn offers(devices: &[Device]) -> Result<Vec<Offer>, String> {
     let build = inventory::field(row, "BuildNumber")
         .parse::<u32>()
         .map_err(err)?;
-    Ok(drivers::offers(devices, build, optimization::desktop_ac()))
+    let remote = if unsafe { ::windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() } {
+        super::feed::authoritative().ok().map(std::sync::Arc::new)
+    } else {
+        super::feed::snapshot()
+    };
+    let local = Family::ALL.map(Family::bundled);
+    let records = remote
+        .as_ref()
+        .map_or(local.as_slice(), |v| v.drivers.as_slice());
+    Ok(drivers::from_records(
+        devices,
+        build,
+        optimization::desktop_ac(),
+        records,
+    ))
 }
 
 #[derive(Default)]
-pub(super) struct Cache(HashMap<Bundle, Result<TempDir, String>>);
+pub(super) struct Cache(HashMap<String, Result<TempDir, String>>);
 
-fn download(bundle: Bundle, progress: &Progress) -> Result<TempDir, String> {
+fn download(record: &Record, progress: &Progress) -> Result<TempDir, String> {
     // Use the protected Program Files directory rather than the interactive
     // account's TEMP. Only staged, hash-verified files will be given to SetupAPI.
     let root = tempfile::Builder::new()
         .prefix("Sentinel-Drivers-")
         .tempdir_in(super::known_folder(&FOLDERID_ProgramFiles)?)
         .map_err(err)?;
-    let source = bundle.source();
+    let bundle = record.family.component().bundle;
+    let source = record.source();
     let mut file = File::options()
         .create_new(true)
         .read(true)
@@ -128,7 +143,7 @@ fn download(bundle: Bundle, progress: &Progress) -> Result<TempDir, String> {
         }
     })?;
     progress("Vérification SHA-256 et extraction des pilotes".into());
-    packages::unpack(bundle, file, &root.path().join("drivers")).map_err(err)?;
+    packages::extract(bundle, &source, file, &root.path().join("drivers")).map_err(err)?;
     Ok(root)
 }
 
@@ -149,12 +164,10 @@ impl Cache {
         expected: &Offer,
         progress: &Progress,
     ) -> Result<PathBuf, String> {
-        let c = expected
-            .supplement
-            .ok_or("Composant manquant.")?
-            .component();
-        let package = self.0.entry(c.bundle).or_insert_with(|| {
-            let result = download(c.bundle, progress);
+        let record = expected.supplement.as_ref().ok_or("Composant manquant.")?;
+        let c = record.family.component();
+        let package = self.0.entry(record.sha256.clone()).or_insert_with(|| {
+            let result = download(record, progress);
             if result
                 .as_ref()
                 .is_err_and(|e| crate::catalog::temporary_network(e))
@@ -163,12 +176,20 @@ impl Cache {
                     "Connexion momentanément indisponible · nouvel essai du téléchargement".into(),
                 );
                 std::thread::sleep(std::time::Duration::from_secs(5));
-                return download(c.bundle, progress);
+                return download(record, progress);
             }
             result
         });
         let root = package.as_ref().map_err(Clone::clone)?;
-        Ok(root.path().join("drivers").join(c.inf))
+        let path = root.path().join("drivers").join(c.inf);
+        let hardware = &expected
+            .driver
+            .as_ref()
+            .ok_or("Matériel non identifié.")?
+            .hardware;
+        packages::check_inf(&path, record, hardware)?;
+        verify_inf(&path)?;
+        Ok(path)
     }
 
     pub(super) fn install(
@@ -223,5 +244,55 @@ impl Cache {
             }
         }
         Err("Paquet transmis à Windows · version active non confirmée. Windows peut conserver un pilote mieux classé.".into())
+    }
+}
+
+// Check the actual INF against its Windows catalog without installing it.
+fn verify_inf(path: &std::path::Path) -> Result<(), String> {
+    use ::windows::Win32::Devices::DeviceAndDriverInstallation::{
+        SP_INF_SIGNER_INFO_V2_W, SetupVerifyInfFileW,
+    };
+    let mut info = SP_INF_SIGNER_INFO_V2_W {
+        cbSize: size_of::<SP_INF_SIGNER_INFO_V2_W>() as u32,
+        ..Default::default()
+    };
+    let path = HSTRING::from(path.as_os_str());
+    unsafe { SetupVerifyInfFileW(&path, None, &mut info) }
+        .ok()
+        .map_err(|e| format!("Signature INF non confirmée par Windows : {e}"))
+}
+
+#[test]
+#[ignore = "Online driver downloads and SetupAPI signature checks only. No driver installation."]
+fn live_signed_drivers() {
+    let index = super::feed::authoritative().unwrap();
+    assert!(!index.drivers.is_empty());
+    let mut seen = std::collections::HashSet::new();
+    for record in &index.drivers {
+        let bundle = record.family.component().bundle;
+        if !seen.insert(bundle) {
+            continue;
+        }
+        let dir = download(record, &|s| println!("{s}")).unwrap();
+        for r in index
+            .drivers
+            .iter()
+            .filter(|v| v.family.component().bundle == bundle)
+        {
+            let c = r.family.component();
+            let id = r.models.first().cloned().unwrap_or_else(|| {
+                let row = include_str!("../../assets/driver-models.txt")
+                    .lines()
+                    .find(|l| l.split_whitespace().next() == Some(c.key))
+                    .unwrap();
+                let mut fields = row.split_whitespace().skip(1);
+                format!("{}{}", fields.next().unwrap(), fields.next().unwrap())
+            });
+            let path = dir.path().join("drivers").join(c.inf);
+            packages::check_inf(&path, r, &id).unwrap();
+            verify_inf(&path).unwrap_or_else(|e| panic!("{} · {e}", c.inf));
+            println!("{} · {} · signature Windows OK", c.inf, r.version);
+        }
+        dir.close().unwrap();
     }
 }

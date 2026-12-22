@@ -105,8 +105,11 @@ fn live_catalog() {
         let precise = apps.packages.iter().filter(|p| apps.selectable(p)).count();
         println!("WinGet · {precise} identifiants sélectionnables");
         for package in apps.packages.iter().filter(|p| apps.selectable(p)) {
-            let args = package.command(Default::default()).unwrap();
-            assert!(!args.contains(&"--all") && args.contains(&"--exact"));
+            if let Some(args) = package.command(Default::default()) {
+                assert!(!args.contains(&"--all") && args.contains(&"--exact"));
+            } else {
+                assert!(package.route.as_ref().is_some_and(|route| route.direct));
+            }
         }
     } else {
         let status = result

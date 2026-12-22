@@ -68,8 +68,13 @@ fn save(root: &Path, name: &str, data: &mut dyn Read, left: &mut u64) -> io::Res
     Ok(())
 }
 
-pub fn unpack(bundle: Bundle, mut file: File, root: &Path) -> io::Result<()> {
-    verify(&bundle.source(), &mut file)?;
+#[cfg(test)]
+pub fn unpack(bundle: Bundle, file: File, root: &Path) -> io::Result<()> {
+    extract(bundle, &bundle.source(), file, root)
+}
+
+pub fn extract(bundle: Bundle, source: &Source<'_>, mut file: File, root: &Path) -> io::Result<()> {
+    verify(source, &mut file)?;
     fs::create_dir(root)?;
     let mut left = if bundle == Bundle::Nvidia {
         4_500_000_000
@@ -130,6 +135,74 @@ pub fn unpack(bundle: Bundle, mut file: File, root: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+pub fn check_inf(
+    path: &Path,
+    record: &crate::drivers::Record,
+    hardware: &str,
+) -> Result<(), String> {
+    let error = "Le fichier INF ne correspond pas au matériel ou à la version annoncée.";
+    let mut raw = Vec::new();
+    File::open(path)
+        .and_then(|f| f.take(8_000_001).read_to_end(&mut raw))
+        .map_err(|_| error)?;
+    if raw.len() > 8_000_000 || hardware.is_empty() {
+        return Err(error.into());
+    }
+    let text = if raw.starts_with(&[255, 254]) {
+        let (words, remaining) = raw[2..].as_chunks::<2>();
+        if !remaining.is_empty() {
+            return Err(error.into());
+        }
+        String::from_utf16(
+            &words
+                .iter()
+                .map(|b| u16::from_le_bytes(*b))
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|_| error)?
+    } else {
+        String::from_utf8_lossy(&raw).into_owned()
+    };
+    let mut version = false;
+    let mut class = false;
+    let mut device = false;
+    let mut catalog = false;
+    for line in text.lines() {
+        let line = line.split(';').next().unwrap_or_default().trim();
+        if let Some((key, value)) = line.split_once('=') {
+            let value = value.trim();
+            match key.trim().to_ascii_lowercase().as_str() {
+                "class" => class = value.eq_ignore_ascii_case(record.family.component().class),
+                "catalogfile" => catalog = value.to_ascii_lowercase().ends_with(".cat"),
+                "driverver" => {
+                    let (date, v) = value.split_once(',').ok_or(error)?;
+                    let d = time::Date::parse(
+                        date.trim(),
+                        time::macros::format_description!("[month]/[day]/[year]"),
+                    )
+                    .map_err(|_| error)?;
+                    version = v.trim() == record.version
+                        && d.format(time::macros::format_description!("[day]/[month]/[year]"))
+                            .map_err(|_| error)?
+                            == record.date;
+                }
+                _ if key.starts_with('%') => {
+                    device |= value
+                        .split(',')
+                        .skip(1)
+                        .any(|s| s.trim().eq_ignore_ascii_case(hardware))
+                }
+                _ => (),
+            }
+        }
+    }
+    if version && class && catalog && device {
+        Ok(())
+    } else {
+        Err(error.into())
+    }
 }
 
 #[cfg(test)]
@@ -201,17 +274,23 @@ mod tests {
                     c.version
                 );
                 assert!(inf.contains("CATALOGFILE"));
+                let mut checked = false;
                 for line in include_str!("../assets/driver-models.txt")
                     .lines()
-                    .filter(|l| l.starts_with(c.key))
+                    .filter(|l| l.split_whitespace().next() == Some(c.key))
                 {
                     let mut fields = line.split_whitespace().skip(1);
                     let prefix = fields.next().unwrap();
                     for suffix in fields {
                         let id = format!("{prefix}{suffix}");
                         assert!(inf.contains(&id), "{} {id}", c.inf);
+                        if !checked {
+                            check_inf(&root.join(c.inf), &family.bundled(), &id).unwrap();
+                            checked = true;
+                        }
                     }
                 }
+                assert!(checked);
             }
         }
     }

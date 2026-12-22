@@ -67,6 +67,7 @@ pub struct Preview {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Package {
+    pub route: Option<crate::vendors::Route>,
     pub name: String,
     pub id: String,
     pub current: String,
@@ -75,11 +76,31 @@ pub struct Package {
 }
 
 impl Package {
+    pub fn provider(&self) -> &str {
+        match &self.route {
+            Some(r) if r.direct => "Éditeur vérifié",
+            Some(_) => "WinGet + secours éditeur",
+            None => &self.source,
+        }
+    }
+
+    pub fn machine(&self) -> bool {
+        if self.source == "msstore" || self.id.eq_ignore_ascii_case("Nvidia.GeForceNow") {
+            return false;
+        }
+        self.route
+            .as_ref()
+            .is_none_or(|r| r.app.scope == crate::distribution::Scope::Machine)
+    }
+
     pub fn fingerprint(&self) -> String {
         let mut hash = Sha256::new();
         for field in [&self.source, &self.id, &self.current, &self.available] {
             hash.update((field.len() as u64).to_le_bytes());
             hash.update(field.as_bytes());
+        }
+        if let Some(route) = &self.route {
+            hash.update(route.identity());
         }
         format!("{:x}", hash.finalize())
     }
@@ -97,6 +118,9 @@ impl Package {
             && valid(&self.available)
             && match self.source.as_str() {
                 "winget" => self.id.contains('.'),
+                "éditeur" => self.route.as_ref().is_some_and(|r| {
+                    r.direct && r.app.id == self.id && r.app.version == self.available
+                }),
                 "msstore" => {
                     self.id.len() >= 9 && self.id.bytes().all(|b| b.is_ascii_alphanumeric())
                 }
@@ -105,11 +129,16 @@ impl Package {
     }
 
     pub fn key(&self) -> String {
-        format!("{}:{}", self.source, self.id.to_ascii_lowercase())
+        let source = if self.source == "éditeur" {
+            "winget"
+        } else {
+            self.source.as_str()
+        };
+        format!("{}:{}", source, self.id.to_ascii_lowercase())
     }
 
     pub fn command(&self, options: Options) -> Option<Vec<&str>> {
-        if !self.is_exact() {
+        if !self.is_exact() || self.source == "éditeur" {
             return None;
         }
         let mut args = vec![
@@ -122,6 +151,9 @@ impl Package {
         ];
         if self.source == "winget" {
             args.extend(["--version", &self.available]);
+            if !self.machine() {
+                args.extend(["--scope", "user"]);
+            }
         }
         if options.unknown {
             args.push("--include-unknown");
@@ -201,6 +233,7 @@ fn legacy_attempt(f: &Finding) -> Option<Attempt> {
         return None;
     }
     let package = Package {
+        route: None,
         name: String::new(),
         source: "winget".into(),
         id: id.into(),
@@ -438,6 +471,7 @@ pub fn rows(text: &str, source: Option<&str>) -> Vec<Package> {
                 && (parts[1].contains('.') || from == "msstore" || parts[1].ends_with('…'))
             {
                 packages.push(Package {
+                    route: None,
                     name: parts[0].into(),
                     id: parts[1].into(),
                     current: parts[2].into(),
@@ -554,6 +588,7 @@ pub fn detailed(text: &str) -> Vec<Package> {
         if matches!(head, "winget" | "msstore") {
             if let (Some((name, id)), Some(version)) = (identity, current) {
                 let p = Package {
+                    route: None,
                     name: String::from(name),
                     id: String::from(id),
                     current: version.into(),
@@ -689,6 +724,7 @@ mod tests {
             status: outcome(Some(0), false).0,
             packages: (0..n)
                 .map(|i| Package {
+                    route: None,
                     source: "winget".into(),
                     name: format!("Programme {i}"),
                     id: format!("Example.App{i}"),

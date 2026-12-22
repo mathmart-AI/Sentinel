@@ -694,7 +694,7 @@ fn home(app: &App) -> View<'_> {
             row![
                 tile(
                     "Tout mettre à jour",
-                    "Pilotes, Windows et applications WinGet.",
+                    "Pilotes, Windows et applications.",
                     Icon::Download,
                     BLUE,
                     Page::Updates
@@ -935,6 +935,12 @@ fn updates(app: &App) -> View<'_> {
             }
         }
     }
+    if !app.catalog_status.is_empty() {
+        body = body.push(note(format!(
+            "{} · synchronisation toutes les 6 h",
+            app.catalog_status
+        )));
+    }
     if app.offers.is_none() && app.applications.is_none() && app.software.is_empty() {
         if app.restart {
             return body.push(card(column![
@@ -969,7 +975,7 @@ fn updates(app: &App) -> View<'_> {
         body = body.push(
             row![
                 action(
-                    format!("Offres WinGet · {apps}"),
+                    format!("Mises à jour · {apps}"),
                     Some(Message::ShowSoftware(false)),
                     !app.show_software
                 ),
@@ -984,7 +990,7 @@ fn updates(app: &App) -> View<'_> {
         if app.show_software {
             body = body.push(text_input("Rechercher un logiciel, un éditeur ou une version",&app.update_query)
                 .padding(10).size(14).on_input(Message::SearchUpdates))
-                .push(note("Logiciels de bureau déclarés dans Windows, y compris ceux sans offre WinGet. Cette liste ne permet pas de conclure qu’ils sont à jour."));
+                .push(note("Logiciels de bureau déclarés dans Windows, y compris ceux sans offre connue. Cette liste ne permet pas de conclure qu’ils sont à jour."));
             let mut rows = column![].spacing(12);
             let mut found = 0;
             for item in app.software.iter().filter(|s| s.matches(&app.update_query)) {
@@ -1010,7 +1016,7 @@ fn updates(app: &App) -> View<'_> {
                 .push(container(scrollable(card(rows))).max_height(500))
                 .into();
         }
-        body = body.push(note("Seules les offres détectées par WinGet sont listées ici. L’inventaire Windows inclut aussi les logiciels sans mise à jour connue."));
+        body = body.push(note("WinGet, Microsoft Store et catalogue éditeur signé. L’inventaire inclut les logiciels sans offre connue."));
     }
     let selected = app
         .selection()
@@ -1126,7 +1132,7 @@ fn updates(app: &App) -> View<'_> {
                 available.then_some(move |on| Message::SelectPackage(key.clone(), on)),
             );
             let sub = if available {
-                format!("{}  ·  {}", p.id, p.source)
+                format!("{}  ·  {}", p.id, p.provider())
             } else {
                 format!("{}  ·  identité à vérifier", p.id)
             };
@@ -1179,7 +1185,7 @@ fn updates(app: &App) -> View<'_> {
         }
         return body
             .push(note(
-                "WinGet ne couvre pas tous les logiciels. Les offres ambiguës restent hors du lot.",
+                "Une offre ambiguë, une langue inconnue ou une signature non vérifiée peuvent empêcher une installation directe.",
             ))
             .into();
     }
@@ -1274,8 +1280,8 @@ fn updates(app: &App) -> View<'_> {
                 ("Recommandée", TEAL)
             };
             let mut line = row![badge(offer.source(), BLUE), badge(status, tone)].spacing(7);
-            if let Some(f) = offer.supplement {
-                line = line.push(note(bytes(f.component().bundle.source().bytes)));
+            if let Some(record) = &offer.supplement {
+                line = line.push(note(bytes(record.bytes)));
             } else if offer.interactive {
                 line = line.push(note("Essai silencieux"));
             }
@@ -1867,7 +1873,7 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                     )));
                 }
                 details=details.push(label(format!("{} applications sélectionnées",packages.len())))
-                .push(note("Seuls les identifiants cochés seront demandés à WinGet. Fermez les applications concernées."))
+                .push(note("Seules les applications cochées seront mises à jour. Fermez les applications concernées."))
                 .push(scrollable(lines).height((packages.len().min(5)*31) as f32));
                 if packages.iter().any(|p| app.attempt(p).is_some()) {
                     details = details.push(note(
@@ -1889,7 +1895,7 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                 if app.can_upgrade_apps() {
                     details = details.push(
                         checkbox(apps.is_some())
-                            .label("Mettre aussi les applications à jour avec WinGet")
+                            .label("Mettre aussi les applications à jour")
                             .text_size(15)
                             .on_toggle(Message::IncludeApps),
                     );
@@ -1901,7 +1907,7 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                         "Les offres déjà tentées à l’identique restent en pause.",
                     ));
                 }
-                details = details.push(label("Applications · WinGet"))
+                details = details.push(label("Applications · WinGet et éditeurs"))
                     .push(note("Offres WinGet et Microsoft Store, y compris celles trouvées en cours de lot. Le Store peut recevoir le code pays de Windows. Fermez les logiciels concernés."))
                     .push(note(format!("Versions inconnues : {} · Épinglages non bloquants : {} · Options dans Profils.",if options.unknown {"incluses"} else {"exclues"}, if options.pinned {"inclus"} else {"exclus"})));
             }
@@ -1949,7 +1955,7 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
             if let Some(license) = &o.license
                 && displayed.insert(license)
             {
-                details = match o.supplement.map(|f| f.component().bundle) {
+                details = match o.supplement.as_ref().map(|r| r.family.component().bundle) {
                     Some(crate::drivers::Bundle::IntelWifi) => details.push(light(
                         "Lire les conditions Intel · Wi-Fi",
                         Message::Open(Destination::IntelLicense),
@@ -1962,6 +1968,40 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                 };
             }
         }
+        let plans = match job {
+            Job::UpdateAll { apps: Some(_), .. } => app
+                .applications
+                .iter()
+                .flat_map(|v| {
+                    v.packages
+                        .iter()
+                        .filter(|p| v.selectable(p) && app.attempt(p).is_none())
+                })
+                .collect::<Vec<_>>(),
+            Job::UpdateSelected { packages, .. } => packages.iter().collect(),
+            _ => vec![],
+        };
+        let mut vendors = column![].spacing(5);
+        let mut count = 0;
+        for p in plans {
+            if let Some(route) = &p.route {
+                count += 1;
+                let a = &route.app;
+                vendors = vendors.push(note(format!(
+                    "{} {} · {} · {} · {}",
+                    p.id,
+                    a.version,
+                    p.provider(),
+                    a.signer,
+                    bytes(a.bytes)
+                )));
+            }
+        }
+        if count > 0 {
+            details=details.push(label("Paquets éditeurs autorisés"))
+                .push(note("Installation directe ou relais si WinGet ne peut pas télécharger ou lancer le fichier. iVCam peut inclure un pilote de caméra."))
+                .push(container(scrollable(vendors)).max_height(90));
+        }
         if !app.selection().is_empty() {
             details = details.push(container(scrollable(items)).max_height(105));
         }
@@ -1969,7 +2009,7 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
             let consent = if matches!(job, Job::UpdateAll { apps: Some(_), .. })
                 || matches!(job,Job::UpdateSelected{packages,..} if !packages.is_empty())
             {
-                "J’accepte les accords des sources et paquets WinGet du lot et les licences affichées."
+                "J’autorise les sources et paquets indiqués et j’accepte leurs conditions et les licences affichées."
             } else {
                 "J’accepte les licences affichées pour cette sélection."
             };

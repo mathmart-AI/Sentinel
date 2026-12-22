@@ -1,5 +1,5 @@
 //! Blocking HTTPS on the operation thread with the Windows trust store.
-//! Driver downloads are only made to compile-time URLs. Never follow a
+//! Driver downloads are only made to fixed hosts. Never follow a
 //! driver redirect, forward credentials, relax TLS validation or show dialogs.
 use super::err;
 use ::windows::{
@@ -48,8 +48,12 @@ fn request(
     output: &mut impl Write,
     received: &mut impl FnMut(u64),
 ) -> Result<(), String> {
-    let metadata = host == "api.github.com" && path == crate::release::LATEST;
-    let asset = host == "api.github.com" && path.starts_with(crate::release::ASSETS);
+    let metadata = (host == "api.github.com" && path == crate::release::LATEST)
+        || (host == crate::distribution::HOST && path == crate::distribution::PATH);
+    let repository = (host == "api.github.com")
+        .then(|| crate::distribution::github_asset(path))
+        .flatten();
+    let asset = repository.is_some();
     if host == "api.github.com" && !metadata && !asset {
         return Err("Ressource GitHub inattendue.".into());
     }
@@ -106,7 +110,9 @@ fn request(
             null_mut(),
         )
         .map_err(err)?;
-        if asset && status == 302 {
+        if let Some(repository) = repository
+            && status == 302
+        {
             let mut url = vec![0u16; 8192];
             let mut bytes = (url.len() * 2) as u32;
             WinHttpQueryHeaders(
@@ -122,7 +128,7 @@ fn request(
             let next = location
                 .strip_prefix("https://release-assets.githubusercontent.com")
                 .filter(|p| {
-                    p.starts_with("/github-production-release-asset/1309076352/")
+                    p.starts_with(&format!("/github-production-release-asset/{repository}/"))
                         && !p.contains(['\\', '\r', '\n', '\0'])
                 })
                 .ok_or("Redirection GitHub inattendue.")?;
