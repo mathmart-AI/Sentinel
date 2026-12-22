@@ -189,6 +189,12 @@ jobs:
             }
             Write-Host "Verified interactive upgrade: 5.4.0 -> $expected"
             if (-not $opened[0].CloseMainWindow() -or -not $opened[0].WaitForExit(15000)) { throw 'Window did not close' }
+            python installer/test_upgrade.py $file.FullName --decline-relaunch
+            if ($LASTEXITCODE) { throw 'Interactive reinstall failed' }
+            Start-Sleep -Seconds 2
+            $remaining = @(Get-Process -Name Sentinel -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app })
+            if ($remaining.Count -ne 0) { throw 'Reopened despite unchecked box' }
+            Write-Host 'Verified: no restart when Relancer Sentinel is unchecked'
           } finally {
             $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
             if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }

@@ -30,10 +30,18 @@ send = bind("SendMessageTimeoutW", wt.LPARAM, wt.HWND, wt.UINT, wt.WPARAM, wt.LP
 post = bind("PostMessageW", wt.BOOL, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 
 
+class PageChanged(Exception):
+    """A control disappeared while NSIS switched pages."""
+
+
 def message(hwnd, code, count=0, buf=0):
     result = wt.WPARAM()
+    ctypes.set_last_error(0)
     if not send(hwnd, code, count, buf, 2, 2000, ctypes.byref(result)):
-        raise RuntimeError("NSIS not responding")
+        error = ctypes.get_last_error()
+        if error == 1400 or not visible(hwnd):  # ERROR_INVALID_WINDOW_HANDLE
+            raise PageChanged
+        raise RuntimeError(f"NSIS not responding: message={code:#x}, error={error}")
     return result.value
 
 
@@ -61,27 +69,40 @@ def controls(pid, parent=None):
     return found
 
 
-def advance(proc, finish):
+def advance(proc, finish, decline=False):
     until = time.monotonic() + 30
+    last_button = None
     while time.monotonic() < until and proc.poll() is None:
         for main in controls(proc.pid):
             button = dialog_item(main, 1)
             if not button or not visible(button) or not enabled(button):
                 continue
-            if finish:
-                boxes = [hwnd for hwnd in controls(proc.pid, main) if label(hwnd) == "Relancer Sentinel"]
-                if not boxes:
+            try:
+                # The default button survives the transition; the old page's
+                # controls do not. Wait for the final button before reading them.
+                last_button = label(button)
+                if finish:
+                    if last_button != "Terminer":
+                        continue
+                    boxes = [h for h in controls(proc.pid, main) if label(h) == "Relancer Sentinel"]
+                    if not boxes:
+                        continue
+                    if len(boxes) != 1 or message(boxes[0], 0x00F0) != 1:  # BM_GETCHECK
+                        raise RuntimeError("Relaunch checkbox not selected")
+                    print("Verified: Relancer Sentinel is checked by default", flush=True)
+                    if decline:
+                        message(boxes[0], 0x00F5)  # BM_CLICK
+                        if message(boxes[0], 0x00F0) != 0:
+                            raise RuntimeError("Could not uncheck Relancer Sentinel")
+                elif not any("Bienvenue dans Sentinel" in label(h) for h in controls(proc.pid, main)):
                     continue
-                if len(boxes) != 1 or message(boxes[0], 0x00F0) != 1:  # BM_GETCHECK
-                    raise RuntimeError("Relaunch checkbox not selected")
-                print("Verified: Relancer Sentinel is checked by default", flush=True)
-            elif not any("Bienvenue dans Sentinel" in label(h) for h in controls(proc.pid, main)):
+            except PageChanged:
                 continue
             if not post(button, 0x00F5, 0, 0):  # BM_CLICK
                 raise RuntimeError("Could not advance NSIS")
             return
         time.sleep(0.25)
-    raise RuntimeError(f"NSIS page unavailable: finish={finish}, exit={proc.poll()}")
+    raise RuntimeError(f"NSIS page unavailable: finish={finish}, button={last_button!r}, exit={proc.poll()}")
 
 
 def test_upgrade():
@@ -94,7 +115,7 @@ def test_upgrade():
     with subprocess.Popen([str(setup)], cwd=dist) as proc:
         try:
             advance(proc, finish=False)
-            advance(proc, finish=True)
+            advance(proc, finish=True, decline=sys.argv[2:] == ["--decline-relaunch"])
             if proc.wait(timeout=45) != 0:
                 raise RuntimeError("Interactive upgrade failed")
         finally:

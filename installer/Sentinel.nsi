@@ -35,6 +35,7 @@ VIAddVersionKey "LegalCopyright" "Sentinel Maintenance"
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipForUpdate
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishChoices
+!define MUI_FINISHPAGE_BUTTON "&Terminer"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Ouvrir Sentinel"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
