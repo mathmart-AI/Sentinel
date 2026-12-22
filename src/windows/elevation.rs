@@ -180,6 +180,19 @@ pub(super) fn status() -> Option<bool> {
     guard.as_ref().filter(|s| s.alive()).map(|s| s.same_account)
 }
 
+// On an accepted upgrade, close the pipe before the GUI mutex is released.
+// The worker runs from the very same executable that Setup must replace.
+pub(super) fn disconnect_for_update() {
+    if let Ok(mut guard) = SESSION.lock()
+        && let Some(Session { pipe, process, .. }) = guard.take()
+    {
+        drop(pipe);
+        unsafe {
+            let _ = WaitForSingleObject(HANDLE(process.as_raw_handle()), 3000);
+        }
+    }
+}
+
 pub(super) fn connect(progress: &Progress) -> Result<(), String> {
     if status().is_some() {
         return Ok(());

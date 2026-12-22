@@ -7,7 +7,7 @@ use ::windows::Win32::UI::Shell::{FOLDERID_Downloads, IsUserAnAdmin};
 use sha2::{Digest, Sha256};
 use std::io::Write;
 
-pub(super) fn latest() -> Result<Option<Release>, String> {
+pub(crate) fn latest() -> Result<Option<Release>, String> {
     let mut buffer = Vec::new();
     http::get(
         "api.github.com",
@@ -60,14 +60,15 @@ pub(super) fn fetch(
     }
     let _guard = verified_file(&path, &release)?;
     if install {
-        progress("Ouverture de l’assistant de mise à jour".into());
+        progress("Setup vérifié · autorisez la mise à jour dans Windows".into());
         launch(&path)?;
+        super::elevation::disconnect_for_update();
         out.setup_launched = true;
         out.push(
             Level::Info,
-            "Assistant ouvert",
+            "Mise à jour lancée",
             format!(
-                "Setup {} vérifié. Terminez l’installation dans l’assistant.",
+                "Setup {} vérifié. Sentinel se rouvrira à la fin de l’installation.",
                 release.version
             ),
         );
@@ -146,6 +147,7 @@ fn launch(path: &std::path::Path) -> Result<(), String> {
         fMask: SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS,
         lpVerb: w!("open"),
         lpFile: PCWSTR(setup.as_ptr()),
+        lpParameters: w!("/SENTINELUPDATE"),
         lpDirectory: PCWSTR(system.as_ptr()),
         nShow: SW_SHOWNORMAL.0,
         ..Default::default()

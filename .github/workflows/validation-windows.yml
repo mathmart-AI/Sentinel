@@ -114,6 +114,10 @@ jobs:
           if ((Get-FileHash $app).Hash -ne (Get-FileHash 'target/x86_64-pc-windows-msvc/release/Sentinel.exe').Hash) {
             throw 'Invalid installed executable'
           }
+          function InstalledProcesses {
+            Get-Process -Name Sentinel -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }
+          }
+          if (@(InstalledProcesses).Count -ne 0) { throw 'Silent setup opened the desktop' }
           $p = Start-Process $app -PassThru
           try {
             for ($n = 0; $n -lt 60 -and -not $p.HasExited; $n++) {
@@ -125,8 +129,28 @@ jobs:
               throw 'Native window unavailable'
             }
             Write-Host "Verified: $($p.MainWindowTitle)"
+            $update = Start-Process $file.FullName -ArgumentList '/SENTINELUPDATE' -PassThru
+            Start-Sleep -Milliseconds 1200
+            if ($update.HasExited -or $p.HasExited) { throw 'Update did not wait for the desktop' }
             if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Window did not close' }
             if ($p.ExitCode -ne 0) { throw 'Unexpected application exit' }
+            if (-not $update.WaitForExit(45000)) {
+              Write-Host "Setup timeout: $($update.MainWindowTitle)"
+              $update.Kill()
+              throw 'In-app update timed out'
+            }
+            if ($update.ExitCode -ne 0) { throw 'In-app update failed' }
+            for ($n = 0; $n -lt 60; $n++) {
+              $opened = @(InstalledProcesses)
+              if ($opened.Count -eq 1 -and $opened[0].MainWindowTitle -like 'Sentinel*Maintenance Windows*') { break }
+              Start-Sleep -Milliseconds 500
+            }
+            if ($opened.Count -ne 1 -or $opened[0].Id -eq $p.Id -or $opened[0].MainWindowTitle -notlike 'Sentinel*Maintenance Windows*' -or -not $opened[0].Responding) {
+              throw 'Expected one new responsive Sentinel window'
+            }
+            $p = $opened[0]
+            Write-Host "Verified relaunch: $($p.MainWindowTitle) ($expected)"
+            if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Updated window did not close' }
           } finally {
             if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
             $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru

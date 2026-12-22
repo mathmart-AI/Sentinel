@@ -25,6 +25,39 @@ pub struct Release {
     pub bytes: u64,
     pub sha256: String,
 }
+
+/// One opportunistic check per GUI process. Explicit searches supersede it.
+/// A background reply is never an instruction to download or launch anything.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub enum Startup {
+    #[default]
+    Idle,
+    Checking,
+    Offered,
+    Offline,
+}
+
+impl Startup {
+    pub fn complete(&mut self, found: Result<Option<Release>, String>) -> Option<Release> {
+        if *self != Self::Checking {
+            return None;
+        }
+        match found {
+            Ok(Some(release)) => {
+                *self = Self::Offered;
+                Some(release)
+            }
+            Ok(None) => {
+                *self = Self::Idle;
+                None
+            }
+            Err(_) => {
+                *self = Self::Offline;
+                None
+            }
+        }
+    }
+}
 impl Release {
     pub fn file(&self) -> String {
         format!("Sentinel-Setup-{}-x64.exe", self.version)

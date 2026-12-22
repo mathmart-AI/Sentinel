@@ -5,6 +5,7 @@ use crate::{
     history::{self, Entry},
     model::{AdminTask, Finding, Job, Level, ResultSet},
     profiles::{Environment, Profile},
+    release::{Release, Startup},
 };
 use iced::{Element, Subscription, Task, futures::channel::mpsc, widget::operation, window};
 use std::{
@@ -36,6 +37,9 @@ pub enum Category {
 
 #[derive(Clone, Debug)]
 pub enum Message {
+    StartupChecked(Result<Option<Release>, String>),
+    UpdateSentinel(Release),
+    RemindLater,
     Go(Page),
     Request(Job),
     Confirm,
@@ -102,7 +106,8 @@ pub struct App {
     pub applications: Option<crate::winget::Preview>,
     pub software: Vec<crate::winget::Software>,
     pub show_software: bool,
-    pub release: Option<crate::release::Release>,
+    pub release: Option<Release>,
+    pub startup: Startup,
     pub options: crate::preferences::Options,
     pub environment: Option<Environment>,
     pub profile: Option<Profile>,
@@ -269,13 +274,55 @@ fn work(
 
 impl App {
     fn boot() -> (Self, Task<Message>) {
-        let mut app = Self::new();
-        let task = if cfg!(all(windows, not(test))) {
-            app.start(Job::Connect)
+        let app = Self::new();
+        #[cfg(all(windows, not(test)))]
+        {
+            let mut app = app;
+            let task = Task::batch([
+                app.check_on_open(crate::windows::latest_release),
+                app.start(Job::Connect),
+            ]);
+            (app, task)
+        }
+        #[cfg(not(all(windows, not(test))))]
+        (app, Task::none())
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn check_on_open(
+        &mut self,
+        lookup: impl FnOnce() -> Result<Option<Release>, String> + Send + 'static,
+    ) -> Task<Message> {
+        // WinHTTP is synchronous. Keep this separate from both the UI loop
+        // and the maintenance queue, including the initial UAC handshake.
+        let (send, receive) = iced::futures::channel::oneshot::channel();
+        self.startup = Startup::Checking;
+        if std::thread::Builder::new()
+            .name("sentinel-version".into())
+            .spawn(move || {
+                let _ = send.send(lookup());
+            })
+            .is_err()
+        {
+            self.startup = Startup::Offline;
+            return Task::none();
+        }
+        Task::perform(
+            async move {
+                receive
+                    .await
+                    .unwrap_or_else(|_| Err("Recherche interrompue.".into()))
+            },
+            Message::StartupChecked,
+        )
+    }
+
+    pub fn startup_offer(&self) -> Option<&Release> {
+        if self.startup == Startup::Offered && self.busy.is_none() && self.confirmation.is_none() {
+            self.release.as_ref()
         } else {
-            Task::none()
-        };
-        (app, task)
+            None
+        }
     }
 
     fn new() -> Self {
@@ -576,6 +623,11 @@ impl App {
         if let Err(e) = self.validate(&job) {
             return self.reject(e);
         }
+        if job.is_update() {
+            // Never replace a newer search or an agreed offer with a late
+            // response from the background request.
+            self.startup = Startup::Idle;
+        }
         self.busy = Some(job.clone());
         let seen = self
             .offers
@@ -823,6 +875,12 @@ impl App {
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         use Message::*;
+        if let StartupChecked(result) = msg {
+            if let Some(release) = self.startup.complete(result) {
+                self.release = Some(release);
+            }
+            return Task::none();
+        }
         if let Close = msg {
             if self.busy.as_ref().is_some_and(Job::confirm) {
                 return self
@@ -921,6 +979,13 @@ impl App {
             return Task::none();
         }
         match msg {
+            RemindLater if self.startup_offer().is_some() => {
+                self.startup = Startup::Idle;
+            }
+            UpdateSentinel(release) if self.startup_offer() == Some(&release) => {
+                self.page = Page::Updates;
+                return self.start(Job::InstallRelease(release));
+            }
             Go(page) => {
                 self.notice = None;
                 self.page = page;
@@ -1151,8 +1216,9 @@ impl App {
                     return self.reject("Lien accessible uniquement sous Windows.");
                 }
             }
-            Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close
-            | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
+            StartupChecked(_) | RemindLater | UpdateSentinel(_) | Tick | Confirm | Cancel
+            | AcceptAndInstall | Progress(_) | Completed(_) | Close | IncludeApps(_)
+            | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
         }
         Task::none()
     }

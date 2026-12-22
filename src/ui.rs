@@ -379,8 +379,37 @@ fn health_strip(health: &crate::health::Health) -> View<'static> {
         note("Indices indicatifs sur les contrôles du bilan. Ils ne remplacent pas une analyse antivirus.")].spacing(9).into()
 }
 
+fn new_version(release: &crate::release::Release) -> View<'_> {
+    let version = format!("Sentinel {} est disponible", release.version);
+    let info = format!(
+        "Version installée : {}   ·   Téléchargement : {}",
+        env!("CARGO_PKG_VERSION"),
+        bytes(release.bytes)
+    );
+    let heading = row![
+        container(icon(Icon::Download, TEAL, 24))
+            .padding(10)
+            .style(|_| surface(color!(0xcef3ea), Color::TRANSPARENT, 12.)),
+        column![text(version).size(20).font(BOLD).color(INK), note(info)]
+            .width(Fill)
+            .spacing(4)
+    ]
+    .align_y(Center)
+    .spacing(12);
+    container(column![
+        heading,
+        note("Sentinel vérifiera le Setup, se fermera puis se rouvrira après l’installation. Windows peut demander votre autorisation."),
+        row![go("Mettre à jour maintenant", Message::UpdateSentinel(release.clone())),
+            light("Plus tard",Message::RemindLater)].spacing(10)
+    ].spacing(13)).width(Fill).padding(18)
+        .style(|_| surface(color!(0xf4fffc),color!(0x8acfc1),14.)).into()
+}
+
 pub fn view(app: &App) -> View<'_> {
     let mut body = column![].spacing(16).width(Fill);
+    if let Some(release) = app.startup_offer() {
+        body = body.push(new_version(release));
+    }
     if let Some(item) = &app.notice {
         body = body.push(card(finding(item)));
     }
@@ -786,26 +815,28 @@ fn updates(app: &App) -> View<'_> {
     ]
     .spacing(13);
     if let Some(release) = &app.release {
-        body = body.push(card(
-            row![
-                column![
-                    label(format!("Sentinel {} disponible", release.version)),
-                    note(format!("Setup Windows x64 · {}", bytes(release.bytes)))
+        if app.startup_offer().is_none() {
+            body = body.push(card(
+                row![
+                    column![
+                        label(format!("Sentinel {} disponible", release.version)),
+                        note(format!("Setup Windows x64 · {}", bytes(release.bytes)))
+                    ]
+                    .spacing(5)
+                    .width(Fill),
+                    light(
+                        "Télécharger",
+                        Message::Request(Job::FetchRelease(release.clone()))
+                    ),
+                    go(
+                        "Mettre à jour Sentinel",
+                        Message::Request(Job::InstallRelease(release.clone()))
+                    )
                 ]
-                .spacing(5)
-                .width(Fill),
-                light(
-                    "Télécharger",
-                    Message::Request(Job::FetchRelease(release.clone()))
-                ),
-                go(
-                    "Mettre à jour Sentinel",
-                    Message::Request(Job::InstallRelease(release.clone()))
-                )
-            ]
-            .align_y(Center)
-            .spacing(10),
-        ));
+                .align_y(Center)
+                .spacing(10),
+            ));
+        }
     } else {
         body = body.push(
             row![
@@ -1672,7 +1703,7 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
     match job {
         Job::InstallRelease(release) => {
             details = details.push(label(release.file()))
-                .push(note("Sentinel vérifie le Setup officiel de GitHub (taille et SHA-256), ouvre l’assistant Windows puis se ferme. Terminez l’installation et rouvrez Sentinel depuis le menu Démarrer."))
+                .push(note("Sentinel vérifie le Setup officiel de GitHub (taille et SHA-256), se ferme après autorisation puis se rouvre une fois l’installation réussie."))
                 .push(note("Windows peut demander une autorisation distincte pour ce Setup et afficher « Éditeur inconnu ». Aucun redémarrage automatique."));
         }
         Job::FetchRelease(release) => {

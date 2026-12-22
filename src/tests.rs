@@ -721,6 +721,11 @@ fn rendering_important_operation_states() {
             png.matches_image(dir.join(format!("{name}-880"))).unwrap();
         }
     };
+    let mut app = App::default();
+    app.admin = Some(true);
+    app.startup = crate::release::Startup::Checking;
+    let _ = app.update(Message::StartupChecked(Ok(Some(next_release()))));
+    render("StartupRelease", &app);
     let mut app = demo_app();
     let mut result = ResultSet::default();
     result.push(
@@ -769,7 +774,7 @@ fn rendering_important_operation_states() {
     render("Software", &app);
     let _ = app.update(Message::ShowSoftware(false));
     app.release = Some(crate::release::Release {
-        version: "5.5.0".into(),
+        version: "5.6.0".into(),
         bytes: 3000000,
         sha256: "ab".repeat(32),
     });
@@ -1313,7 +1318,7 @@ fn sentinel_launch_requires_its_own_current_release_and_consent() {
     let mut app = demo_app();
     app.page = Page::Updates;
     let release = crate::release::Release {
-        version: "5.5.0".into(),
+        version: "5.6.0".into(),
         bytes: 3000000,
         sha256: "01".repeat(32),
     };
@@ -1352,4 +1357,79 @@ fn profile_actions_are_only_offered_after_reading_the_current_account() {
     let _ = app.update(Message::Go(Page::Diagnostics));
     let _ = app.update(Message::Request(Job::Preference(change)));
     assert!(app.confirmation.is_none());
+}
+
+fn next_release() -> crate::release::Release {
+    crate::release::Release {
+        version: "5.6.0".into(),
+        bytes: 3_120_000,
+        sha256: "ab".repeat(32),
+    }
+}
+
+#[test]
+fn startup_lookup_is_read_only_and_does_not_replace_an_in_flight_job() {
+    use crate::release::Startup;
+    let mut app = App::default();
+    app.busy = Some(Job::Connect);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let _task = app.check_on_open(move || {
+        sender.send(std::thread::current().id()).unwrap();
+        Ok(Some(next_release()))
+    });
+    let worker = receiver.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_ne!(worker, std::thread::current().id());
+    assert_eq!(app.startup, Startup::Checking);
+    let _ = app.update(Message::StartupChecked(Ok(Some(next_release()))));
+    assert!(app.startup_offer().is_none());
+    assert_eq!(app.busy, Some(Job::Connect));
+    let _ = app.update(Message::Completed(Default::default()));
+    assert_eq!(app.startup_offer(), Some(&next_release()));
+    assert!(app.entries.is_empty() && app.busy.is_none() && app.confirmation.is_none());
+}
+
+#[test]
+fn offer_has_direct_consent_and_can_be_deferred_without_losing_manual_updates() {
+    use crate::release::Startup;
+    let mut app = App::default();
+    app.startup = Startup::Checking;
+    let v = next_release();
+    let _ = app.update(Message::StartupChecked(Ok(Some(v.clone()))));
+    let mut ui = iced_test::simulator(app.view());
+    ui.click("Mettre à jour maintenant").unwrap();
+    // Never dispatch an actual installer from the test harness.
+    assert!(matches!(ui.into_messages().next(),Some(Message::UpdateSentinel(r)) if r == v));
+    let mut stale = v.clone();
+    stale.sha256 = "11".repeat(32);
+    let _ = app.update(Message::UpdateSentinel(stale));
+    assert!(app.busy.is_none());
+    let mut ui = iced_test::simulator(app.view());
+    ui.click("Plus tard").unwrap();
+    let events = ui.into_messages().collect::<Vec<_>>();
+    for message in events {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.startup, Startup::Idle);
+    let _ = app.update(Message::UpdateSentinel(v.clone()));
+    assert!(app.busy.is_none() && app.confirmation.is_none());
+    assert_eq!(app.release.as_ref(), Some(&v));
+    let _ = app.update(Message::Go(Page::Updates));
+    let _ = app.update(Message::Request(Job::InstallRelease(v.clone())));
+    assert_eq!(app.confirmation, Some(Job::InstallRelease(v)));
+}
+
+#[test]
+fn refused_setup_never_quits_or_erases_the_download_offer() {
+    let v = next_release();
+    let mut app = App::default();
+    app.page = Page::Updates;
+    app.release = Some(v.clone());
+    app.busy = Some(Job::InstallRelease(v.clone()));
+    let failure = ResultSet::failure("Mise à jour", "Autorisation refusée");
+    let _ = app.update(Message::Completed(failure.into()));
+    assert_eq!(app.release, Some(v.clone()));
+    assert!(app.busy.is_none());
+    assert_eq!(app.entries[0].status, Level::Error);
+    let _ = app.update(Message::Request(Job::FetchRelease(v.clone())));
+    assert_eq!(app.confirmation, Some(Job::FetchRelease(v)));
 }

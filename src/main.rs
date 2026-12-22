@@ -47,6 +47,11 @@ fn main() {
         windows::show_error(&e);
         return;
     }
+    if matches!(args.as_slice(), [flag] if flag == "--relaunch-after-setup") {
+        // Invoked only by the installer. Never start the desktop in its
+        // elevated process, nor accept any launch path from the command line.
+        std::process::exit(if windows::relaunch().is_ok() { 0 } else { 1 });
+    }
     if !args.is_empty() {
         std::process::exit(if windows::worker(&args).is_ok() { 0 } else { 1 });
     }

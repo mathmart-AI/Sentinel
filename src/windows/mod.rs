@@ -10,7 +10,11 @@ mod registry;
 pub(crate) use registry::options;
 #[cfg(not(test))]
 pub(crate) use registry::save_options;
+mod relaunch;
 mod release;
+pub(crate) use relaunch::relaunch;
+#[cfg(not(test))]
+pub(crate) use release::latest as latest_release;
 mod servicing;
 #[cfg(test)]
 mod tests;
