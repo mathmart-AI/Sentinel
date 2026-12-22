@@ -1,0 +1,66 @@
+[
+  {
+    "family": "wifi",
+    "version": "24.90.0.3",
+    "date": "25/10/2026",
+    "path": "/933046/WiFi-24.90.0-Driver64-Win10-Win11.zip",
+    "bytes": 64545271,
+    "sha256": "59e0310f2068530e9df5cbe0c440478c69e67b974785b12f66d256616c9cb125"
+  },
+  {
+    "family": "wifi6",
+    "version": "24.90.0.3",
+    "date": "25/10/2026",
+    "path": "/933046/WiFi-24.90.0-Driver64-Win10-Win11.zip",
+    "bytes": 64545271,
+    "sha256": "59e0310f2068530e9df5cbe0c440478c69e67b974785b12f66d256616c9cb125"
+  },
+  {
+    "family": "bluetooth",
+    "version": "24.80.0.2",
+    "date": "01/09/2026",
+    "path": "/d/msdownload/update/driver/drvs/2026/09/8e1accf9-a9d7-40a6-b52f-40bbc15558ff_57b0d89c37a6e3d7dcd41189c4d2ad573c5090b8.cab",
+    "bytes": 1661315,
+    "sha256": "818bf2eb81d3d83b19f46705ec2c57c436cd8799e846e0f78cc8ef780018f63a"
+  },
+  {
+    "family": "ethernet",
+    "version": "12.19.2.69",
+    "date": "28/06/2026",
+    "path": "/d/msdownload/update/driver/drvs/2026/10/ed9e2c55-ef69-4fd2-b58b-3d6a285e5e33_5a1c4f057b2fb26735579312e1cb773ded31cc9f.cab",
+    "bytes": 286793,
+    "sha256": "b4d8f496796667bfedc2fe196485904b37cfa0b3242b259c13ffa1e65cfe7fcf"
+  },
+  {
+    "family": "mei",
+    "version": "2603.9.4.0",
+    "date": "13/01/2026",
+    "path": "/d/msdownload/update/driver/drvs/2026/03/ffe82eba-2531-40f6-a481-f8e98b9b884c_346cff88ac6e0f0ab04ca3052d7a9487987bae88.cab",
+    "bytes": 242265,
+    "sha256": "4b850fd3d97206a97b4bd39cce5511dde94c25376328bff86601804fcf3c1899"
+  },
+  {
+    "family": "gpu",
+    "version": "32.0.15.8278",
+    "date": "25/06/2026",
+    "path": "/Windows/582.78/582.78-desktop-win10-win11-64bit-international-dch-whql.exe",
+    "bytes": 912739352,
+    "sha256": "b1e687cc29392de4338831fab23d66b4a331fb2ee0f4ca1e4901d38fd48e8dae"
+  },
+  {
+    "family": "audio",
+    "version": "1.4.5.7",
+    "date": "01/12/2025",
+    "path": "/Windows/582.78/582.78-desktop-win10-win11-64bit-international-dch-whql.exe",
+    "bytes": 912739352,
+    "sha256": "b1e687cc29392de4338831fab23d66b4a331fb2ee0f4ca1e4901d38fd48e8dae"
+  },
+  {
+    "family": "vad",
+    "version": "4.65.0.3",
+    "date": "28/02/2024",
+    "path": "/Windows/582.78/582.78-desktop-win10-win11-64bit-international-dch-whql.exe",
+    "bytes": 912739352,
+    "sha256": "b1e687cc29392de4338831fab23d66b4a331fb2ee0f4ca1e4901d38fd48e8dae"
+  }
+]
