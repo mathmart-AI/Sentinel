@@ -7,6 +7,9 @@ mod inventory;
 mod optimization;
 mod protection;
 mod registry;
+pub(crate) use registry::options;
+#[cfg(not(test))]
+pub(crate) use registry::save_options;
 mod release;
 mod servicing;
 #[cfg(test)]
@@ -164,15 +167,21 @@ pub fn open(target: crate::Destination) -> Result<(), String> {
 
 pub fn worker(args: &[String]) -> Result<(), String> {
     let _com = Apartment::new(COINIT_MULTITHREADED)?;
-    let _lock = lock(w!("Global\\SentinelMaintenance5-Operation"))?;
     elevation::worker(args)
+}
+
+#[cfg(not(test))]
+pub fn session() -> Option<bool> {
+    elevation::status()
 }
 
 pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
     let _com = Apartment::new(
         if matches!(
             job,
-            Job::Admin(_)
+            Job::Connect
+                | Job::InstallRelease(_)
+                | Job::Admin(_)
                 | Job::UpdateAll { .. }
                 | Job::UpdateSelected { .. }
                 | Job::RepairAll { .. }
@@ -184,6 +193,7 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
     )?;
     let mut out = ResultSet::default();
     match job {
+        Job::Connect => elevation::connect(progress)?,
         Job::Overview => {
             use crate::health::Area;
             progress("Matériel, Windows et stockage".into());
@@ -217,70 +227,47 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
             if let Err(e) = updates::history(&mut out) {
                 out.push(Level::Info, "Historique Windows indisponible", err(e));
             }
+            progress("Applications · inventaire des logiciels déclarés à Windows".into());
+            registry::software(&mut out);
             if let Err(e) = winget::search(&mut out, progress) {
                 out.push(Level::Warning, "Applications · WinGet", e);
             }
             release::check(&mut out, progress);
         }
-        Job::FetchRelease(expected) => release::fetch(expected, &mut out, progress)?,
+        Job::CheckRelease => release::check(&mut out, progress),
+        Job::FetchRelease(expected) | Job::InstallRelease(expected) => release::fetch(
+            expected,
+            matches!(job, Job::InstallRelease(_)),
+            &mut out,
+            progress,
+        )?,
         Job::UpdateAll { keys, apps } => {
-            if !keys.is_empty() {
-                // Cancellation or a failed handshake must stop the entire batch.
-                out = elevation::run(&AdminTask::InstallAll(keys.clone()), progress)?;
+            if let Some(options) = apps
+                && let Err(e) = winget::install(None, *options, &mut out, progress)
+            {
+                out.error("Applications · WinGet", e);
             }
-            if let Some(options) = apps {
-                if out.restart {
-                    out.push(
-                        Level::Warning,
-                        "Applications différées",
-                        "Vérifiez Windows et relancez une recherche avant de poursuivre.",
-                    );
-                } else if let Err(e) = winget::upgrade(*options, &mut out, progress) {
-                    out.error("Applications · WinGet", e);
-                }
-            }
+            install_system(keys, true, &mut out, progress)?;
         }
         Job::UpdateSelected { keys, packages } => {
-            if !keys.is_empty() {
-                out = elevation::run(&AdminTask::Install(keys.clone()), progress)?;
+            if !packages.is_empty()
+                && let Err(e) =
+                    winget::install(Some(packages), Default::default(), &mut out, progress)
+            {
+                out.error("Applications · WinGet", e);
             }
-            if !packages.is_empty() {
-                if out.restart {
-                    out.push(
-                        Level::Warning,
-                        "Applications différées",
-                        "Contrôlez l’état de Windows avant de reprendre.",
-                    );
-                } else if let Err(e) = winget::selected(packages, &mut out, progress) {
-                    out.error("Applications · WinGet", e);
-                }
-            }
+            install_system(keys, false, &mut out, progress)?;
         }
-        Job::RepairAll {
-            quick_scan,
-            preferences,
-        } => {
+        Job::RepairAll { quick_scan } => {
             out = elevation::run(
                 &AdminTask::RepairAll {
                     quick_scan: *quick_scan,
                 },
                 progress,
             )?;
-            if !preferences.is_empty() {
-                if out.restart || out.level() >= Level::Error {
-                    out.push(
-                        Level::Warning,
-                        "Préférences différées",
-                        "Vérifiez le résultat des réparations avant de poursuivre.",
-                    );
-                } else {
-                    progress("Préférences du compte · sauvegarde et vérification".into());
-                    registry::apply_preferences(&mut out, preferences);
-                }
-            }
         }
         Job::Protection => protection::audit(&mut out),
-        Job::Registry | Job::PlanRepairs => {
+        Job::Registry => {
             progress("Stratégies de sécurité et préférences du compte".into());
             registry::audit(&mut out);
         }
@@ -297,6 +284,7 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
             inventory::tuning(&mut out);
         }
         Job::ReadProfiles => {
+            registry::preferences(&mut out);
             let env = optimization::WindowsProfile.inspect()?;
             out.push(
                 Level::Info,
@@ -307,6 +295,7 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
             inventory::profile_overview(&mut out);
         }
         Job::Apply(plan) => {
+            registry::preferences(&mut out);
             let mut backend = optimization::WindowsProfile;
             profiles::apply(&mut backend, plan)?;
             out.push(Level::Ok,plan.profile.name(), "Les réglages ont été relus et vérifiés. Relancez vos jeux pour prendre en compte les changements.");
@@ -343,9 +332,44 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
     Ok(out)
 }
 
+fn install_system(
+    keys: &[String],
+    automatic: bool,
+    out: &mut ResultSet,
+    progress: &Progress,
+) -> Result<(), String> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    if out.restart {
+        out.push(
+            Level::Warning,
+            "Windows et pilotes différés",
+            format!("{} offre(s) à reprendre après redémarrage.", keys.len()),
+        );
+        return Ok(());
+    }
+    let task = if automatic {
+        AdminTask::InstallAll(keys.to_vec())
+    } else {
+        AdminTask::Install(keys.to_vec())
+    };
+    match elevation::run(&task, progress) {
+        Ok(mut result) => {
+            out.restart |= result.restart;
+            out.findings.append(&mut result.findings);
+        }
+        Err(e) => out.error(task.title(), e),
+    }
+    Ok(())
+}
+
 fn elevated(task: &AdminTask, progress: &Progress) -> ResultSet {
     let mut result = ResultSet::default();
     let action = match task {
+        AdminTask::Applications { keys, options } => {
+            winget::elevated(keys, *options, &mut result, progress)
+        }
         AdminTask::Diagnostics => {
             protection::advanced(&mut result, progress);
             if let Err(e) = events::audit(&mut result, progress) {

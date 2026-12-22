@@ -169,6 +169,33 @@ impl Driver {
 }
 
 impl Offer {
+    pub fn active_on(&self, devices: &[Device]) -> bool {
+        self.related(devices).any(|device| {
+            device.problem == Some(0)
+                && device.signed == Some(true)
+                && Some(device.version.as_str()) == self.target_version()
+        })
+    }
+
+    /// Keep operations requiring an online connection ahead of device resets.
+    /// Local INF packages are staged separately before any device is changed.
+    pub fn install_order(&self) -> u8 {
+        let Some(driver) = &self.driver else {
+            return 0;
+        };
+        let network = driver
+            .targets()
+            .any(|(class, _, _)| crate::drivers::group(class) == "Réseau");
+        match (network, self.supplement) {
+            (false, None) => 1,
+            (false, Some(crate::drivers::Family::Bluetooth)) => 3,
+            (false, _) => 2,
+            (true, None) => 4,
+            (true, Some(crate::drivers::Family::Ethernet)) => 6,
+            (true, _) => 5,
+        }
+    }
+
     pub fn blocked(&self) -> Option<&str> {
         if self.id.is_empty() || self.revision < 0 || self.title.trim().is_empty() {
             return Some(self.caution.as_deref().unwrap_or("Identité incomplète"));
@@ -374,6 +401,19 @@ impl Conflicts {
 #[cfg(test)]
 pub fn resolve(offers: &[Offer], keys: &[String]) -> Result<Vec<usize>, String> {
     resolve_for_devices(offers, keys, &[])
+}
+
+/// A disappeared offer should not discard the rest of the batch. Keep the
+/// single, unchanged fingerprints; still reject duplicate or conflicting
+/// survivors through the normal resolver.
+pub fn remaining_keys(offers: &[Offer], keys: &[String]) -> Result<Vec<String>, String> {
+    validate_keys(keys)?;
+    let catalogue: HashSet<_> = offers.iter().map(Offer::key).collect();
+    Ok(keys
+        .iter()
+        .filter(|k| catalogue.contains(*k))
+        .cloned()
+        .collect())
 }
 
 pub fn resolve_for_devices(

@@ -244,13 +244,30 @@ fn sidebar(app: &App) -> View<'_> {
             );
         list = list.push(nav);
     }
-    let footer = column![
+    let rights: View<'_> = if let Some(same) = app.admin {
         row![
             icon(Icon::Shield, MINT, 16),
-            text("Session locale").color(PALE).size(13)
+            text(if same {
+                "Droits actifs"
+            } else {
+                "Droits Windows"
+            })
+            .color(PALE)
+            .size(13)
         ]
         .spacing(8)
-        .align_y(Center),
+        .align_y(Center)
+        .into()
+    } else {
+        action(
+            "Activer les droits",
+            (app.busy.is_none() && app.confirmation.is_none())
+                .then_some(Message::Request(Job::Connect)),
+            false,
+        )
+    };
+    let footer = column![
+        rights,
         text(concat!("Sentinel   ·   v", env!("CARGO_PKG_VERSION")))
             .size(12)
             .color(color!(0x91acc7))
@@ -503,7 +520,7 @@ fn home(app: &App) -> View<'_> {
         row![
             heading("Vue d’ensemble", "Bilan et entretien du PC."),
             space::horizontal(),
-            go("Tout corriger", Message::Request(Job::PlanRepairs))
+            go("Tout corriger", Message::Repair)
         ]
         .align_y(Center),
         container(hero).padding([23, 26]).style(|_| surface(
@@ -777,14 +794,31 @@ fn updates(app: &App) -> View<'_> {
                 ]
                 .spacing(5)
                 .width(Fill),
-                go(
-                    "Télécharger le Setup",
+                light(
+                    "Télécharger",
                     Message::Request(Job::FetchRelease(release.clone()))
+                ),
+                go(
+                    "Mettre à jour Sentinel",
+                    Message::Request(Job::InstallRelease(release.clone()))
                 )
             ]
             .align_y(Center)
             .spacing(10),
         ));
+    } else {
+        body = body.push(
+            row![
+                note(concat!("Sentinel · v", env!("CARGO_PKG_VERSION"))),
+                space::horizontal(),
+                light(
+                    "Vérifier la version de Sentinel",
+                    Message::Request(Job::CheckRelease)
+                )
+            ]
+            .spacing(8)
+            .align_y(Center),
+        );
     }
     if let Some(entry) = app.last.get(&Page::Updates) {
         if entry.task != Job::Search.title() {
@@ -818,7 +852,7 @@ fn updates(app: &App) -> View<'_> {
             }
         }
     }
-    if app.offers.is_none() && app.applications.is_none() {
+    if app.offers.is_none() && app.applications.is_none() && app.software.is_empty() {
         return body.push(card(column![
             label("Pilotes, système et applications"),
             note("Actualisez le catalogue pour comparer les versions et préparer une installation."),
@@ -842,6 +876,53 @@ fn updates(app: &App) -> View<'_> {
     );
     let is_apps = app.category == Category::Apps;
     let drivers = app.category == Category::Drivers;
+    if is_apps {
+        body = body.push(
+            row![
+                action(
+                    format!("Offres WinGet · {apps}"),
+                    Some(Message::ShowSoftware(false)),
+                    !app.show_software
+                ),
+                action(
+                    format!("Inventaire Windows · {}", app.software.len()),
+                    Some(Message::ShowSoftware(true)),
+                    app.show_software
+                )
+            ]
+            .spacing(8),
+        );
+        if app.show_software {
+            body = body.push(text_input("Rechercher un logiciel, un éditeur ou une version",&app.update_query)
+                .padding(10).size(14).on_input(Message::SearchUpdates))
+                .push(note("Logiciels de bureau déclarés dans Windows, y compris ceux sans offre WinGet. Cette liste ne permet pas de conclure qu’ils sont à jour."));
+            let mut rows = column![].spacing(12);
+            let mut found = 0;
+            for item in app.software.iter().filter(|s| s.matches(&app.update_query)) {
+                rows = rows.push(
+                    row![
+                        column![label(&*item.name), note(&*item.publisher)]
+                            .width(Length::FillPortion(3))
+                            .spacing(3),
+                        container(note(if item.version.is_empty() {
+                            "Version inconnue"
+                        } else {
+                            &item.version
+                        }))
+                        .width(Length::FillPortion(2))
+                    ]
+                    .spacing(12)
+                    .align_y(Center),
+                );
+                found += 1;
+            }
+            return body
+                .push(label(format!("{found} résultat(s)")))
+                .push(container(scrollable(card(rows))).max_height(500))
+                .into();
+        }
+        body = body.push(note("Seules les offres détectées par WinGet sont listées ici. L’inventaire Windows inclut aussi les logiciels sans mise à jour connue."));
+    }
     let selected = app
         .selection()
         .iter()
@@ -978,7 +1059,11 @@ fn updates(app: &App) -> View<'_> {
         if apps > 0 {
             body = body.push(container(scrollable(card(table))).max_height(500));
         }
-        return body.push(note("WinGet ne couvre pas tous les logiciels. Les lignes ambiguës ne sont pas sélectionnables. Le lot complet est recalculé par WinGet.")).into();
+        return body
+            .push(note(
+                "WinGet ne couvre pas tous les logiciels. Les offres ambiguës restent hors du lot.",
+            ))
+            .into();
     }
     let reasons = crate::catalog::exclusions(offers, devices);
     let mut groups = std::collections::BTreeMap::new();
@@ -1062,7 +1147,11 @@ fn updates(app: &App) -> View<'_> {
             let (status, tone) = if reason.is_some() {
                 ("Hors lot", WARM)
             } else if offer.optional {
-                ("Facultative", TEAL)
+                if app.options.optional {
+                    ("Facultative incluse", TEAL)
+                } else {
+                    ("Hors lot · profil", MUTED)
+                }
             } else {
                 ("Recommandée", TEAL)
             };
@@ -1127,7 +1216,7 @@ fn protection(app: &App) -> View<'_> {
             row![
                 scan(
                     "Analyse rapide",
-                    "Examine les zones les plus exposées de Windows.",
+                    "Actualise les signatures et examine les zones exposées. Defender peut isoler les menaces.",
                     Scan::Quick
                 ),
                 scan(
@@ -1156,15 +1245,42 @@ fn profiles(app: &App) -> View<'_> {
             "Profils d’optimisation",
             "Les réglages s’appliquent à votre compte. Une sauvegarde conserve votre état initial."
         ),
-        light("Relire les réglages", Message::Request(Job::ReadProfiles)),
+        light(
+            "Actualiser les profils",
+            Message::Request(Job::ReadProfiles)
+        ),
     ]
     .spacing(14);
     let readings = app.last.get(&Page::Profiles);
+    let mut prefs = column![
+        label("Options de maintenance"),
+        note("Enregistrées pour ce compte. Elles s’appliquent aux prochains lots, indépendamment du profil de jeu."),
+        checkbox(app.options.optional).label("Inclure les mises à jour facultatives compatibles").text_size(14).on_toggle(Message::Optional),
+        checkbox(app.options.apps.unknown).label("Inclure les versions inconnues (réinstallation possible)").text_size(14).on_toggle(Message::Unknown),
+        checkbox(app.options.apps.pinned).label("Inclure les applications épinglées sans blocage strict").text_size(14).on_toggle(Message::Pinned),
+        checkbox(app.options.quick_scan).label("Inclure l’analyse rapide dans « Tout corriger »").text_size(14).on_toggle(Message::QuickScan),
+    ].spacing(10);
+    for change in &app.preferences {
+        prefs = prefs.push(
+            row![
+                column![
+                    note(change.setting.label()),
+                    label(change.setting.describe(change.before.current))
+                ]
+                .spacing(3)
+                .width(Fill),
+                light(change.title(), Message::Request(Job::Preference(*change)))
+            ]
+            .spacing(10)
+            .align_y(Center),
+        );
+    }
+    let options = card(prefs);
     let Some(env) = &app.environment else {
         if let Some(entry) = readings {
             body = body.push(report(entry));
         }
-        return body.into();
+        return body.push(options).into();
     };
     let selected = app.selected_profile();
     let tab = |p: Profile| action(p.name(), Some(Message::SetProfile(p)), selected == p);
@@ -1249,6 +1365,7 @@ fn profiles(app: &App) -> View<'_> {
         Err(e) => content = content.push(note(e)),
     }
     body=body.push(card(content)).push(note("Les stratégies d’entreprise peuvent primer sur ces réglages. Les performances dépendent du jeu et du matériel."));
+    body = body.push(options);
     if let Some(entry) = readings {
         body = body
             .push(label("Charge du PC et démarrage"))
@@ -1285,7 +1402,7 @@ fn diagnostics(app: &App) -> View<'_> {
             panel(
                 "Registre et sécurité",
                 format!(
-                    "{} réglages du PC et du compte. Corrections réversibles sur demande.",
+                    "{} réglages du PC et du compte. Préférences modifiables dans Profils.",
                     crate::checks::SECURITY.len()
                 ),
                 "Vérifier le registre",
@@ -1345,22 +1462,12 @@ fn diagnostic_results<'a>(app: &'a App, entry: &'a Entry) -> View<'a> {
             ));
         }
     }
-    let mut actions = row![
-        go("Tout corriger", Message::Request(Job::PlanRepairs)),
+    let actions = row![
+        go("Tout corriger", Message::Repair),
         light("Nouveau diagnostic", Message::DiagnosticsMenu)
     ]
     .spacing(10);
-    if !app.preferences.is_empty() {
-        actions = actions.push(light(
-            if app.show_preferences {
-                "Masquer les préférences".into()
-            } else {
-                format!("Préférences du compte · {}", app.preferences.len())
-            },
-            Message::TogglePreferences,
-        ));
-    }
-    let mut body = column![
+    let body = column![
         row![
             text(&*entry.task).font(BOLD).size(25).color(INK),
             space::horizontal(),
@@ -1371,21 +1478,6 @@ fn diagnostic_results<'a>(app: &'a App, entry: &'a Entry) -> View<'a> {
         actions,
     ]
     .spacing(13);
-    if app.show_preferences && !app.preferences.is_empty() {
-        let mut prefs = column![label("Préférences du compte"),
-                note("Chaque changement demande confirmation. Une valeur absente suit les réglages Windows.")].spacing(10);
-        for change in &app.preferences {
-            prefs = prefs.push(
-                row![
-                    container(note(change.setting.describe(change.before.current))).width(Fill),
-                    light(change.title(), Message::Request(Job::Preference(*change)))
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
-        }
-        body = body.push(card(prefs));
-    }
     let mut results = column![
         row![
             text_input(
@@ -1434,7 +1526,7 @@ fn maintenance(app: &App) -> View<'_> {
         row![
             heading("Entretien", "Windows, fichiers temporaires et stockage."),
             space::horizontal(),
-            go("Tout corriger", Message::Request(Job::PlanRepairs))
+            go("Tout corriger", Message::Repair)
         ]
         .align_y(Center)
     ]
@@ -1575,6 +1667,11 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
     .spacing(16);
     let mut details = column![].spacing(12);
     match job {
+        Job::InstallRelease(release) => {
+            details = details.push(label(release.file()))
+                .push(note("Sentinel vérifie le Setup officiel de GitHub (taille et SHA-256), ouvre l’assistant Windows puis se ferme. Terminez l’installation et rouvrez Sentinel depuis le menu Démarrer."))
+                .push(note("Windows peut demander une autorisation distincte pour ce Setup et afficher « Éditeur inconnu ». Aucun redémarrage automatique."));
+        }
         Job::FetchRelease(release) => {
             details=details.push(label(release.file()))
                 .push(note("Depuis la publication officielle GitHub. Sentinel vérifie la taille et l’empreinte SHA-256 puis enregistre le Setup dans Téléchargements. Fermez Sentinel avant de lancer le fichier."))
@@ -1589,7 +1686,7 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                 .push(note(if change.before.backup.is_some() {
                     "La valeur d’origine sera rétablie. Si elle était absente, seule la valeur créée par Sentinel sera retirée."
                 } else {
-                    "L’état d’origine sera sauvegardé et vérifié avant l’écriture. Vous pourrez le rétablir dans Diagnostics → Registre."
+                    "L’état d’origine sera sauvegardé et vérifié avant l’écriture. Vous pourrez le rétablir dans Profils."
                 }))
                 .push(note("La préférence peut nécessiter de rouvrir votre session. Une stratégie d’entreprise peut primer."));
         }
@@ -1603,46 +1700,10 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                     .push(label(preview.describe()));
             }
         }
-        Job::RepairAll {
-            quick_scan,
-            preferences,
-        } => {
-            details = details
-                .push(badge("Autorisation administrateur", BLUE))
-                .push(note(
-                    AdminTask::RepairAll {
-                        quick_scan: *quick_scan,
-                    }
-                    .explanation(),
-                ))
-                .push(
-                    checkbox(*quick_scan)
-                        .label("Ajouter l’analyse rapide Microsoft Defender")
-                        .text_size(15)
-                        .on_toggle(Message::QuickScan),
-                )
-                .push(note(
-                    "Defender peut mettre des éléments en quarantaine selon vos règles Windows.",
-                ));
-            if !app.repair_options.is_empty() {
-                details = details.push(
-                    checkbox(!preferences.is_empty())
-                        .label("Appliquer les préférences réversibles de ce compte")
-                        .text_size(15)
-                        .on_toggle(Message::RepairPreferences),
-                );
-                for change in &app.repair_options {
-                    details = details.push(note(format!(
-                        "{} → {}",
-                        change.setting.describe(change.before.current),
-                        change.setting.describe(change.after)
-                    )));
-                }
-                details = details.push(note(
-                    "Sauvegarde avant écriture. Restauration dans Diagnostics → Registre.",
-                ));
-            }
-            details = details.push(note("Ce lot ne supprime pas de caches, ne modifie ni le BIOS ni les stratégies de sécurité et ne répare pas les pannes matérielles. Les mises à jour ont leur propre bouton."));
+        Job::RepairAll { quick_scan } => {
+            details = details.push(note(AdminTask::RepairAll { quick_scan:*quick_scan }.explanation()))
+                .push(note(if *quick_scan { "Analyse rapide incluse. Defender peut mettre les menaces en quarantaine." } else { "Analyse rapide désactivée dans Profils." }))
+                .push(note("Aucun changement des préférences du compte, des caches ou des stratégies de sécurité. Les mises à jour ont leur propre bouton."));
         }
         Job::UpdateSelected { keys, packages } => {
             if !keys.is_empty() {
@@ -1682,9 +1743,8 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
             }
             if let Some(options) = apps {
                 details = details.push(label("Applications · WinGet"))
-                    .push(note("Toutes les mises à jour applicables des sources configurées, y compris les nouvelles offres depuis la recherche. Fermez vos applications. Des installateurs peuvent demander votre autorisation."))
-                    .push(checkbox(options.unknown).label("Versions inconnues · réinstallation possible").text_size(14).on_toggle(Message::Unknown))
-                    .push(checkbox(options.pinned).label("Applications épinglées hors blocages stricts").text_size(14).on_toggle(Message::Pinned));
+                    .push(note("Mises à jour identifiées et revérifiées, y compris les nouvelles offres trouvées en cours de lot. Fermez vos logiciels avant de lancer le lot."))
+                    .push(note(format!("Versions inconnues : {} · Épinglages non bloquants : {} · Options dans Profils.",if options.unknown {"incluses"} else {"exclues"}, if options.pinned {"inclus"} else {"exclus"})));
             }
         }
         Job::Apply(plan) => {

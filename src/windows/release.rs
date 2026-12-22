@@ -41,6 +41,7 @@ pub(super) fn check(out: &mut ResultSet, progress: &Progress) {
 
 pub(super) fn fetch(
     expected: &Release,
+    install: bool,
     out: &mut ResultSet,
     progress: &Progress,
 ) -> Result<(), String> {
@@ -52,7 +53,26 @@ pub(super) fn fetch(
         .filter(|v| v == expected)
         .ok_or("La version disponible a changé. Actualisez.")?;
     let folder = known_folder(&FOLDERID_Downloads)?;
-    download(&release, &folder, progress)?;
+    crate::cleanup::safe_directory(&folder).map_err(err)?;
+    let path = folder.join(release.file());
+    if !path.try_exists().map_err(err)? {
+        download(&release, &folder, progress)?;
+    }
+    let _guard = verified_file(&path, &release)?;
+    if install {
+        progress("Ouverture de l’assistant de mise à jour".into());
+        launch(&path)?;
+        out.setup_launched = true;
+        out.push(
+            Level::Info,
+            "Assistant ouvert",
+            format!(
+                "Setup {} vérifié. Terminez l’installation dans l’assistant.",
+                release.version
+            ),
+        );
+        return Ok(());
+    }
     out.push(
         Level::Ok,
         "Setup vérifié",
@@ -62,6 +82,82 @@ pub(super) fn fetch(
             release.sha256
         ),
     );
+    Ok(())
+}
+
+// Launch only via the desktop shell, never through the elevated worker.
+// Keep a non-shareable-for-write/delete handle through ShellExecuteEx.
+// Recheck even a pre-existing, identically named file, including its MOTW.
+fn verified_file(path: &std::path::Path, expected: &Release) -> Result<std::fs::File, String> {
+    use ::windows::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
+    use std::{io::Read, os::windows::fs::OpenOptionsExt};
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .share_mode(FILE_SHARE_READ.0)
+        .open(path)
+        .map_err(err)?;
+    let meta = file.metadata().map_err(err)?;
+    let invalid = "Setup existant non vérifiable. Aucun lancement ni écrasement. Vérifiez le dossier Téléchargements.";
+    if !meta.is_file() || crate::cleanup::is_link(&meta) || meta.len() != expected.bytes {
+        return Err(invalid.into());
+    }
+    let mut hash = Sha256::new();
+    if std::io::copy(&mut file, &mut hash).map_err(err)? != expected.bytes
+        || format!("{:x}", hash.finalize()) != expected.sha256
+    {
+        return Err(invalid.into());
+    }
+    let mut zone = path.as_os_str().to_os_string();
+    zone.push(":Zone.Identifier");
+    let mut content = String::new();
+    std::fs::File::open(zone)
+        .and_then(|f| f.take(4096).read_to_string(&mut content))
+        .map_err(|_| invalid)?;
+    if content.lines().next() != Some("[ZoneTransfer]")
+        || content
+            .lines()
+            .filter(|l| l.starts_with("ZoneId="))
+            .collect::<Vec<_>>()
+            != ["ZoneId=3"]
+    {
+        return Err(invalid.into());
+    }
+    Ok(file)
+}
+
+fn launch(path: &std::path::Path) -> Result<(), String> {
+    use ::windows::{
+        Win32::{
+            Foundation::CloseHandle,
+            UI::{
+                Shell::{
+                    SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+                },
+                WindowsAndMessaging::SW_SHOWNORMAL,
+            },
+        },
+        core::{HSTRING, PCWSTR, w},
+    };
+    let setup = HSTRING::from(path.as_os_str());
+    let system = HSTRING::from(super::system_dir()?.as_os_str());
+    let mut launch = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("open"),
+        lpFile: PCWSTR(setup.as_ptr()),
+        lpDirectory: PCWSTR(system.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe {
+        ShellExecuteExW(&mut launch)
+            .map_err(|e| format!("Lancement annulé ou refusé par Windows · {e}"))?;
+        if launch.hProcess.is_invalid() {
+            return Err("Ouverture de l’assistant non confirmée.".into());
+        }
+        let _ = CloseHandle(launch.hProcess);
+    }
     Ok(())
 }
 

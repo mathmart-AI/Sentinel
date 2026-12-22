@@ -51,9 +51,10 @@ pub enum Message {
     DiagnosticsFilter(String),
     DiagnosticsIssues(bool),
     DiagnosticsMenu,
-    TogglePreferences,
+    Repair,
     Category(Category),
     SearchUpdates(String),
+    ShowSoftware(bool),
     SelectPackage(String, bool),
     InstallSelected,
     SelectGroup(&'static str, bool),
@@ -66,7 +67,7 @@ pub enum Message {
     Unknown(bool),
     Pinned(bool),
     QuickScan(bool),
-    RepairPreferences(bool),
+    Optional(bool),
     Clear,
     DevicePage(usize),
     Tick,
@@ -78,6 +79,8 @@ pub enum Message {
 
 #[derive(Default)]
 pub struct App {
+    /// None: no worker, Some(false): a different account authorised Windows only.
+    pub admin: Option<bool>,
     pub page: Page,
     pub busy: Option<Job>,
     pub step: String,
@@ -92,15 +95,16 @@ pub struct App {
     pub issues_only: bool,
     pub diagnostics_filter: String,
     pub diagnostics_issues: bool,
-    pub show_preferences: bool,
     pub preferences: Vec<crate::preferences::Change>,
     pub device_page: usize,
     pub category: Category,
     pub devices: Option<Vec<Device>>,
     pub offers: Option<Vec<Offer>>,
     pub applications: Option<crate::winget::Preview>,
+    pub software: Vec<crate::winget::Software>,
+    pub show_software: bool,
     pub release: Option<crate::release::Release>,
-    pub repair_options: Vec<crate::preferences::Change>,
+    pub options: crate::preferences::Options,
     pub environment: Option<Environment>,
     pub profile: Option<Profile>,
     pub cleanup: Option<Preview>,
@@ -117,7 +121,7 @@ pub struct App {
 
 pub fn run() -> iced::Result {
     let rgba = include_bytes!(concat!(env!("OUT_DIR"), "/icon.rgba")).to_vec();
-    iced::application(App::new, App::update, App::view)
+    iced::application(App::boot, App::update, App::view)
         .default_font(crate::ui::BODY)
         .title("Sentinel   ·   Maintenance Windows")
         .window(window::Settings {
@@ -186,9 +190,24 @@ fn work(job: &Job, progress: &crate::model::Progress) -> Result<ResultSet, Strin
         progress("Nouvelle recherche après installation".into());
         match crate::windows::execute(&Job::Search, progress) {
             Ok(after) => {
+                if !result.app_targets.is_empty() {
+                    let summary = after
+                        .applications
+                        .as_ref()
+                        .map(|p| p.summary(&result.app_targets))
+                        .unwrap_or_else(|| {
+                            Finding::new(
+                                Level::Warning,
+                                "Applications non vérifiées",
+                                "WinGet inaccessible pendant le contrôle final.",
+                            )
+                        });
+                    result.findings.insert(0, summary);
+                }
                 result.restart |= after.restart;
                 result.devices = after.devices;
                 result.offers = after.offers;
+                result.software = after.software;
                 result.applications = after.applications;
                 result.release = after.release;
                 result
@@ -211,10 +230,38 @@ fn work(_: &Job, _: &crate::model::Progress) -> Result<ResultSet, String> {
 }
 
 impl App {
+    fn pending_review(&self) -> bool {
+        self.entries
+            .iter()
+            .find(|e| {
+                matches!(
+                    e.task.as_str(),
+                    "Tout mettre à jour"
+                        | "Installer la sélection"
+                        | "Installation des mises à jour"
+                        | "Recherche des mises à jour"
+                )
+            })
+            .is_some_and(|e| e.restart && e.task != Job::Search.title())
+    }
+
+    fn boot() -> (Self, Task<Message>) {
+        let mut app = Self::new();
+        let task = if cfg!(all(windows, not(test))) {
+            app.start(Job::Connect)
+        } else {
+            Task::none()
+        };
+        (app, task)
+    }
+
     fn new() -> Self {
         #[cfg(windows)]
         {
-            let mut app = Self::default();
+            let mut app = Self {
+                options: crate::windows::options(),
+                ..Self::default()
+            };
             match archive().and_then(|dir| {
                 app.archive = Some(dir.clone());
                 history::read(&dir).map_err(|e| e.to_string())
@@ -325,7 +372,7 @@ impl App {
         offers
             .iter()
             .zip(reasons)
-            .filter(|(_, reason)| reason.is_none())
+            .filter(|(o, reason)| reason.is_none() && (self.options.optional || !o.optional))
             .map(|(offer, _)| offer.key())
             .collect()
     }
@@ -374,31 +421,27 @@ impl App {
     }
 
     fn validate(&self, job: &Job) -> Result<(), String> {
+        if cfg!(all(windows, not(test))) && self.admin.is_none() && job.needs_admin() {
+            return Err("Session en lecture seule. Cliquez sur « Activer les droits » dans la barre latérale pour autoriser la maintenance.".into());
+        }
         if let Job::Admin(admin) = job {
             admin.validate()?;
         }
         match job {
-            Job::FetchRelease(v)
+            Job::FetchRelease(v) | Job::InstallRelease(v)
                 if self.page != Page::Updates || self.release.as_ref() != Some(v) =>
             {
                 return Err("Actualisez les versions de Sentinel.".into());
             }
-            Job::Admin(AdminTask::InstallAll(_) | AdminTask::RepairAll { .. }) => {
+            Job::Admin(
+                AdminTask::InstallAll(_)
+                | AdminTask::Applications { .. }
+                | AdminTask::RepairAll { .. },
+            ) => {
                 return Err("Passez par l’aperçu du lot.".into());
             }
-            Job::PlanRepairs | Job::RepairAll { .. } if self.restart => {
+            Job::RepairAll { .. } if self.restart => {
                 return Err("Redémarrez avant d’appliquer les corrections.".into());
-            }
-            Job::RepairAll { preferences, .. } => {
-                if !preferences.is_empty()
-                    && (preferences != &self.repair_options
-                        || preferences.iter().any(|change| {
-                            change.before.backup.is_some()
-                                || change.after != Some(change.setting.target())
-                        }))
-                {
-                    return Err("Refaites l’aperçu des corrections.".into());
-                }
             }
             Job::UpdateAll { keys, apps } => {
                 if self.restart {
@@ -451,11 +494,9 @@ impl App {
                 );
             }
             Job::Preference(change)
-                if self.page != Page::Diagnostics || !self.preferences.contains(change) =>
+                if self.page != Page::Profiles || !self.preferences.contains(change) =>
             {
-                return Err(
-                    "Relancez l’audit du registre avant de corriger cette préférence.".into(),
-                );
+                return Err("Actualisez les préférences dans Profils.".into());
             }
             Job::Admin(AdminTask::Install(keys)) => {
                 if self.restart {
@@ -504,7 +545,7 @@ impl App {
         self.started = Some(std::time::Instant::now());
         self.previous_steps.clear();
         self.notice = None;
-        if !matches!(job, Job::PlanRepairs) {
+        if !matches!(job, Job::Connect) {
             self.last.remove(&self.page);
         }
         if self.page == Page::Maintenance
@@ -518,11 +559,9 @@ impl App {
         {
             self.store = None;
         }
-        if self.page == Page::Diagnostics && !matches!(job, Job::PlanRepairs) {
+        if self.page == Page::Diagnostics {
             self.diagnostics_filter.clear();
             self.diagnostics_issues = false;
-            self.show_preferences = false;
-            self.preferences.clear();
         }
         if matches!(
             job,
@@ -546,6 +585,8 @@ impl App {
             | Job::UpdateSelected { .. } => {
                 self.offers = None;
                 self.applications = None;
+                self.software.clear();
+                self.show_software = false;
                 self.release = None;
                 self.selected.clear();
                 self.selected_apps.clear();
@@ -561,12 +602,10 @@ impl App {
             _ => (),
         }
         let (send, stream) = mpsc::unbounded();
-        let archive = self.archive.clone().filter(|_| {
-            !matches!(
-                job,
-                Job::PlanRepairs | Job::ReadProfiles | Job::PreviewCleanup
-            )
-        });
+        let archive = self
+            .archive
+            .clone()
+            .filter(|_| !matches!(job, Job::Connect | Job::ReadProfiles | Job::PreviewCleanup));
         let launch = std::thread::Builder::new()
             .name("sentinel-operation".into())
             .spawn(move || {
@@ -611,42 +650,45 @@ impl App {
         let Some(job) = self.busy.take() else {
             return;
         };
-        if matches!(job, Job::PlanRepairs) {
+        #[cfg(all(windows, not(test)))]
+        {
+            self.admin = crate::windows::session();
+        }
+        if job == Job::Connect {
             self.step.clear();
             self.started = None;
             self.previous_steps.clear();
-            self.consent = false;
-            self.repair_options = result
-                .preferences
-                .into_iter()
-                .filter(|change| {
-                    change.before.backup.is_none() && change.after == Some(change.setting.target())
-                })
-                .collect();
-            if result.findings.iter().any(|f| f.level >= Level::Error) {
-                self.notice = Some(Finding::new(
+            self.notice = if let Some(first) = result.findings.first() {
+                Some(Finding::new(
+                    Level::Info,
+                    "Session standard",
+                    format!(
+                        "{} Vous pouvez consulter les bilans et activer les droits plus tard.",
+                        first.detail
+                    ),
+                ))
+            } else if self.admin == Some(false) {
+                Some(Finding::new(
                     Level::Warning,
-                    "Aperçu partiel",
-                    "Certaines préférences n’ont pas pu être vérifiées et ne seront pas modifiées.",
-                ));
-            }
-            self.confirmation = Some(Job::RepairAll {
-                quick_scan: false,
-                preferences: self.repair_options.clone(),
-            });
+                    "Autre compte administrateur",
+                    "Les droits sont disponibles pour Windows. Les applications restent sur votre compte.",
+                ))
+            } else {
+                None
+            };
             return;
         }
         if matches!(job, Job::RepairAll { .. }) {
-            self.repair_options.clear();
             self.advice.clear();
-            self.preferences.clear();
             self.last.remove(&Page::Home);
             self.last.remove(&Page::Diagnostics);
             self.last.remove(&Page::Protection);
             self.page = Page::Maintenance;
         }
-        if self.page == Page::Diagnostics && !job.is_update() {
+        if matches!(job, Job::ReadProfiles | Job::Apply(_) | Job::Preference(_)) {
             self.preferences = std::mem::take(&mut result.preferences);
+        }
+        if self.page == Page::Diagnostics && !job.is_update() {
             self.diagnostics_issues = matches!(job, Job::Admin(AdminTask::Diagnostics))
                 && result.level() >= Level::Warning;
             if !matches!(job, Job::Preference(_)) {
@@ -667,9 +709,8 @@ impl App {
         if result.restart {
             self.restart = true;
         }
-        if matches!(job, Job::Overview | Job::Search) && result.level() < Level::Error {
-            self.restart = result.restart;
-        }
+        // A fresh search can miss an INF-only NeedReboot flag. Never clear
+        // it in this process: a genuine reboot always starts a new session.
         if let Some(devices) = result.devices.take() {
             self.device_page = 0;
             self.devices = Some(devices);
@@ -684,7 +725,7 @@ impl App {
             }
             self.offers = Some(offers);
         }
-        if job.is_update() {
+        if job.is_update() && !matches!(job, Job::FetchRelease(_) | Job::InstallRelease(_)) {
             self.release = result.release.take();
         }
         if let Some(applications) = result.applications.take() {
@@ -692,6 +733,9 @@ impl App {
                 self.category = Category::Apps;
             }
             self.applications = Some(applications);
+        }
+        if !result.software.is_empty() {
+            self.software = std::mem::take(&mut result.software);
         }
         if let Some(env) = result.environment.take() {
             self.environment = Some(env);
@@ -780,10 +824,20 @@ impl App {
                         .push(std::mem::replace(&mut self.step, step));
                 }
                 Completed(result) => {
+                    let quit =
+                        matches!(self.busy, Some(Job::InstallRelease(_))) && result.setup_launched;
+                    let review = self.busy == Some(Job::Connect) && self.pending_review();
                     if self.background_update() && self.page == Page::History {
                         self.detail = None;
                     }
                     self.finish(Arc::unwrap_or_clone(result));
+                    if quit {
+                        return iced::exit();
+                    }
+                    if review {
+                        self.page = Page::Updates;
+                        return self.start(Job::Search);
+                    }
                     return top();
                 }
                 _ => (),
@@ -806,36 +860,8 @@ impl App {
                         && !keys.is_empty()
                         && self.applications.as_ref().is_some_and(|p| p.can_upgrade)
                     {
-                        *apps = enabled.then(crate::winget::Options::default);
+                        *apps = enabled.then_some(self.options.apps);
                         self.consent = false;
-                    }
-                }
-                Unknown(value) | Pinned(value) => {
-                    if let Some(Job::UpdateAll {
-                        apps: Some(options),
-                        ..
-                    }) = &mut self.confirmation
-                    {
-                        if matches!(msg, Unknown(_)) {
-                            options.unknown = value;
-                        } else {
-                            options.pinned = value;
-                        }
-                        self.consent = false;
-                    }
-                }
-                QuickScan(value) => {
-                    if let Some(Job::RepairAll { quick_scan, .. }) = &mut self.confirmation {
-                        *quick_scan = value;
-                    }
-                }
-                RepairPreferences(enabled) => {
-                    if let Some(Job::RepairAll { preferences, .. }) = &mut self.confirmation {
-                        *preferences = if enabled {
-                            self.repair_options.clone()
-                        } else {
-                            Vec::new()
-                        };
                     }
                 }
                 Cancel => {
@@ -888,7 +914,7 @@ impl App {
                 if let Err(e) = self.validate(&job) {
                     return self.reject(e);
                 }
-                if job.confirm() {
+                if job.confirm() && !(self.admin.is_some() && job.direct()) {
                     self.confirmation = Some(job);
                     self.consent = false;
                     self.notice = None;
@@ -916,13 +942,32 @@ impl App {
             DiagnosticsIssues(flag) => self.diagnostics_issues = flag,
             DiagnosticsMenu => {
                 self.last.remove(&Page::Diagnostics);
-                self.preferences.clear();
-                self.show_preferences = false;
                 self.diagnostics_issues = false;
                 self.diagnostics_filter.clear();
                 return top();
             }
-            TogglePreferences => self.show_preferences = !self.show_preferences,
+            Repair => {
+                return self.update(Request(Job::RepairAll {
+                    quick_scan: self.options.quick_scan,
+                }));
+            }
+            Unknown(value) | Pinned(value) | QuickScan(value) | Optional(value)
+                if self.page == Page::Profiles =>
+            {
+                let mut options = self.options;
+                match msg {
+                    Unknown(_) => options.apps.unknown = value,
+                    Pinned(_) => options.apps.pinned = value,
+                    QuickScan(_) => options.quick_scan = value,
+                    _ => options.optional = value,
+                }
+                #[cfg(all(windows, not(test)))]
+                if let Err(e) = crate::windows::save_options(options) {
+                    return self.reject(e);
+                }
+                self.options = options;
+                self.notice = None;
+            }
             OnlyIssues(flag) => {
                 self.issues_only = flag;
                 self.device_page = 0;
@@ -933,10 +978,14 @@ impl App {
             }
             Category(tab) => {
                 self.category = tab;
+                self.show_software = false;
                 self.update_query.clear();
                 return top();
             }
             SearchUpdates(value) => self.update_query = value.chars().take(100).collect(),
+            ShowSoftware(value) => {
+                self.show_software = value && self.category == crate::app::Category::Apps
+            }
             SelectPackage(key, enabled) => {
                 if !enabled {
                     self.selected_apps.remove(&key);
@@ -1000,9 +1049,7 @@ impl App {
                 } else {
                     self.automatic_keys()
                 };
-                let apps = self
-                    .can_upgrade_apps()
-                    .then(crate::winget::Options::default);
+                let apps = self.can_upgrade_apps().then_some(self.options.apps);
                 if keys.is_empty() && apps.is_none() {
                     return self.reject(
                         "Aucune offre disponible pour ce lot. Actualisez les mises à jour.",
@@ -1065,7 +1112,7 @@ impl App {
                 }
             }
             Tick | Confirm | Cancel | Consent(_) | Progress(_) | Completed(_) | Close
-            | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_) | RepairPreferences(_) => (),
+            | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
         }
         Task::none()
     }

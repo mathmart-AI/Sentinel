@@ -1,5 +1,5 @@
 //! Resolve the registered App Installer for this account, never an executable
-//! from PATH or a user-controlled alias. No shell, no elevation helper.
+//! from PATH or a user-controlled alias. No shell or custom command line.
 use super::{err, known_folder, system_dir, trust, updates};
 use crate::{
     model::{Level, Progress, ResultSet},
@@ -130,184 +130,339 @@ fn current_version() -> Result<String, String> {
     ))
 }
 
-pub(super) fn search(out: &mut ResultSet, progress: &Progress) -> Result<(), String> {
-    progress("Applications · vérification de WinGet".into());
+fn preview(options: Options, community_only: bool, progress: &Progress) -> Result<Preview, String> {
     let version = current_version()?;
     progress(format!("Applications · recherche WinGet {version}"));
-    let (code, text) = invoke(&Options::default().args(false), true)?;
+    let args = if community_only {
+        options.community_preview()
+    } else {
+        options.args(false)
+    };
+    let (code, text) = invoke(&args, true)?;
     let (mut status, _) = winget::outcome(code, false);
-    let mut packages = winget::rows(&text, None);
-    if (winget::needs_agreement(code) || code == Some(0))
-        && (packages.is_empty()
-            || packages
-                .iter()
-                .any(|p| p.source.is_empty() || p.id.contains('…')))
-    {
-        progress("Applications · aperçu de la source winget sans accord automatique".into());
-        match invoke(&Options::default().community_preview(), true) {
-            Ok((fallback, text)) => {
-                if fallback == Some(0) {
-                    let extra = winget::rows(&text, Some("winget"));
-                    if !extra.is_empty() {
-                        packages.retain(|p| p.source != "winget" && !p.source.is_empty());
-                        packages.extend(extra);
-                        status
-                            .detail
-                            .push_str(" Source winget interrogée séparément.");
-                    }
-                }
-                status.detail.push_str(&format!(
-                    " Source winget : {}.",
-                    fallback.map_or_else(|| "interrompue".into(), |n| format!("0x{n:08X}"))
-                ));
+    let mut packages = winget::rows(&text, community_only.then_some("winget"));
+    let mut can_upgrade = code == Some(0);
+    if !community_only {
+        progress("Vérification séparée du catalogue winget".into());
+        if let Ok((Some(0), text)) = invoke(&options.community_preview(), true) {
+            let extra = winget::rows(&text, Some("winget"));
+            if !extra.is_empty() {
+                packages.retain(|p| !p.source.is_empty());
+                winget::complete(&mut packages, extra);
             }
-            Err(_) => status
-                .detail
-                .push_str(" Aperçu de la source winget indisponible."),
+            can_upgrade = true;
         }
     }
-    let can_upgrade = winget::can_upgrade(code);
-    if can_upgrade && (packages.is_empty() || packages.iter().any(|p| !p.is_exact())) {
-        progress("Applications · vérification des identifiants complets".into());
-        if let Ok((Some(0), text)) = invoke(
-            &[
-                "list",
-                "--upgrade-available",
-                "--include-unknown",
-                "--include-pinned",
-                "--details",
-                "--source",
-                "winget",
-                "--disable-interactivity",
-            ],
-            true,
-        ) {
-            winget::complete(&mut packages, winget::detailed(&text));
+    // Even a seemingly complete table can have dropped lines (column
+    // alignment, unsupported characters, localised headings, long IDs).
+    progress("Applications · contrôle des identifiants complets".into());
+    if let Ok((Some(0), text)) = invoke(&options.details(), true) {
+        let detailed: Vec<_> = winget::detailed(&text)
+            .into_iter()
+            .filter(|p| p.source == "winget")
+            .collect();
+        let before = packages.len();
+        winget::complete(&mut packages, detailed);
+        can_upgrade = true;
+        if packages.len() > before {
+            status.detail.push_str(&format!(
+                " {} offre(s) récupérée(s) dans la liste détaillée.",
+                packages.len() - before
+            ));
         }
     }
+    if community_only {
+        packages.retain(|p| p.source == "winget");
+    }
+    packages.sort_by_cached_key(|p| p.name.to_lowercase());
     let count = packages.len();
-    progress(format!("Applications · {count} lignes WinGet reconnues"));
-    status
-        .detail
-        .push_str(&format!(" {count} lignes détectées."));
-    if count == 0 && can_upgrade {
-        status
-            .detail
-            .push_str(" Liste vide ou illisible. Le lot complet reste disponible.");
-    }
-    out.push(
-        Level::Info,
-        "WinGet",
-        format!("{version} · aperçu avant installation. Les sources peuvent changer."),
-    );
-    out.findings.push(status.clone());
-    for package in packages.iter().filter(|p| p.is_exact()).take(200) {
-        out.push(
-            Level::Info,
-            format!("Application · {}", package.id),
-            format!(
-                "{} · {} → {}",
-                package.source, package.current, package.available
-            ),
-        );
-    }
-    out.applications = Some(Preview {
+    let mut view = Preview {
         version,
         packages,
         status,
         can_upgrade,
-    });
+    };
+    let exact = view.packages.iter().filter(|p| view.selectable(p)).count();
+    view.can_upgrade = exact > 0;
+    view.status.detail.push_str(&format!(
+        " {count} offre(s) détectée(s) · {exact} ciblable(s)."
+    ));
+    if count == 0 && code == Some(0) {
+        view.status.detail.push_str(
+            " Aucune offre reconnue. Cela ne garantit pas que tous les logiciels sont à jour.",
+        );
+    }
+    progress(format!(
+        "Applications · {count} offres WinGet · {exact} ciblables"
+    ));
+    Ok(view)
+}
+
+pub(super) fn search(out: &mut ResultSet, progress: &Progress) -> Result<(), String> {
+    let view = preview(Options::default(), false, progress)?;
+    out.push(
+        Level::Info,
+        "WinGet",
+        format!("{} · catalogue et identifiants du compte.", view.version),
+    );
+    out.findings.push(view.status.clone());
+    for p in view.packages.iter().filter(|p| p.is_exact()).take(200) {
+        out.push(
+            Level::Info,
+            format!("Application · {}", p.id),
+            format!("{} · {} → {}", p.source, p.current, p.available),
+        );
+    }
+    out.applications = Some(view);
     Ok(())
 }
 
-pub(super) fn upgrade(
+fn run_package(
+    p: &Package,
+    options: Options,
+    elevated: bool,
+    out: &mut ResultSet,
+) -> Result<(), String> {
+    let args = p
+        .command(options)
+        .ok_or("Identifiant ou version WinGet non vérifiable.")?;
+    let label = format!("Application · {}", p.id);
+    let code = match invoke(&args, false) {
+        Ok((code, _)) => code,
+        Err(e) => {
+            out.error(label, e);
+            return Ok(());
+        }
+    };
+    if elevated && code.map(|n| n as u32) == Some(0x8a150056) {
+        // Only this explicit "prohibits elevation" result permits a second
+        // attempt under the original user. No new runas prompt is launched.
+        out.user_installs.push(p.fingerprint());
+        out.push(
+            Level::Info,
+            label,
+            "L’éditeur exige le mode utilisateur. Reprise avec votre compte.",
+        );
+        return Ok(());
+    }
+    let (result, reboot) = winget::outcome(code, true);
+    if winget::retryable(code) {
+        out.retry_apps.push(p.fingerprint());
+    }
+    out.push(
+        result.level,
+        label,
+        format!("{} → {} · {}", p.current, p.available, result.detail),
+    );
+    out.restart |= reboot;
+    Ok(())
+}
+
+fn ready(out: &mut ResultSet) -> Result<bool, String> {
+    out.restart |= updates::pending()?;
+    Ok(!out.restart)
+}
+
+pub(super) fn verify_source() -> Result<(), String> {
+    let (code, json) = invoke(
+        &["source", "export", "winget", "--disable-interactivity"],
+        true,
+    )?;
+    if code != Some(0) || !winget::official_source(&json) {
+        return Err(
+            "Source winget Microsoft non vérifiée. Installation administrateur refusée.".into(),
+        );
+    }
+    Ok(())
+}
+
+// The UI sends only fingerprints. Resolve each target again using the
+// Microsoft-signed App Installer and an independently checked source.
+pub(super) fn elevated(
+    keys: &[String],
     options: Options,
     out: &mut ResultSet,
     progress: &Progress,
 ) -> Result<(), String> {
-    if unsafe { IsUserAnAdmin().as_bool() } {
-        return Err("Pour WinGet, ouvrez Sentinel normalement, sans « Exécuter en tant qu’administrateur ».".into());
+    crate::catalog::validate_keys(keys)?;
+    if !unsafe { IsUserAnAdmin().as_bool() } {
+        return Err("Session administrateur requise.".into());
     }
-    if updates::pending()? {
-        out.restart = true;
-        return Err("Applications différées. Redémarrez avant de poursuivre.".into());
-    }
-    let version = current_version()?;
-    progress(format!(
-        "WinGet {version} · mise à jour des applications. Suivez les éventuelles demandes de Windows."
-    ));
-    out.push(
-        Level::Info,
-        "Options WinGet",
-        format!(
-            "{version} · versions inconnues : {} · épinglages non bloquants : {}",
-            if options.unknown { "oui" } else { "non" },
-            if options.pinned { "oui" } else { "non" }
-        ),
-    );
-    let (code, _) = invoke(&options.args(true), false)?;
-    let (status, restart) = winget::outcome(code, true);
-    out.restart |= restart;
-    out.findings.push(status);
-    out.restart |= updates::pending()?;
-    Ok(())
-}
-
-// A manual selection is never translated to "upgrade --all". Re-query once,
-// skip stale/ambiguous targets, keep unrelated apps going after an installer
-// error and stop at the reboot boundary.
-pub(super) fn selected(
-    packages: &[Package],
-    out: &mut ResultSet,
-    progress: &Progress,
-) -> Result<(), String> {
-    if unsafe { IsUserAnAdmin().as_bool() } {
-        return Err("Ouvrez Sentinel depuis le menu Démarrer, sans élévation manuelle.".into());
-    }
-    let mut check = ResultSet::default();
-    search(&mut check, progress)?;
-    let preview = check.applications.ok_or("Catalogue WinGet indisponible.")?;
-    for (i, p) in packages.iter().enumerate() {
-        if updates::pending()? || out.restart {
-            out.restart = true;
-            out.push(
-                Level::Warning,
-                "Applications différées",
-                format!("{} restantes · redémarrage nécessaire.", packages.len() - i),
-            );
+    verify_source()?;
+    let fresh = preview(options, true, progress)?;
+    for (i, key) in keys.iter().enumerate() {
+        if !ready(out)? {
             break;
         }
-        let label = format!("{} · {}", p.name, p.id);
-        if !preview.contains(p) {
+        let Some(p) = fresh
+            .packages
+            .iter()
+            .find(|p| p.source == "winget" && p.fingerprint() == *key && fresh.selectable(p))
+        else {
             out.push(
                 Level::Warning,
-                label,
-                "Offre absente, modifiée ou ambiguë. Refaites une recherche.",
+                "Offre ignorée",
+                format!(
+                    "Application {} : offre absente, modifiée ou ambiguë.",
+                    i + 1
+                ),
             );
             continue;
-        }
-        let args = p
-            .args()
-            .ok_or("Identifiant ou version WinGet non vérifiable.")?;
+        };
         progress(format!(
             "{}/{} · Mise à jour de {}",
             i + 1,
-            packages.len(),
-            p.name
+            keys.len(),
+            p.id
         ));
-        match invoke(&args, false) {
-            Ok((code, _)) => {
-                let (status, restart) = winget::outcome(code, true);
-                out.push(
-                    status.level,
-                    label,
-                    format!("{} → {} · {}", p.current, p.available, status.detail),
-                );
-                out.restart |= restart;
-            }
-            Err(e) => out.error(label, e),
+        run_package(p, options, true, out)?;
+    }
+    ready(out)?;
+    Ok(())
+}
+
+fn install_pass(
+    batch: &[Package],
+    options: Options,
+    out: &mut ResultSet,
+    progress: &Progress,
+) -> Result<(), String> {
+    let same_account = super::elevation::status().ok_or("Session administrateur inactive.")?;
+    let mut standard = Vec::new();
+    let mut elevated = Vec::new();
+    for p in batch {
+        if p.source == "winget" && same_account {
+            elevated.push(p.fingerprint());
+        } else if p.source == "msstore" || !same_account {
+            standard.push(p);
         }
     }
-    out.restart |= updates::pending()?;
+    for keys in elevated.chunks(crate::catalog::MAX_BATCH) {
+        if !ready(out)? {
+            break;
+        }
+        let task = crate::model::AdminTask::Applications {
+            keys: keys.to_vec(),
+            options,
+        };
+        let mut result = super::elevation::run(&task, progress)?;
+        out.restart |= result.restart;
+        standard.extend(
+            batch
+                .iter()
+                .filter(|p| result.user_installs.contains(&p.fingerprint())),
+        );
+        out.retry_apps.append(&mut result.retry_apps);
+        out.findings.append(&mut result.findings);
+    }
+    if !standard.is_empty() && ready(out)? {
+        progress("Vérification des installations en mode utilisateur".into());
+        let fresh = preview(options, false, progress)?;
+        let _guard = super::lock(w!("Global\\SentinelMaintenance5-Operation"))?;
+        for p in standard {
+            if !ready(out)? {
+                break;
+            }
+            if !fresh.contains(p) {
+                out.push(
+                    Level::Warning,
+                    &p.id,
+                    "Offre du compte modifiée ou indisponible.",
+                );
+            } else if unsafe { IsUserAnAdmin().as_bool() } {
+                out.push(Level::Warning,&p.id,"Cette application nécessite l’ouverture normale de Sentinel, sans « Exécuter en tant qu’administrateur ».");
+            } else {
+                progress(format!("Mode utilisateur · {}", p.id));
+                run_package(p, options, false, out)?;
+            }
+        }
+        ready(out)?;
+    }
+    Ok(())
+}
+
+// Manual selections stay exact. Only an explicit "all" requests bounded
+// discovery of additional offers. Stop when nothing new is actionable.
+pub(super) fn install(
+    selected: Option<&[Package]>,
+    options: Options,
+    out: &mut ResultSet,
+    progress: &Progress,
+) -> Result<(), String> {
+    if !ready(out)? {
+        return Err("Redémarrez avant d’installer les applications.".into());
+    }
+    let initial = preview(options, false, progress)?;
+    let mut passes = winget::Passes::default();
+    let mut batch = if let Some(selected) = selected {
+        let mut batch = Vec::new();
+        for p in selected {
+            if initial.contains(p) {
+                batch.push(p.clone());
+            } else {
+                out.push(
+                    Level::Warning,
+                    &p.id,
+                    "Offre absente, modifiée ou ambiguë. Ignorée.",
+                );
+            }
+        }
+        batch
+    } else {
+        passes.next(&initial, &[])
+    };
+    let initial_count = batch.len();
+    let mut attempted = std::collections::BTreeSet::new();
+    let mut attempts = 0;
+    for pass in 1..=3 {
+        if batch.is_empty() || out.restart {
+            break;
+        }
+        progress(format!(
+            "Applications · passage {pass} · {} logiciel(s)",
+            batch.len()
+        ));
+        attempted.extend(batch.iter().map(Package::key));
+        attempts += batch.len();
+        install_pass(&batch, options, out, progress)?;
+        if out.restart || pass == 3 {
+            break;
+        }
+        let retry = std::mem::take(&mut out.retry_apps);
+        if selected.is_some() && retry.is_empty() {
+            break;
+        }
+        if !retry.is_empty() {
+            progress("Reprise des erreurs temporaires après vérification".into());
+            std::thread::sleep(std::time::Duration::from_secs(4));
+        }
+        let next = preview(options, false, progress)?;
+        if next.status.level >= Level::Warning && next.packages.is_empty() {
+            out.findings.push(next.status);
+            break;
+        }
+        if let Some(selected) = selected {
+            // No new packages and at most one retry in an exact selection.
+            if pass > 1 {
+                break;
+            }
+            batch = selected
+                .iter()
+                .filter(|p| retry.contains(&p.fingerprint()) && next.contains(p))
+                .cloned()
+                .collect();
+        } else {
+            batch = passes.next(&next, &retry);
+        }
+    }
+    out.app_targets = attempted;
+    out.push(
+        Level::Info,
+        "Lot WinGet",
+        format!(
+            "{} · {initial_count} offre(s) initiales · {attempts} demande(s), reprises comprises.",
+            initial.version
+        ),
+    );
     Ok(())
 }

@@ -78,7 +78,13 @@ pub enum Scan {
 pub enum AdminTask {
     Install(Vec<String>),
     InstallAll(Vec<String>),
-    RepairAll { quick_scan: bool },
+    Applications {
+        keys: Vec<String>,
+        options: crate::winget::Options,
+    },
+    RepairAll {
+        quick_scan: bool,
+    },
     Antivirus(Scan),
     Signatures,
     SecurityAudit,
@@ -95,7 +101,8 @@ pub enum AdminTask {
 
 impl AdminTask {
     pub fn validate(&self) -> Result<(), String> {
-        if let Self::Install(keys) | Self::InstallAll(keys) = self {
+        if let Self::Install(keys) | Self::InstallAll(keys) | Self::Applications { keys, .. } = self
+        {
             validate_keys(keys)?;
         }
         if let Self::CleanStore(store) = self
@@ -108,6 +115,7 @@ impl AdminTask {
     pub fn title(&self) -> &'static str {
         match self {
             Self::Install(_) | Self::InstallAll(_) => "Installation des mises à jour",
+            Self::Applications { .. } => "Mise à jour des applications",
             Self::RepairAll { .. } => "Tout corriger",
             Self::Antivirus(Scan::Quick) => "Analyse rapide",
             Self::Antivirus(Scan::Full) => "Analyse complète",
@@ -126,6 +134,7 @@ impl AdminTask {
     }
     pub fn explanation(&self) -> &'static str {
         match self {
+            Self::Applications { .. } => "Applications vérifiées dans la source Microsoft WinGet.",
             Self::Install(_) | Self::InstallAll(_) => {
                 "Sentinel revérifie les offres et le point de restauration avant tout pilote. L’écran ou le réseau peuvent être coupés. Enregistrez votre travail. Les installations sont demandées en mode silencieux, sans redémarrage automatique."
             }
@@ -174,9 +183,12 @@ impl AdminTask {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Job {
+    Connect,
     Overview,
     Inventory,
     Search,
+    CheckRelease,
+    InstallRelease(crate::release::Release),
     FetchRelease(crate::release::Release),
     UpdateAll {
         keys: Vec<String>,
@@ -186,10 +198,8 @@ pub enum Job {
         keys: Vec<String>,
         packages: Vec<crate::winget::Package>,
     },
-    PlanRepairs,
     RepairAll {
         quick_scan: bool,
-        preferences: Vec<crate::preferences::Change>,
     },
     Protection,
     Registry,
@@ -203,10 +213,39 @@ pub enum Job {
 }
 
 impl Job {
+    pub fn needs_admin(&self) -> bool {
+        matches!(
+            self,
+            Self::Admin(_)
+                | Self::UpdateAll { .. }
+                | Self::UpdateSelected { .. }
+                | Self::RepairAll { .. }
+        )
+    }
+
+    pub fn direct(&self) -> bool {
+        matches!(
+            self,
+            Self::Admin(
+                AdminTask::Antivirus(Scan::Quick)
+                    | AdminTask::Signatures
+                    | AdminTask::SecurityAudit
+                    | AdminTask::Diagnostics
+                    | AdminTask::Logs
+                    | AdminTask::DiskAnalysis
+                    | AdminTask::InspectStore
+                    | AdminTask::FileSystem
+                    | AdminTask::CheckSystem
+            )
+        )
+    }
+
     pub fn is_update(&self) -> bool {
         matches!(
             self,
             Self::Search
+                | Self::CheckRelease
+                | Self::InstallRelease(_)
                 | Self::FetchRelease(_)
                 | Self::UpdateSelected { .. }
                 | Self::UpdateAll { .. }
@@ -216,13 +255,15 @@ impl Job {
 
     pub fn title(&self) -> &'static str {
         match self {
+            Self::Connect => "Autorisation pour cette session",
             Self::Overview => "Bilan du PC",
             Self::Inventory => "Inventaire des périphériques",
             Self::Search => "Recherche des mises à jour",
+            Self::CheckRelease => "Version de Sentinel",
+            Self::InstallRelease(_) => "Mettre à jour Sentinel",
             Self::FetchRelease(_) => "Télécharger Sentinel",
             Self::UpdateAll { .. } => "Tout mettre à jour",
             Self::UpdateSelected { .. } => "Installer la sélection",
-            Self::PlanRepairs => "Préparation des corrections",
             Self::RepairAll { .. } => "Tout corriger",
             Self::Protection => "État de la protection",
             Self::Registry => "Audit du registre",
@@ -245,6 +286,7 @@ impl Job {
                 | Self::Cleanup(_)
                 | Self::UpdateAll { .. }
                 | Self::FetchRelease(_)
+                | Self::InstallRelease(_)
                 | Self::UpdateSelected { .. }
                 | Self::RepairAll { .. }
         )
@@ -298,6 +340,12 @@ pub struct ResultSet {
     pub store: Option<crate::components::Store>,
     pub findings: Vec<Finding>,
     pub restart: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user_installs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retry_apps: Vec<String>,
+    #[serde(skip)]
+    pub app_targets: std::collections::BTreeSet<String>,
     #[serde(skip)]
     pub assessment: crate::health::Assessment,
     #[serde(skip)]
@@ -311,7 +359,11 @@ pub struct ResultSet {
     #[serde(skip)]
     pub applications: Option<crate::winget::Preview>,
     #[serde(skip)]
+    pub software: Vec<crate::winget::Software>,
+    #[serde(skip)]
     pub release: Option<crate::release::Release>,
+    #[serde(skip)]
+    pub setup_launched: bool,
     #[serde(skip)]
     pub environment: Option<Environment>,
     #[serde(skip)]

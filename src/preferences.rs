@@ -40,6 +40,24 @@ impl Setting {
     }
 }
 
+/// Preferences for future actions, never an instruction to start a job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Options {
+    pub apps: crate::winget::Options,
+    pub quick_scan: bool,
+    pub optional: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            apps: Default::default(),
+            quick_scan: true,
+            optional: true,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Backup(pub Option<u32>);
 

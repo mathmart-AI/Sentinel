@@ -751,8 +751,19 @@ fn rendering_important_operation_states() {
     let _ = app.update(Message::Cancel);
     app.category = Category::Apps;
     render("Apps", &app);
-    app.busy = Some(Job::PlanRepairs);
-    let _ = app.update(Message::Completed(ResultSet::default().into()));
+    app.admin = Some(true);
+    app.software =
+        vec![crate::winget::Software::new("Exemple Lecteur", "1.2.3", "Exemple").unwrap()];
+    let _ = app.update(Message::ShowSoftware(true));
+    render("Software", &app);
+    let _ = app.update(Message::ShowSoftware(false));
+    app.release = Some(crate::release::Release {
+        version: "5.5.0".into(),
+        bytes: 3000000,
+        sha256: "ab".repeat(32),
+    });
+    render("NewRelease", &app);
+    let _ = app.update(Message::Repair);
     render("Repair", &app);
     let _ = app.update(Message::Cancel);
     app.page = Page::Diagnostics;
@@ -790,10 +801,12 @@ fn rendering_important_operation_states() {
             .unwrap(),
         );
     }
+    let changes = result.preferences.clone();
     let _ = app.update(Message::Completed(result.into()));
     assert!(app.diagnostics_issues);
     render("DiagnosticReport", &app);
-    let _ = app.update(Message::TogglePreferences);
+    app.page = Page::Profiles;
+    app.preferences = changes;
     render("Preferences", &app);
     let _ = app.update(Message::Request(Job::Preference(app.preferences[0])));
     render("RegistryConfirm", &app);
@@ -886,7 +899,7 @@ fn diagnostic_findings_cannot_launch_repairs_after_reload() {
     app.busy = Some(Job::Registry);
     let _ = app.update(Message::Completed(result.into()));
     let _ = app.update(Message::Request(Job::Preference(change)));
-    assert_eq!(app.confirmation, Some(Job::Preference(change)));
+    assert!(app.confirmation.is_none());
     assert!(app.busy.is_none());
     let _ = app.update(Message::Cancel);
     let _ = app.update(Message::DiagnosticsFilter("X".repeat(120)));
@@ -963,14 +976,14 @@ fn one_batch_includes_optional_drivers_and_apps_but_not_firmware() {
     assert!(app.busy.is_none());
     let _ = app.update(Message::Consent(true));
     let _ = app.update(Message::Unknown(false));
-    assert!(!app.consent);
+    assert!(app.consent); // changing options is only possible under Profiles
     let _ = app.update(Message::Pinned(false));
     assert!(matches!(
         app.confirmation,
         Some(Job::UpdateAll {
             apps: Some(crate::winget::Options {
-                unknown: false,
-                pinned: false
+                unknown: true,
+                pinned: true
             }),
             ..
         })
@@ -1017,55 +1030,29 @@ fn rechecks_automatic_selection_before_start_and_supports_independent_providers(
 }
 
 #[test]
-fn repair_batch_never_restores_preferences_or_starts_on_its_own() {
-    use crate::preferences::{Backup, Setting, State};
-    let mut app = App::default();
-    let correction = State {
-        current: Some(0),
-        backup: None,
-    }
-    .plan(Setting::AutoPlay)
-    .unwrap()
-    .unwrap();
-    let restore = State {
-        current: Some(0),
-        backup: Some(Backup(Some(1))),
-    }
-    .plan(Setting::Extensions)
-    .unwrap()
-    .unwrap();
-    let result = ResultSet {
-        preferences: vec![correction, restore],
-        ..ResultSet::default()
-    };
-    app.busy = Some(Job::PlanRepairs);
-    let _ = app.update(Message::Completed(result.into()));
-    assert!(app.busy.is_none());
-    assert_eq!(
-        app.confirmation,
-        Some(Job::RepairAll {
-            quick_scan: false,
-            preferences: vec![correction]
-        })
-    );
-    let _ = app.update(Message::QuickScan(true));
-    let _ = app.update(Message::RepairPreferences(false));
-    assert_eq!(
-        app.confirmation,
-        Some(Job::RepairAll {
-            quick_scan: true,
-            preferences: vec![]
-        })
-    );
+fn repair_batch_uses_profile_options_and_never_touches_personal_preferences() {
+    let mut app = demo_app();
+    app.page = Page::Home;
+    let _ = app.update(Message::Repair);
+    assert_eq!(app.confirmation, Some(Job::RepairAll { quick_scan: true }));
     let _ = app.update(Message::Cancel);
-    let _ = app.update(Message::Request(Job::RepairAll {
-        quick_scan: true,
-        preferences: vec![restore],
+    app.page = Page::Profiles;
+    let _ = app.update(Message::QuickScan(false));
+    let _ = app.update(Message::Optional(false));
+    let _ = app.update(Message::Unknown(false));
+    let _ = app.update(Message::Pinned(false));
+    assert!(!app.options.apps.unknown && !app.options.apps.pinned);
+    assert!(app.automatic_keys().iter().all(|k| {
+        app.offers
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|o| o.key() == *k && !o.optional)
     }));
-    assert!(app.confirmation.is_none() && app.busy.is_none());
-    assert!(app.entries.is_empty());
+    let _ = app.update(Message::Repair);
+    assert_eq!(app.confirmation, Some(Job::RepairAll { quick_scan: false }));
+    assert!(app.busy.is_none());
 }
-
 #[test]
 fn search_explains_each_exclusion_without_recording_hardware_ids_or_licenses() {
     let app = demo_app();
@@ -1199,7 +1186,7 @@ fn one_unchecked_app_stays_out_of_a_large_cross_tab_selection() {
     assert!(
         packages
             .iter()
-            .all(|p| !p.args().unwrap().contains(&"--all"))
+            .all(|p| !p.command(Default::default()).unwrap().contains(&"--all"))
     );
     assert!(app.needs_license());
     let _ = app.update(Message::Consent(true));

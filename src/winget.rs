@@ -1,9 +1,11 @@
 //! Fixed WinGet operations. Exact upgrades only accept a rechecked, complete
 //! package identity. Never interpret a localized name or a path as a command.
 use crate::model::{Finding, Level};
+use sha2::{Digest, Sha256};
 use unicode_width::UnicodeWidthStr;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Options {
     pub unknown: bool,
     pub pinned: bool,
@@ -19,6 +21,13 @@ impl Default for Options {
 }
 
 impl Options {
+    pub fn details(self) -> Vec<&'static str> {
+        let mut args = self.community_preview();
+        args[0] = "list";
+        args.extend(["--upgrade-available", "--details"]);
+        args
+    }
+
     pub fn args(self, install: bool) -> Vec<&'static str> {
         let mut args = vec!["upgrade"];
         if install {
@@ -66,6 +75,15 @@ pub struct Package {
 }
 
 impl Package {
+    pub fn fingerprint(&self) -> String {
+        let mut hash = Sha256::new();
+        for field in [&self.source, &self.id, &self.current, &self.available] {
+            hash.update((field.len() as u64).to_le_bytes());
+            hash.update(field.as_bytes());
+        }
+        format!("{:x}", hash.finalize())
+    }
+
     pub fn is_exact(&self) -> bool {
         let valid = |s: &str| {
             !s.is_empty()
@@ -90,7 +108,7 @@ impl Package {
         format!("{}:{}", self.source, self.id.to_ascii_lowercase())
     }
 
-    pub fn args(&self) -> Option<Vec<&str>> {
+    pub fn command(&self, options: Options) -> Option<Vec<&str>> {
         if !self.is_exact() {
             return None;
         }
@@ -105,9 +123,13 @@ impl Package {
         if self.source == "winget" {
             args.extend(["--version", &self.available]);
         }
+        if options.unknown {
+            args.push("--include-unknown");
+        }
+        if options.pinned {
+            args.push("--include-pinned");
+        }
         args.extend([
-            "--include-unknown",
-            "--include-pinned",
             "--accept-source-agreements",
             "--accept-package-agreements",
             "--silent",
@@ -117,12 +139,100 @@ impl Package {
     }
 }
 
-pub fn needs_agreement(code: Option<i32>) -> bool {
-    matches!(code.map(|n| n as u32), Some(0x8A150041 | 0x8A150046))
+// An application is eligible only once per offer. A second pass may
+// include newly uncovered dependencies and transient failures. Never
+// replay successes, user cancellations, unknown versions or a manual set.
+#[derive(Default)]
+pub struct Passes {
+    seen: std::collections::HashSet<String>,
+    retried: std::collections::HashSet<String>,
 }
 
-pub fn can_upgrade(code: Option<i32>) -> bool {
-    code == Some(0) || needs_agreement(code)
+impl Passes {
+    pub fn next(&mut self, preview: &Preview, retry: &[String]) -> Vec<Package> {
+        let mut batch = Vec::new();
+        for p in &preview.packages {
+            if !preview.selectable(p) {
+                continue;
+            }
+            let key = p.key();
+            let fresh = self.seen.insert(key.clone());
+            let transient = retry.contains(&p.fingerprint()) && self.retried.insert(key);
+            if fresh || transient {
+                batch.push(p.clone());
+            }
+        }
+        batch
+    }
+}
+
+pub fn retryable(code: Option<i32>) -> bool {
+    matches!(
+        code.map(|n| n as u32),
+        Some(0x80072ee7 | 0x80072ee2 | 0x80072efd | 0x8a150102 | 0x8a150104 | 0x8a150107 | 1618)
+    )
+}
+
+pub fn official_source(text: &str) -> bool {
+    let Ok(data) =
+        serde_json::from_str::<serde_json::Value>(text.trim().trim_start_matches('\u{feff}'))
+    else {
+        return false;
+    };
+    let expected = "Microsoft.Winget.Source_8wekyb3d8bbwe";
+    data["Name"] == "winget"
+        && data["Arg"] == "https://cdn.winget.microsoft.com/cache"
+        && data["Type"] == "Microsoft.PreIndexed.Package"
+        && data["Data"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case(expected))
+        && data["Identifier"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case(expected))
+}
+
+// Display only. Never derive an installer or an ID from registry entries.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Software {
+    pub name: String,
+    pub version: String,
+    pub publisher: String,
+}
+
+impl Software {
+    pub fn new(name: &str, version: &str, publisher: &str) -> Option<Self> {
+        let valid = |v: &str| {
+            v.len() <= 300
+                && !v.contains(['\\', '@', ':'])
+                && !v.chars().any(|c| {
+                    c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+                })
+        };
+        let clean = |v: &str| {
+            if valid(v) {
+                v.trim().to_owned()
+            } else {
+                String::new()
+            }
+        };
+        let name = clean(name);
+        (!name.is_empty()).then(|| Self {
+            name,
+            version: clean(version),
+            publisher: clean(publisher),
+        })
+    }
+
+    pub fn matches(&self, query: &str) -> bool {
+        let query = query.trim().to_lowercase();
+        [&self.name, &self.publisher, &self.version]
+            .into_iter()
+            .any(|s| s.to_lowercase().contains(&query))
+    }
+}
+
+pub fn needs_agreement(code: Option<i32>) -> bool {
+    matches!(code.map(|n| n as u32), Some(0x8A150041 | 0x8A150046))
 }
 
 pub fn version(text: &str) -> Option<String> {
@@ -211,6 +321,48 @@ pub fn rows(text: &str, source: Option<&str>) -> Vec<Package> {
 }
 
 impl Preview {
+    pub fn summary(&self, targets: &std::collections::BTreeSet<String>) -> Finding {
+        let title = "Vérification des applications";
+        if self.status.level >= Level::Warning || self.packages.iter().any(|p| !p.is_exact()) {
+            return Finding::new(
+                Level::Warning,
+                title,
+                "Catalogue partiel. Impossible de confirmer toutes les versions après installation.",
+            );
+        }
+        let remaining: Vec<_> = self
+            .packages
+            .iter()
+            .filter(|p| targets.contains(&p.key()))
+            .collect();
+        let names = remaining
+            .iter()
+            .take(12)
+            .map(|p| p.id.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let others = self.packages.len() - remaining.len();
+        let status = if remaining.is_empty() {
+            Level::Info
+        } else {
+            Level::Warning
+        };
+        let detail = format!(
+            "{} logiciel(s) ciblé(s) · {} encore proposé(s) · {others} autre(s) offre(s).",
+            targets.len(),
+            remaining.len()
+        );
+        Finding::new(
+            status,
+            title,
+            if names.is_empty() {
+                detail
+            } else {
+                format!("{detail} Restent : {names}.")
+            },
+        )
+    }
+
     pub fn selectable(&self, p: &Package) -> bool {
         self.can_upgrade
             && p.is_exact()
@@ -301,7 +453,7 @@ pub fn outcome(code: Option<i32>, install: bool) -> (Finding, bool) {
     let (level, detail, restart) = match code.map(|c| c as u32) {
         Some(0) if install => (
             Ok,
-            "Commande terminée. Actualisez pour vérifier les applications restantes.",
+            "Installation terminée selon WinGet. Vérification automatique en fin de lot.",
             false,
         ),
         Some(0) => (
@@ -324,7 +476,27 @@ pub fn outcome(code: Option<i32>, install: bool) -> (Finding, bool) {
             "Options non prises en charge. Actualisez « Programme d’installation d’application » dans le Microsoft Store.",
             false,
         ),
-        Some(0x8A150109 | 0x8A15010A | 3010) => (
+        Some(0x8a150056) => (
+            Warning,
+            "Cet installateur nécessite une session standard.",
+            false,
+        ),
+        Some(0x8a150068) => (Warning, "Épinglage bloquant conservé.", false),
+        Some(0x8a150101 | 0x8a150103) => (
+            Warning,
+            "Fichier ou logiciel en cours d’utilisation. Fermez-le avant de réessayer.",
+            false,
+        ),
+        Some(0x8a150011) => (Error, "Empreinte invalide. Installation refusée.", false),
+        Some(0x8a150102 | 1618) => (Warning, "Un autre installateur est occupé.", false),
+        Some(0x8a150104) => (Warning, "Dépendance manquante.", false),
+        Some(0x8a150010) => (Warning, "Aucun installateur compatible avec ce PC.", false),
+        Some(0x80072ee7 | 0x80072ee2 | 0x80072efd | 0x8a150107) => (
+            Warning,
+            "Connexion ou résolution réseau indisponible.",
+            false,
+        ),
+        Some(0x8A150109 | 0x8A15010A | 0x8A15010B | 3010 | 1641) => (
             Warning,
             "Redémarrage demandé. Contrôlez les installations après le redémarrage.",
             true,
@@ -371,7 +543,7 @@ mod tests {
         let mut packages = rows(&table, None);
         assert_eq!(packages.len(), 87);
         let p = &mut packages[0];
-        let args = p.args().unwrap();
+        let args = p.command(Default::default()).unwrap();
         assert!(args.starts_with(&[
             "upgrade",
             "--id",
@@ -393,7 +565,7 @@ mod tests {
             "App.$(test)",
         ] {
             p.id = bad.into();
-            assert!(p.args().is_none());
+            assert!(p.command(Default::default()).is_none());
         }
         let extra = detailed(
             "(1/2) Lecteur [VideoLAN.VLC]\n  Version\u{a0}: 3.0.21\n   winget [3.0.24]\n(2/2) Other [Invalid]\n Version: 1.0\n winget [--help]\n",
@@ -417,9 +589,16 @@ mod tests {
             + &line("Épinglé", "Example.Pinned", "Inconnu", "2.1");
         let unknown = rows(&table, None);
         assert_eq!(unknown.len(), 3);
-        assert!(unknown.iter().all(|p| p.args().is_none()));
+        assert!(
+            unknown
+                .iter()
+                .all(|p| p.command(Default::default()).is_none())
+        );
         let mut known = rows(&table, Some("winget"));
-        assert!(known[0].args().is_some() && known[1].args().is_none());
+        assert!(
+            known[0].command(Default::default()).is_some()
+                && known[1].command(Default::default()).is_none()
+        );
         complete(
             &mut known,
             detailed("Éditeur [Vendor.Application.Full]\n Version\u{a0}: 1.0\n winget [1.1]\n"),
@@ -473,21 +652,20 @@ mod tests {
     }
 
     #[test]
-    fn missing_agreements_allow_preview_but_unidentified_failures_do_not_enable_install() {
+    fn missing_agreements_are_reported_but_unidentified_failures_are_distinct() {
         for code in [0x8A150041u32, 0x8A150046] {
             let code = Some(code as i32);
-            assert!(needs_agreement(code) && can_upgrade(code));
+            assert!(needs_agreement(code));
             assert_eq!(outcome(code, false).0.level, Level::Warning);
             assert_eq!(outcome(code, true).0.level, Level::Error);
         }
-        assert!(can_upgrade(Some(0)));
         for code in [
             None,
             Some(-1),
             Some(0x8A15002Bu32 as i32),
             Some(0x8A150002u32 as i32),
         ] {
-            assert!(!can_upgrade(code));
+            assert!(!needs_agreement(code));
         }
     }
 

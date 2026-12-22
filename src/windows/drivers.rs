@@ -144,7 +144,11 @@ fn current(progress: &Progress) -> Result<Vec<Device>, String> {
 }
 
 impl Cache {
-    fn stage(&mut self, expected: &Offer, progress: &Progress) -> Result<PathBuf, String> {
+    pub(super) fn stage(
+        &mut self,
+        expected: &Offer,
+        progress: &Progress,
+    ) -> Result<PathBuf, String> {
         let c = expected
             .supplement
             .ok_or("Composant manquant.")?
@@ -160,7 +164,7 @@ impl Cache {
     pub(super) fn install(
         &mut self,
         expected: &Offer,
-        out: &mut ResultSet,
+        finish_reboot: &mut bool,
         progress: &Progress,
     ) -> Result<(), String> {
         let inf = self.stage(expected, progress)?;
@@ -172,7 +176,6 @@ impl Cache {
             return Err("Pilote ou configuration modifiés depuis la recherche.".into());
         }
         if updates::pending()? {
-            out.restart = true;
             return Err("Redémarrage demandé par Windows.".into());
         }
         progress(format!("Installation silencieuse · {}", expected.title));
@@ -187,16 +190,24 @@ impl Cache {
             let _ = SetupSetNonInteractiveMode(previous.as_bool());
             result
         };
-        out.restart |= reboot.as_bool();
+        // NeedReboot is cumulative across DiInstallDriver calls. A hard
+        // Windows servicing boundary is still checked between every item.
+        *finish_reboot |= reboot.as_bool();
         result.map_err(err)?;
-        let installed = current(progress)?;
-        if !expected.related(&installed).any(|device| {
-            device.problem == Some(0)
-                && device.signed == Some(true)
-                && Some(device.version.as_str()) == expected.target_version()
-        }) {
-            return Err("Paquet transmis à Windows · version active non confirmée. Windows peut conserver un pilote mieux classé ou attendre un redémarrage.".into());
+        for attempt in 0..=3 {
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+            if expected.active_on(&current(progress)?) {
+                return Ok(());
+            }
+            if reboot.as_bool() {
+                return Err(
+                    "Paquet transmis à Windows · activation à contrôler après le redémarrage."
+                        .into(),
+                );
+            }
         }
-        Ok(())
+        Err("Paquet transmis à Windows · version active non confirmée. Windows peut conserver un pilote mieux classé.".into())
     }
 }

@@ -159,19 +159,19 @@ fn describe(item: &IUpdate) -> WinResult<Offer> {
         let identity = item.Identity()?;
         let is_driver = item.Type()? == utDriver;
         let deployment = item.DeploymentAction()?;
-        let manual_driver = is_driver && deployment == daOptionalInstallation;
+        let manual = deployment == daOptionalInstallation;
         let optional = if is_driver {
             item.cast::<IWindowsDriverUpdate3>()
                 .and_then(|u| u.BrowseOnly())
         } else {
             item.cast::<IUpdate3>().and_then(|u| u.BrowseOnly())
         };
-        let optional = manual_driver
+        let optional = manual
             || optional.map(|v| v.as_bool()).unwrap_or(true)
             || !item.AutoSelectOnWebSites().is_ok_and(|v| v.as_bool());
         let mut caution = if item.IsHidden()?.as_bool()
             || item.IsInstalled()?.as_bool()
-            || (deployment != daInstallation && !manual_driver)
+            || (deployment != daInstallation && !manual)
         {
             Some("Paquet déjà installé, masqué ou retiré".into())
         } else if !is_driver && os_upgrade(item)? {
@@ -239,7 +239,7 @@ fn catalog() -> Result<Catalog, String> {
             .map_err(err)?;
         const BASE: &str = "IsInstalled=0 and IsHidden=0 and DeploymentAction='Installation'";
         let criteria = format!(
-            "({BASE}) or (IsInstalled=0 and IsHidden=0 and Type='Driver' and DeploymentAction='OptionalInstallation')"
+            "({BASE}) or (IsInstalled=0 and IsHidden=0 and DeploymentAction='OptionalInstallation')"
         );
         match searcher.Search(&BSTR::from(criteria.as_str())) {
             Ok(result) => (result, true),
@@ -399,8 +399,22 @@ impl RestorePoint {
         let conn = WMIConnection::with_namespace_path(r"ROOT\DEFAULT").map_err(err)?;
         Self::signal(&conn, 100)?;
         let point = Self(Some(conn));
+        // A successful BEGIN may precede the point becoming visible to WMI.
+        // Poll, do not request additional checkpoints or change policy.
+        for attempt in 0..=8 {
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+            if let Some(id) = point.recent()? {
+                return Ok((point, id));
+            }
+        }
+        Err("Aucun point récent vérifiable dans Windows.".into())
+    }
+
+    fn recent(&self) -> Result<Option<u64>, String> {
         let rows = super::inventory::query(
-            point.0.as_ref().unwrap(),
+            self.0.as_ref().ok_or("Point de restauration fermé.")?,
             "SELECT SequenceNumber,CreationTime FROM SystemRestore",
         )?;
         // Windows may reuse an existing point even on S_OK. Require a recent
@@ -416,9 +430,8 @@ impl RestorePoint {
                 }
                 row["SequenceNumber"].as_u64().filter(|n| *n > 0)
             })
-            .max()
-            .ok_or("Aucun point récent vérifiable dans Windows.")?;
-        Ok((point, id))
+            .max();
+        Ok(id)
     }
     fn end(&mut self) -> Result<(), String> {
         if let Some(conn) = self.0.take() {
@@ -543,7 +556,21 @@ pub(super) fn install(
     if inspected && let Ok(extra) = super::drivers::offers(devices) {
         data.offers.extend(extra);
     }
-    let mut selected = catalog::resolve_for_devices(&data.offers, keys, devices)?;
+    let remaining = catalog::remaining_keys(&data.offers, keys)?;
+    if remaining.len() < keys.len() {
+        out.push(
+            Level::Info,
+            "Catalogue actualisé",
+            format!(
+                "{} offre(s) disparue(s) ou modifiée(s) écartée(s). Les autres continuent.",
+                keys.len() - remaining.len()
+            ),
+        );
+    }
+    if remaining.is_empty() {
+        return Ok(());
+    }
+    let mut selected = catalog::resolve_for_devices(&data.offers, &remaining, devices)?;
     ready(&data.session, out)?;
     if automatic {
         selected.retain(|i| {
@@ -559,6 +586,22 @@ pub(super) fn install(
             false
         });
     }
+    selected.sort_by_key(|i| data.offers[*i].install_order());
+    let mut cache = super::drivers::Cache::default();
+    selected.retain(|i| {
+        let item = &data.offers[*i];
+        if item.supplement.is_some()
+            && let Err(e) = cache.stage(item, progress)
+        {
+            out.push(
+                Level::Warning,
+                &item.title,
+                format!("Préparation impossible · {e}"),
+            );
+            return false;
+        }
+        true
+    });
     let mut point = if selected.iter().any(|i| data.offers[*i].driver.is_some()) {
         progress("Vérification du point de restauration système".into());
         match RestorePoint::begin() {
@@ -590,13 +633,13 @@ pub(super) fn install(
     } else {
         None
     };
-    let mut cache = super::drivers::Cache::default();
+    let mut finish_reboot = false;
     for (pos, i) in selected.iter().enumerate() {
         let offer = &data.offers[*i];
         progress(format!("{}/{} · {}", pos + 1, selected.len(), offer.title));
         let result = ready(&data.session, out).and_then(|_| {
             if offer.supplement.is_some() {
-                cache.install(offer, out, progress)
+                cache.install(offer, &mut finish_reboot, progress)
             } else {
                 install_one(&data.session, &data.items[*i], offer, progress, out)
             }
@@ -630,6 +673,10 @@ pub(super) fn install(
             }
             break;
         }
+    }
+    if finish_reboot {
+        out.restart = true;
+        out.push(Level::Warning,"Pilotes en attente de redémarrage","Enregistrez votre travail et redémarrez pour terminer les installations. Sentinel vérifiera les offres à la prochaine ouverture.");
     }
     if let Some(point) = &mut point
         && let Err(e) = point.end()

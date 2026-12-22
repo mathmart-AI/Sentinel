@@ -1,6 +1,5 @@
-//! Single-use UAC worker. No shell, localhost listener or writable request file.
-//! A local first-instance pipe carries a one-byte handshake, progress and results.
-//! Both ends check the PID and executable before any operation runs.
+//! One authenticated, local-only worker for the lifetime of the desktop.
+//! No service, scheduled task, password, shell or writable request file.
 use super::{elevated, err, system_dir};
 use crate::model::{AdminTask, Progress, ResultSet};
 use ::windows::{
@@ -8,6 +7,7 @@ use ::windows::{
         Foundation::{
             ERROR_CANCELLED, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, HANDLE, WAIT_TIMEOUT,
         },
+        Security::{EqualSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
         Storage::FileSystem::{
             FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, SECURITY_ANONYMOUS,
             SECURITY_SQOS_PRESENT,
@@ -27,19 +27,30 @@ use serde::{Deserialize, Serialize};
 use std::{
     env,
     fs::{File, OpenOptions},
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufReader, Read, Write},
     os::windows::{
         fs::OpenOptionsExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     path::PathBuf,
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
 #[derive(Serialize, Deserialize)]
 enum Reply {
+    Connected { same_account: bool },
     Step(String),
     Done(Box<ResultSet>),
+    Rejected(String),
+}
+
+static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+
+struct Session {
+    pipe: BufReader<File>,
+    process: OwnedHandle,
+    same_account: bool,
 }
 
 fn pipe_name(nonce: &str) -> String {
@@ -127,35 +138,95 @@ fn authenticate(mut file: &File, process: &OwnedHandle) -> Result<(), String> {
     file.write_all(&[READY]).map_err(err)
 }
 
-pub(super) fn run(task: &AdminTask, progress: &Progress) -> Result<ResultSet, String> {
-    task.validate()?;
+const DISCONNECTED: &str = "Session administrateur inactive. Activez-la dans la barre latérale. Aucune opération n’est relancée automatiquement.";
+const MAX_REPLY: usize = 2 * 1024 * 1024;
+
+fn receive(pipe: &mut BufReader<File>, remaining: &mut usize) -> Result<Reply, String> {
+    let line = crate::protocol::frame(pipe, *remaining)?
+        .ok_or("Session interrompue. Vérifiez le dernier résultat avant de recommencer.")?;
+    *remaining = remaining.saturating_sub(line.len() + 1);
+    serde_json::from_str(&line).map_err(err)
+}
+
+impl Session {
+    fn alive(&self) -> bool {
+        unsafe { WaitForSingleObject(HANDLE(self.process.as_raw_handle()), 0) == WAIT_TIMEOUT }
+    }
+
+    fn request(&mut self, task: &AdminTask, progress: &Progress) -> Result<ResultSet, String> {
+        let mut wire = crate::protocol::encode(task)?;
+        wire.push('\n');
+        self.pipe
+            .get_mut()
+            .write_all(wire.as_bytes())
+            .map_err(err)?;
+        let mut remaining = MAX_REPLY;
+        loop {
+            match receive(&mut self.pipe, &mut remaining)? {
+                Reply::Step(s) => progress(s),
+                Reply::Done(result) => return Ok(*result),
+                Reply::Rejected(e) => return Ok(ResultSet::failure(task.title(), e)),
+                Reply::Connected { .. } => return Err(DISCONNECTED.into()),
+            }
+        }
+    }
+}
+
+pub(super) fn status() -> Option<bool> {
     if unsafe { IsUserAnAdmin().as_bool() } {
-        let _guard = super::lock(w!("Global\\SentinelMaintenance5-Operation"))?;
-        return Ok(elevated(task, progress));
+        return Some(true);
+    }
+    let guard = SESSION.lock().ok()?;
+    guard.as_ref().filter(|s| s.alive()).map(|s| s.same_account)
+}
+
+pub(super) fn connect(progress: &Progress) -> Result<(), String> {
+    if status().is_some() {
+        return Ok(());
+    }
+    let mut guard = SESSION.lock().map_err(|_| DISCONNECTED)?;
+    if guard.as_ref().is_some_and(Session::alive) {
+        return Ok(());
     }
     let nonce = format!("{:?}", GUID::new().map_err(err)?);
     let pipe = server(&nonce)?;
-    let args = format!(
-        "--worker {} {} {}",
-        std::process::id(),
-        nonce,
-        super::super::protocol::encode(task)?
-    );
-    progress("Autorisation Windows en attente".into());
-    let child = launch(&args)?;
-    authenticate(&pipe, &child)?;
-    let mut stream = BufReader::new(pipe.take(2 * 1024 * 1024));
-    let mut buf = String::new();
-    while stream.read_line(&mut buf).map_err(err)? != 0 {
-        match serde_json::from_str::<Reply>(&buf).map_err(err)? {
-            Reply::Step(s) => progress(s),
-            Reply::Done(result) => return Ok(*result),
-        }
-        buf.clear();
-    }
-    Err("Résultat non reçu. Vérifiez l’état de Windows avant de recommencer.".into())
+    let args = format!("--worker {} {}", std::process::id(), nonce);
+    progress("Autorisation Windows pour cette session".into());
+    let process = launch(&args)?;
+    authenticate(&pipe, &process)?;
+    let mut pipe = BufReader::new(pipe);
+    let Reply::Connected { same_account } = receive(&mut pipe, &mut 1024)? else {
+        return Err(DISCONNECTED.into());
+    };
+    *guard = Some(Session {
+        pipe,
+        process,
+        same_account,
+    });
+    Ok(())
 }
 
+fn guarded(task: &AdminTask, progress: &Progress) -> Result<ResultSet, String> {
+    task.validate()?;
+    let _guard = super::lock(w!("Global\\SentinelMaintenance5-Operation"))?;
+    Ok(elevated(task, progress))
+}
+
+pub(super) fn run(task: &AdminTask, progress: &Progress) -> Result<ResultSet, String> {
+    task.validate()?;
+    if unsafe { IsUserAnAdmin().as_bool() } {
+        return guarded(task, progress);
+    }
+    let mut guard = SESSION.lock().map_err(|_| DISCONNECTED)?;
+    let session = guard.as_mut().filter(|s| s.alive()).ok_or(DISCONNECTED)?;
+    progress("Session administrateur · autorisation déjà accordée".into());
+    let result = session.request(task, progress);
+    if result.is_err() {
+        // Never replay a command after losing its acknowledgement.
+        *guard = None;
+    }
+    result
+}
 fn verify_server(file: &File, parent: u32) -> Result<OwnedHandle, String> {
     unsafe {
         let mut pid = 0;
@@ -163,7 +234,12 @@ fn verify_server(file: &File, parent: u32) -> Result<OwnedHandle, String> {
         if pid != parent || pid == 0 {
             return Err("Session Sentinel non reconnue.".into());
         }
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).map_err(err)?;
+        let process = OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            false,
+            pid,
+        )
+        .map_err(err)?;
         let owner = OwnedHandle::from_raw_handle(process.0);
         let mut path = vec![0u16; 32768];
         let mut len = path.len() as u32;
@@ -198,30 +274,92 @@ fn client(nonce: &str, pid: u32) -> Result<(File, OwnedHandle), String> {
     Ok((pipe, parent))
 }
 
-pub(super) fn worker(args: &[String]) -> Result<(), String> {
-    if !unsafe { IsUserAnAdmin().as_bool() } {
-        return Err("Élévation requise.".into());
+// Compare the user SIDs inside the worker. A credential prompt may select
+// another administrator; never manage that account's applications by mistake.
+fn same_user(parent: &OwnedHandle) -> bool {
+    fn token_user(process: HANDLE) -> Result<Box<[usize; 128]>, String> {
+        // SAFETY: the aligned buffer holds TOKEN_USER and its inline SID;
+        // it remains at a stable address until EqualSid returns.
+        unsafe {
+            let mut handle = HANDLE::default();
+            OpenProcessToken(process, TOKEN_QUERY, &mut handle).map_err(err)?;
+            let _token = OwnedHandle::from_raw_handle(handle.0);
+            let mut data = Box::new([0usize; 128]);
+            let mut len = 0;
+            GetTokenInformation(
+                handle,
+                TokenUser,
+                Some(data.as_mut_ptr().cast()),
+                size_of_val(&*data) as u32,
+                &mut len,
+            )
+            .map_err(err)?;
+            if len < size_of::<TOKEN_USER>() as u32 {
+                return Err("Compte non vérifiable.".into());
+            }
+            Ok(data)
+        }
     }
-    let [flag, pid, nonce, request] = args else {
-        return Err("Requête incomplète.".into());
+    let (Ok(parent), Ok(user)) = (
+        token_user(HANDLE(parent.as_raw_handle())),
+        token_user(unsafe { GetCurrentProcess() }),
+    ) else {
+        return false;
     };
-    if flag != "--worker" || GUID::try_from(nonce.as_str()).is_err() {
-        return Err("Session invalide.".into());
+    unsafe {
+        let a = &*parent.as_ptr().cast::<TOKEN_USER>();
+        let b = &*user.as_ptr().cast::<TOKEN_USER>();
+        EqualSid(a.User.Sid, b.User.Sid).is_ok()
     }
-    let task = crate::protocol::decode(request)?;
-    let (pipe, _parent) = client(nonce, pid.parse().map_err(err)?)?;
+}
+
+fn serve(
+    pipe: File,
+    parent: OwnedHandle,
+    run: impl Fn(&AdminTask, &Progress) -> Result<ResultSet, String>,
+) -> Result<(), String> {
+    let same_account = same_user(&parent);
     let send = |reply: Reply| -> Result<(), String> {
         let mut bytes = serde_json::to_vec(&reply).map_err(err)?;
         bytes.push(b'\n');
         (&pipe).write_all(&bytes).map_err(err)
     };
-    send(Reply::Step("Autorisation administrateur accordée".into()))?;
-    let result = elevated(&task, &|step| {
-        let _ = send(Reply::Step(step));
-    });
-    send(Reply::Done(Box::new(result)))
+    send(Reply::Connected { same_account })?;
+    let mut input = BufReader::new(&pipe);
+    while let Some(wire) = crate::protocol::frame(&mut input, crate::protocol::LIMIT)? {
+        let task = crate::protocol::decode(&wire)?;
+        if unsafe { WaitForSingleObject(HANDLE(parent.as_raw_handle()), 0) } != WAIT_TIMEOUT {
+            break;
+        }
+        if matches!(task, AdminTask::Applications { .. }) && !same_account {
+            send(Reply::Rejected(
+                "WinGet nécessite une session administrateur du même compte.".into(),
+            ))?;
+            continue;
+        }
+        match run(&task, &|step| {
+            let _ = send(Reply::Step(step));
+        }) {
+            Ok(result) => send(Reply::Done(Box::new(result)))?,
+            Err(e) => send(Reply::Rejected(e))?,
+        }
+    }
+    Ok(())
 }
 
+pub(super) fn worker(args: &[String]) -> Result<(), String> {
+    if !unsafe { IsUserAnAdmin().as_bool() } {
+        return Err("Élévation requise.".into());
+    }
+    let [flag, pid, nonce] = args else {
+        return Err("Requête incomplète.".into());
+    };
+    if flag != "--worker" || GUID::try_from(nonce.as_str()).is_err() {
+        return Err("Session invalide.".into());
+    }
+    let (pipe, parent) = client(nonce, pid.parse().map_err(err)?)?;
+    serve(pipe, parent, guarded)
+}
 #[test]
 fn local_worker_handshake_requires_liveness_and_identity() {
     let nonce = format!("{:?}", GUID::new().unwrap());
@@ -247,4 +385,60 @@ fn local_worker_handshake_requires_liveness_and_identity() {
     pipe.read_exact(&mut reply).unwrap();
     assert_eq!(&reply, b"OK");
     peer.join().unwrap();
+}
+
+#[test]
+fn one_local_session_runs_several_fake_jobs_and_closes_with_the_desktop() {
+    let nonce = format!("{:?}", GUID::new().unwrap());
+    let pipe = server(&nonce).unwrap();
+    let pid = std::process::id();
+    let process = unsafe {
+        let handle = OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            false,
+            pid,
+        )
+        .unwrap();
+        OwnedHandle::from_raw_handle(handle.0)
+    };
+    let peer = std::thread::spawn(move || {
+        let (client, parent) = client(&nonce, pid).unwrap();
+        let calls = std::cell::Cell::new(0);
+        let result = serve(client, parent, |task, step| {
+            calls.set(calls.get() + 1);
+            step(task.title().to_string());
+            if calls.get() == 2 {
+                return Err("Simulation indisponible".into());
+            }
+            Ok(ResultSet::default())
+        });
+        assert_eq!(calls.get(), 3);
+        result
+    });
+    authenticate(&pipe, &process).unwrap();
+    let mut pipe = BufReader::new(pipe);
+    assert!(matches!(
+        receive(&mut pipe, &mut 1024).unwrap(),
+        Reply::Connected { same_account: true }
+    ));
+    let mut session = Session {
+        pipe,
+        process,
+        same_account: true,
+    };
+    for (i, task) in [
+        AdminTask::Diagnostics,
+        AdminTask::Signatures,
+        AdminTask::Antivirus(crate::model::Scan::Quick),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let out = session
+            .request(task, &|message| assert_eq!(message, task.title()))
+            .unwrap();
+        assert_eq!(out.findings.is_empty(), i != 1);
+    }
+    drop(session);
+    peer.join().unwrap().unwrap();
 }

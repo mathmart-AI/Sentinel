@@ -90,6 +90,11 @@ fn live_profiles() {
 fn live_catalog() {
     let result = execute(&Job::Search, &|_| {}).expect("recherche Windows Update");
     if let Some(apps) = &result.applications {
+        winget::verify_source().expect("source officielle Microsoft WinGet");
+        println!(
+            "Source Microsoft vérifiée · {} logiciels déclarés à Windows",
+            result.software.len()
+        );
         println!(
             "WinGet · {} · {} · aperçu : {} lignes",
             apps.version,
@@ -100,7 +105,7 @@ fn live_catalog() {
         let precise = apps.packages.iter().filter(|p| apps.selectable(p)).count();
         println!("WinGet · {precise} identifiants sélectionnables");
         for package in apps.packages.iter().filter(|p| apps.selectable(p)) {
-            let args = package.args().unwrap();
+            let args = package.command(Default::default()).unwrap();
             assert!(!args.contains(&"--all") && args.contains(&"--exact"));
         }
     } else {

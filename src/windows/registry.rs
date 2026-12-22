@@ -113,8 +113,98 @@ impl Backend for Account {
     }
 }
 
+pub(super) fn software(out: &mut ResultSet) {
+    let mut skipped = 0usize;
+    let mut entries = std::collections::BTreeSet::new();
+    for (hive, view) in [
+        (HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY),
+        (HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY),
+        (HKEY_CURRENT_USER, KEY_WOW64_64KEY),
+        (HKEY_CURRENT_USER, KEY_WOW64_32KEY),
+    ] {
+        let parent = RegKey::predef(hive).open_subkey_with_flags(
+            r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
+            KEY_ENUMERATE_SUB_KEYS | view,
+        );
+        let parent = match parent {
+            Ok(k) => k,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(_) => {
+                skipped += 1;
+                continue;
+            }
+        };
+        for key in parent.enum_keys().take(8192) {
+            let Ok(key) =
+                key.and_then(|k| parent.open_subkey_with_flags(k, KEY_QUERY_VALUE | view))
+            else {
+                skipped += 1;
+                continue;
+            };
+            if key
+                .get_value::<u32, _>("SystemComponent")
+                .is_ok_and(|v| v == 1)
+                || key.get_value::<String, _>("ParentKeyName").is_ok()
+            {
+                continue;
+            }
+            let read = |s: &str| key.get_value::<String, _>(s).unwrap_or_default();
+            if let Some(app) = crate::winget::Software::new(
+                &read("DisplayName"),
+                &read("DisplayVersion"),
+                &read("Publisher"),
+            ) {
+                entries.insert(app);
+            }
+        }
+    }
+    out.software = entries.into_iter().collect();
+    out.software.sort_by_cached_key(|s| s.name.to_lowercase());
+    out.push(Level::Info, "Logiciels déclarés à Windows", format!("{} entrée(s) de bureau distincte(s), {skipped} accès incomplet(s). Inventaire local, pas un nombre de mises à jour.",out.software.len()));
+}
+
+const OPTIONS: &str = r"Software\SentinelMaintenance";
+
+pub(crate) fn options() -> crate::preferences::Options {
+    let default = crate::preferences::Options::default();
+    let root = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok(key) = root.open_subkey_with_flags(OPTIONS, KEY_QUERY_VALUE) else {
+        return default;
+    };
+    let Ok(bits @ 0..=15) = key.get_value::<u32, _>("BatchOptionsV1") else {
+        return default;
+    };
+    crate::preferences::Options {
+        apps: crate::winget::Options {
+            unknown: bits & 1 != 0,
+            pinned: bits & 2 != 0,
+        },
+        optional: bits & 4 != 0,
+        quick_scan: bits & 8 != 0,
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn save_options(next: crate::preferences::Options) -> Result<(), String> {
+    let bits = u32::from(next.apps.unknown)
+        | (u32::from(next.apps.pinned) << 1)
+        | (u32::from(next.optional) << 2)
+        | (u32::from(next.quick_scan) << 3);
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
+        .create_subkey_with_flags(OPTIONS, KEY_SET_VALUE)
+        .map_err(err)?;
+    key.set_value("BatchOptionsV1", &bits).map_err(err)?;
+    if next != options() {
+        return Err("Enregistrement des options non confirmé.".into());
+    }
+    Ok(())
+}
+
 pub(super) fn audit(out: &mut ResultSet) {
     checks::registry(out, read);
+}
+
+pub(super) fn preferences(out: &mut ResultSet) {
     for setting in Setting::ALL {
         match Account::current()
             .read(setting)
@@ -129,7 +219,7 @@ pub(super) fn audit(out: &mut ResultSet) {
 
 pub(super) fn apply(out: &mut ResultSet, change: &Change) {
     apply_preferences(out, std::slice::from_ref(change));
-    audit(out);
+    preferences(out);
 }
 
 pub(super) fn apply_preferences(out: &mut ResultSet, changes: &[Change]) {
