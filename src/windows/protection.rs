@@ -320,9 +320,42 @@ fn encryption() -> Result<Option<bool>, String> {
     )
 }
 
+fn defender_features(out: &mut ResultSet) -> Result<(), String> {
+    let conn = WMIConnection::with_namespace_path(NAMESPACE).map_err(err)?;
+    if !status(&conn)?.active() {
+        out.push(
+            Level::Info,
+            "Options Defender",
+            "Mode actif non confirmé. Consultez l’antivirus qui protège ce PC.",
+        );
+        return Ok(());
+    }
+    let data = query(&conn, "SELECT * FROM MSFT_MpComputerStatus")?;
+    let row = data.first().ok_or("État Defender non disponible.")?;
+    crate::security::features(out, row);
+    // A projection prevents collection of exclusions, paths and other policy contents.
+    let projection = crate::security::PREFS.join(",");
+    let data = query(
+        &conn,
+        &format!("SELECT {projection} FROM MSFT_MpPreference"),
+    )?;
+    crate::security::preferences(
+        out,
+        data.first()
+            .ok_or("Options non communiquées par Defender.")?,
+    );
+    Ok(())
+}
+
 pub(super) fn advanced(out: &mut ResultSet, progress: &Progress) {
     progress("État Defender et pare-feu".into());
     audit(out);
+    if let Err(e) = defender_features(out) {
+        out.error("Contrôles avancés Defender non vérifiables", e);
+    }
+    if let Err(e) = firewall_rules(out) {
+        out.error("Stratégies de pare-feu non vérifiables", e);
+    }
     progress("Puce de sécurité et chiffrement du volume Windows".into());
     match encryption() {
         Ok(Some(true)) => out.push(
@@ -445,4 +478,70 @@ fn remote_desktop(out: &mut ResultSet) {
         _ => (Level::Warning, "Configuration non vérifiable."),
     };
     out.push(level, "Bureau à distance", text);
+}
+
+fn firewall_rules(out: &mut ResultSet) -> Result<(), String> {
+    let policy: INetFwPolicy2 =
+        unsafe { CoCreateInstance(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER) }.map_err(err)?;
+    let active = unsafe { policy.CurrentProfileTypes() }.map_err(err)?;
+    for (profile, name) in [
+        (NET_FW_PROFILE2_DOMAIN, "Domaine"),
+        (NET_FW_PROFILE2_PRIVATE, "Privé"),
+        (NET_FW_PROFILE2_PUBLIC, "Public"),
+    ] {
+        let title = format!("Règles pare-feu · {name}");
+        let enabled = unsafe { policy.get_FirewallEnabled(profile) };
+        let inbound = unsafe { policy.get_DefaultInboundAction(profile) };
+        let outbound = unsafe { policy.get_DefaultOutboundAction(profile) };
+        let exceptions = unsafe { policy.get_BlockAllInboundTraffic(profile) };
+        let notices = unsafe { policy.get_NotificationsDisabled(profile) };
+        let (Ok(on), Ok(inbound), Ok(outbound), Ok(all), Ok(silent)) =
+            (enabled, inbound, outbound, exceptions, notices)
+        else {
+            out.error(title, "Configuration non vérifiable pour ce profil.");
+            continue;
+        };
+        let attached = if active & profile.0 != 0 {
+            "Réseau actuel"
+        } else {
+            "Profil non utilisé actuellement"
+        };
+        let incoming = if all.as_bool() {
+            "entrées bloquées, y compris les exceptions"
+        } else if inbound == NET_FW_ACTION_BLOCK {
+            "entrées bloquées par défaut"
+        } else if inbound == NET_FW_ACTION_ALLOW {
+            "entrées autorisées par défaut"
+        } else {
+            "règle entrante inconnue"
+        };
+        let outgoing = if outbound == NET_FW_ACTION_BLOCK {
+            "sorties bloquées par défaut"
+        } else if outbound == NET_FW_ACTION_ALLOW {
+            "sorties autorisées par défaut"
+        } else {
+            "règle sortante inconnue"
+        };
+        let alerts = if silent.as_bool() {
+            "notifications désactivées"
+        } else {
+            "notifications autorisées"
+        };
+        let level = if !on.as_bool() || (inbound != NET_FW_ACTION_BLOCK && !all.as_bool()) {
+            Level::Warning
+        } else {
+            Level::Info
+        };
+        let state = if on.as_bool() {
+            "pare-feu activé"
+        } else {
+            "pare-feu désactivé"
+        };
+        out.push(
+            level,
+            title,
+            format!("{attached} · {state} · {incoming} · {outgoing} · {alerts}."),
+        );
+    }
+    Ok(())
 }

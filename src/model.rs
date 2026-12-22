@@ -80,9 +80,12 @@ pub enum AdminTask {
     Antivirus(Scan),
     Signatures,
     SecurityAudit,
+    Diagnostics,
     Logs,
     DiskAnalysis,
     FileSystem,
+    InspectStore,
+    CleanStore(crate::components::Store),
     CheckSystem,
     RepairSystem,
     OptimizeDisk,
@@ -93,6 +96,11 @@ impl AdminTask {
         if let Self::Install(keys) = self {
             validate_keys(keys)?;
         }
+        if let Self::CleanStore(store) = self
+            && !store.can_clean()
+        {
+            return Err("Pas de nettoyage recommandé.".into());
+        }
         Ok(())
     }
     pub fn title(&self) -> &'static str {
@@ -102,9 +110,12 @@ impl AdminTask {
             Self::Antivirus(Scan::Full) => "Analyse complète",
             Self::Signatures => "Mise à jour des signatures",
             Self::SecurityAudit => "Audit de sécurité avancé",
+            Self::Diagnostics => "Diagnostic complet",
             Self::Logs => "Journaux Windows · 7 jours",
             Self::DiskAnalysis => "Analyse de fragmentation",
             Self::FileSystem => "Vérification du volume Windows",
+            Self::InspectStore => "Analyse des composants Windows",
+            Self::CleanStore(_) => "Nettoyage des composants remplacés",
             Self::CheckSystem => "Vérification de Windows",
             Self::RepairSystem => "Réparation de Windows",
             Self::OptimizeDisk => "Optimisation du disque système",
@@ -124,14 +135,23 @@ impl AdminTask {
             Self::SecurityAudit => {
                 "Relit les protections avec les droits administrateur et vérifie aussi le TPM, BitLocker, la sécurité basée sur la virtualisation et le Bureau à distance. Aucun réglage ne sera modifié."
             }
+            Self::Diagnostics => {
+                "Registre du compte, performances, protections avancées, cinq journaux sur sept jours et analyse de fragmentation. Peut solliciter les disques plusieurs minutes. Aucun réglage, nettoyage, téléchargement ni analyse antivirus. Le rapport est enregistré localement."
+            }
             Self::Logs => {
                 "Examine les journaux Système, Application, Sécurité, Defender et Windows Update. Seuls les sources, numéros, dates et compteurs sont utilisés. Aucun journal n’est effacé."
             }
             Self::DiskAnalysis => {
-                "Analyse les volumes fixes locaux compatibles avec defrag /A /V. Peut occuper les disques plusieurs minutes. Aucune optimisation n’est lancée."
+                "Analyse les volumes fixes locaux compatibles via Windows (WMI ou defrag /A /V). Peut occuper les disques plusieurs minutes. Aucune optimisation n’est lancée."
             }
             Self::FileSystem => {
                 "Exécute CHKDSK sans option de réparation sur le volume Windows. Pas de démontage, pas de redémarrage. Un volume très actif peut provoquer des résultats provisoires."
+            }
+            Self::InspectStore => {
+                "Demande à DISM si le magasin Windows contient des composants remplacés récupérables. Aucun fichier ne sera supprimé."
+            }
+            Self::CleanStore(_) => {
+                "DISM supprimera immédiatement des composants remplacés, sans attendre le délai habituel de 30 jours. Cette opération est irréversible. Attendez si une mise à jour récente pose problème. N’utilise pas ResetBase et ne redémarre pas le PC."
             }
             Self::CheckSystem => {
                 "Analyse le magasin de composants (DISM) et vérifie les fichiers protégés (SFC). Les résultats détaillés sont conservés dans les journaux Windows."
@@ -229,6 +249,8 @@ impl Advice {
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 pub struct ResultSet {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store: Option<crate::components::Store>,
     pub findings: Vec<Finding>,
     pub restart: bool,
     #[serde(skip)]
@@ -250,6 +272,14 @@ pub struct ResultSet {
 }
 
 impl ResultSet {
+    pub fn include_diagnostic(&mut self, mut other: ResultSet) {
+        self.restart |= other.restart;
+        self.preferences.append(&mut other.preferences);
+        self.findings.append(&mut other.findings);
+        self.findings
+            .sort_by_key(|item| std::cmp::Reverse(item.level));
+    }
+
     pub fn assess(&mut self, area: crate::health::Area, first: usize) {
         self.assessment.include(area, &self.findings[first..]);
     }

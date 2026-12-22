@@ -83,6 +83,7 @@ pub struct App {
     pub environment: Option<Environment>,
     pub profile: Option<Profile>,
     pub cleanup: Option<Preview>,
+    pub store: Option<crate::components::Store>,
     pub cleanup_enabled: [bool; crate::cleanup::TARGETS.len()],
     pub entries: Vec<Entry>,
     pub detail: Option<usize>,
@@ -146,6 +147,16 @@ fn archive() -> Result<PathBuf, String> {
 #[cfg(windows)]
 fn work(job: &Job, progress: &crate::model::Progress) -> Result<ResultSet, String> {
     let mut result = crate::windows::execute(job, progress)?;
+    if matches!(job, Job::Admin(AdminTask::Diagnostics)) {
+        // HKCU must be read by the interactive account, even when UAC accepted
+        // a different administrator's credentials. Never forward its backup.
+        for extra in [Job::Tuning, Job::Registry] {
+            match crate::windows::execute(&extra, progress) {
+                Ok(more) => result.include_diagnostic(more),
+                Err(e) => result.error(extra.title(), e),
+            }
+        }
+    }
     if matches!(job, Job::Admin(AdminTask::Install(_))) && !result.restart {
         match crate::windows::execute(&Job::Inventory, progress) {
             Ok(devices) => {
@@ -224,7 +235,17 @@ impl App {
     }
 
     fn validate(&self, job: &Job) -> Result<(), String> {
+        if let Job::Admin(admin) = job {
+            admin.validate()?;
+        }
         match job {
+            Job::Admin(AdminTask::CleanStore(store))
+                if self.page != Page::Maintenance || self.store != Some(*store) || self.restart =>
+            {
+                return Err(
+                    "Refaites l’analyse des composants après tout redémarrage demandé.".into(),
+                );
+            }
             Job::Preference(change)
                 if self.page != Page::Diagnostics || !self.preferences.contains(change) =>
             {
@@ -276,6 +297,9 @@ impl App {
         self.previous_steps.clear();
         self.notice = None;
         self.last.remove(&self.page);
+        if self.page == Page::Maintenance || matches!(job, Job::Admin(AdminTask::Install(_))) {
+            self.store = None;
+        }
         if self.page == Page::Diagnostics {
             self.diagnostics_filter.clear();
             self.diagnostics_issues = false;
@@ -334,6 +358,9 @@ impl App {
         };
         if self.page == Page::Diagnostics {
             self.preferences = std::mem::take(&mut result.preferences);
+        }
+        if matches!(job, Job::Admin(AdminTask::InspectStore)) && result.level() < Level::Warning {
+            self.store = result.store.filter(|s| s.can_clean());
         }
         if matches!(job, Job::Overview) {
             self.advice = std::mem::take(&mut result.advice);

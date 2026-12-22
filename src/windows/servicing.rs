@@ -8,7 +8,7 @@ use std::{
     os::windows::process::CommandExt,
     process::{Command, Stdio},
 };
-use wmi::WMIConnection;
+use wmi::{Variant, WMIConnection};
 
 fn decode(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xff, 0xfe]) || bytes.iter().take(128).filter(|v| **v == 0).count() > 12
@@ -140,15 +140,83 @@ fn volumes(out: &mut ResultSet) -> Result<Vec<Volume>, String> {
 }
 
 fn reliability(out: &mut ResultSet) {
-    match storage("SELECT DeviceId,Temperature,TemperatureMax,ReadErrorsUncorrected,WriteErrorsUncorrected,PowerOnHours,Wear FROM MSFT_StorageReliabilityCounter"){
-        Ok(rows) if !rows.is_empty()=>{
-            for (i,row) in rows.iter().enumerate().take(32) {
-                out.findings.push(disks::reliability(row,i+1));
+    let rows = storage(
+        "SELECT DeviceId,Temperature,TemperatureMax,ReadErrorsUncorrected,WriteErrorsUncorrected,PowerOnHours,Wear FROM MSFT_StorageReliabilityCounter",
+    );
+    match rows {
+        Ok(rows) if !rows.is_empty() => {
+            for (i, row) in rows.iter().enumerate().take(32) {
+                out.findings.push(disks::reliability(row, i + 1));
             }
-            if rows.len()>32 {out.push(Level::Warning,"Fiabilité","Seuls les 32 premiers relevés sont affichés.");}
+            if rows.len() > 32 {
+                out.push(Level::Warning,"Fiabilité","Seuls les 32 premiers relevés sont affichés.");
+            }
         }
-        _=>out.push(Level::Info,"Fiabilité matérielle","Compteurs non disponibles sur cette configuration. Ne présumez pas de l’état du disque."),
+        _ => out.push(
+            Level::Info, "Fiabilité matérielle",
+            "Compteurs non disponibles sur cette configuration. Ne présumez pas de l’état du disque.",
+        ),
     }
+}
+
+// Prefer the language-independent provider. FilePercentFragmentation measures
+// files, not bytes; TotalPercentFragmentation is obsolete on current Windows.
+fn fragmented_files(drive: &str) -> Option<u32> {
+    let drive = disks::drive(drive)?;
+    let cim = WMIConnection::new().ok()?;
+    let mut list = cim
+        .exec_query(format!(
+            "SELECT * FROM Win32_Volume WHERE DriveType=3 AND DriveLetter='{drive}'"
+        ))
+        .ok()?;
+    let volume = list.next()?.ok()?;
+    if list.next().is_some() || volume.get_property("DirtyBitSet").ok()? != Variant::Bool(false) {
+        return None;
+    }
+    let Variant::String(path) = volume.get_property("__RELPATH").ok()? else {
+        return None;
+    };
+    if !path.starts_with("Win32_Volume.DeviceID=") {
+        return None;
+    }
+    let report = cim.exec_method(path, "DefragAnalysis", None).ok()??;
+    if report.get_property("ReturnValue").ok()? != Variant::UI4(0) {
+        return None;
+    }
+    let Variant::Object(data) = report.get_property("DefragAnalysis").ok()? else {
+        return None;
+    };
+    match data.get_property("FilePercentFragmentation").ok()? {
+        Variant::UI4(n @ 0..=100) => Some(n),
+        _ => None,
+    }
+}
+
+fn fragmentation(drive: &str) -> Result<Option<String>, String> {
+    let drive = disks::drive(drive).ok_or("Lettre de volume invalide.")?;
+    if let Some(n) = fragmented_files(&drive) {
+        return Ok(Some(format!("Fichiers fragmentés · {n} %")));
+    }
+    let result = invoke("defrag.exe", &[&drive, "/A", "/V"])?;
+    if !result.status.success() {
+        return Err(format!(
+            "Analyse indisponible · {}. Vérifiez le volume et les opérations déjà en cours.",
+            result.status
+        ));
+    }
+    let output = decode(&result.stdout);
+    #[cfg(test)]
+    for line in output.lines().filter(|s| s.contains('%') && s.len() < 110) {
+        if line.to_ascii_lowercase().contains("frag") {
+            println!("Indicateur defrag : {}", line.trim());
+        }
+    }
+    Ok(disks::fragmented(&output).map(|n| {
+        format!(
+            "Espace fragmenté total · {} %",
+            n.to_string().replace('.', ",")
+        )
+    }))
 }
 
 fn analyze(out: &mut ResultSet, progress: &Progress) -> Result<(), String> {
@@ -162,20 +230,78 @@ fn analyze(out: &mut ResultSet, progress: &Progress) -> Result<(), String> {
         }
         let title = format!("Fragmentation · {}", v.letter);
         progress(format!("{}/{} · {title}", i + 1, items.len()));
-        match invoke("defrag.exe",&[&v.letter,"/A","/V"]){
-            Ok(result) if result.status.success()=>{
-                let text=decode(&result.stdout);
-                let message=match disks::fragmented(&text) {
-                    Some(n)=>format!("Espace fragmenté total · {} %. Ce taux ne suffit pas à décider de défragmenter un SSD.",n.to_string().replace('.',",")),
-                    None=>"Analyse terminée, taux non communiqué ou sortie non reconnue. Consultez Optimiser les lecteurs dans Windows.".into(),
-                };
-                out.push(Level::Info,title,message);
-            },
-            Ok(result)=>out.error(title,format!("Analyse indisponible · {}. Vérifiez le volume et les opérations déjà en cours.",result.status)),
-            Err(e)=>out.error(title,e),
+        match fragmentation(&v.letter) {
+            Ok(Some(measurement)) => out.push(
+                Level::Info, title,
+                format!("{measurement}. Ce taux ne suffit pas à décider de défragmenter un SSD."),
+            ),
+            Ok(None) => out.push(
+                Level::Info, title,
+                "Analyse terminée, taux non communiqué ou sortie non reconnue. Consultez Optimiser les lecteurs dans Windows.",
+            ),
+            Err(e) => out.error(title, e),
         }
     }
     out.push(Level::Info,"Analyse sans optimisation","Aucune défragmentation ni TRIM exécuté. L’optimisation de Sentinel cible uniquement le volume système.");
+    Ok(())
+}
+
+fn component_store(
+    out: &mut ResultSet,
+    progress: &Progress,
+    preview: Option<crate::components::Store>,
+) -> Result<(), String> {
+    progress("Analyse du magasin de composants Windows".into());
+    if updates::pending()? {
+        out.restart = true;
+        return Err("Redémarrez avant d’analyser les composants.".into());
+    }
+    let response = invoke(
+        "Dism.exe",
+        &[
+            "/English",
+            "/Online",
+            "/Cleanup-Image",
+            "/AnalyzeComponentStore",
+            "/NoRestart",
+        ],
+    )?;
+    if !response.status.success() {
+        out.restart = response.status.code() == Some(3010);
+        return Err(format!(
+            "Analyse DISM incomplète · {}. Aucun nettoyage.",
+            response.status
+        ));
+    }
+    let current = crate::components::Store::parse(&decode(&response.stdout))
+        .ok_or("Recommandation DISM non reconnue. Aucun nettoyage.")?;
+    out.push(Level::Info, "Magasin de composants", current.describe());
+    if let Some(expected) = preview {
+        expected.verify(current)?;
+        if updates::pending()? {
+            out.restart = true;
+            return Err("Nettoyage différé, un redémarrage est demandé.".into());
+        }
+        progress("Nettoyage des composants remplacés par DISM".into());
+        if tool(
+            "Dism.exe",
+            &[
+                "/Online",
+                "/Cleanup-Image",
+                "/StartComponentCleanup",
+                "/NoRestart",
+            ],
+            out,
+        )? {
+            out.push(
+                Level::Info,
+                "Composants",
+                "DISM a terminé. Relancez l’analyse pour obtenir le nouvel état.",
+            );
+        }
+    } else {
+        out.store = Some(current);
+    }
     Ok(())
 }
 
@@ -185,6 +311,8 @@ pub(super) fn run(
     progress: &Progress,
 ) -> Result<(), String> {
     let repair = match task {
+        AdminTask::InspectStore => return component_store(out, progress, None),
+        AdminTask::CleanStore(preview) => return component_store(out, progress, Some(*preview)),
         AdminTask::DiskAnalysis => return analyze(out, progress),
         AdminTask::FileSystem => {
             let drive = system_drive()?;

@@ -1,5 +1,5 @@
 //! Opt-in checks against the Windows providers. These tests never invoke
-//! the UAC worker, install updates, create restore points or run scans.
+//! the UAC worker, install updates, create restore points or run antivirus scans.
 use super::*;
 use crate::{model::Advice, profiles::Profile};
 
@@ -109,6 +109,38 @@ fn live_diagnostics() {
         );
     }
     let _com = Apartment::new(COINIT_MULTITHREADED).unwrap();
+    let mut protection = ResultSet::default();
+    protection::advanced(&mut protection, &|_| {});
+    for name in ["Domaine", "Privé", "Public"] {
+        let title = format!("Règles pare-feu · {name}");
+        assert!(
+            protection
+                .findings
+                .iter()
+                .any(|f| f.title == title && f.level != Level::Error),
+            "{title} indisponible"
+        );
+    }
+    let unavailable = protection
+        .findings
+        .iter()
+        .filter(|f| {
+            f.level == Level::Error
+                || f.detail.contains("non communiqu")
+                || f.detail.contains("Indisponible")
+        })
+        .map(|f| &f.title)
+        .collect::<Vec<_>>();
+    println!(
+        "Sécurité : {} résultats. Non vérifiables · {unavailable:?}",
+        protection.findings.len()
+    );
+    assert!(
+        !protection
+            .findings
+            .iter()
+            .any(|f| f.title == "Contrôles avancés Defender non vérifiables")
+    );
     let mut logs = ResultSet::default();
     events::audit(&mut logs, &|_| {}).unwrap();
     for channel in crate::diagnostics::Channel::ALL {
@@ -155,6 +187,26 @@ fn live_volume_analysis() {
     assert!(
         out.findings
             .iter()
-            .any(|f| f.title.starts_with("Fragmentation · ") && f.level < Level::Error)
+            .any(|f| f.title.starts_with("Fragmentation · ")
+                && f.level < Level::Error
+                && f.detail.contains(" %"))
+    );
+}
+
+#[test]
+#[ignore = "DISM component analysis, no cleanup. Requires a disposable elevated Windows VM."]
+fn live_component_analysis() {
+    let _com = Apartment::new(COINIT_MULTITHREADED).unwrap();
+    let mut out = ResultSet::default();
+    let result = servicing::run(&AdminTask::InspectStore, &mut out, &|_| {});
+    if out.restart {
+        assert!(out.store.is_none() && result.is_err());
+        println!("Analyse DISM différée : redémarrage demandé par Windows.");
+        return;
+    }
+    result.expect("analyse DISM");
+    println!(
+        "DISM : {}",
+        out.store.expect("recommandation absente").describe()
     );
 }

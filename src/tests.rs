@@ -280,6 +280,7 @@ fn worker_refuses_malformed_and_unlisted_requests() {
         AdminTask::FileSystem,
         AdminTask::DiskAnalysis,
         AdminTask::Logs,
+        AdminTask::Diagnostics,
     ] {
         let wire = protocol::encode(&task).unwrap();
         assert_eq!(protocol::decode(&wire).unwrap(), task);
@@ -738,4 +739,93 @@ fn all_pages_render_at_minimum_and_normal_sizes() {
             }
         }
     }
+}
+
+#[test]
+fn diagnostic_findings_cannot_launch_repairs_after_reload() {
+    use crate::model::{Finding, FollowUp};
+    use crate::preferences::{Setting, State};
+    let mut app = App::default();
+    app.page = Page::Diagnostics;
+    let mut ui = iced_test::simulator(app.view());
+    ui.click("Diagnostic complet").unwrap();
+    let messages = ui.into_messages().collect::<Vec<_>>();
+    for message in messages {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.confirmation, Some(Job::Admin(AdminTask::Diagnostics)));
+    let _ = app.update(Message::Cancel);
+    assert!(app.busy.is_none());
+    let change = State {
+        current: None,
+        backup: None,
+    }
+    .plan(Setting::Extensions)
+    .unwrap()
+    .unwrap();
+    let _ = app.update(Message::Request(Job::Preference(change)));
+    assert!(app.confirmation.is_none());
+    let mut result = ResultSet::default();
+    result.preferences.push(change);
+    result.findings.push(
+        Finding::new(Level::Info, "Ancienne détection", "Consulter les détails.")
+            .suggest(FollowUp::Security),
+    );
+    let mut logs = ResultSet::default();
+    logs.push(
+        Level::Critical,
+        "Erreur disque",
+        "Sauvegarder avant toute action.",
+    );
+    result.include_diagnostic(logs);
+    assert_eq!(result.findings[0].level, Level::Critical);
+    assert!(
+        serde_json::from_slice::<ResultSet>(&serde_json::to_vec(&result).unwrap())
+            .unwrap()
+            .preferences
+            .is_empty()
+    );
+    app.busy = Some(Job::Registry);
+    let _ = app.update(Message::Completed(result.into()));
+    let _ = app.update(Message::Request(Job::Preference(change)));
+    assert_eq!(app.confirmation, Some(Job::Preference(change)));
+    assert!(app.busy.is_none());
+    let _ = app.update(Message::Cancel);
+    let _ = app.update(Message::DiagnosticsFilter("X".repeat(120)));
+    assert_eq!(app.diagnostics_filter.len(), 100);
+    let _ = app.update(Message::DiagnosticsIssues(true));
+    assert!(app.diagnostics_issues);
+    assert!(app.busy.is_none());
+}
+
+#[test]
+fn store_cleanup_needs_matching_preview_and_explicit_confirmation() {
+    let store = crate::components::Store {
+        packages: 2,
+        recommended: true,
+    };
+    let requested = Job::Admin(AdminTask::CleanStore(store));
+    assert!(
+        protocol::encode(&AdminTask::CleanStore(crate::components::Store {
+            packages: 0,
+            ..store
+        }))
+        .is_err()
+    );
+    let mut app = App::default();
+    app.page = Page::Maintenance;
+    let _ = app.update(Message::Request(requested.clone()));
+    assert!(app.confirmation.is_none());
+    app.busy = Some(Job::Admin(AdminTask::InspectStore));
+    let mut result = ResultSet {
+        store: Some(store),
+        ..ResultSet::default()
+    };
+    result.push(Level::Info, "Store", "ok");
+    let _ = app.update(Message::Completed(result.into()));
+    let _ = app.update(Message::Request(requested.clone()));
+    assert_eq!(app.confirmation, Some(requested));
+    app.restart = true;
+    let _ = app.update(Message::Confirm);
+    assert!(app.busy.is_none());
 }

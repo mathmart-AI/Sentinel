@@ -16,7 +16,11 @@ fn value(hive: Hive, path: &str, name: &str) -> Reading {
         Hive::Machine => HKEY_LOCAL_MACHINE,
         Hive::User => HKEY_CURRENT_USER,
     };
-    let raw = RegKey::predef(base)
+    at(&RegKey::predef(base), path, name)
+}
+
+fn at(base: &RegKey, path: &str, name: &str) -> Reading {
+    let raw = base
         .open_subkey_with_flags(path, KEY_QUERY_VALUE | KEY_WOW64_64KEY)
         .and_then(|k| k.get_raw_value(name));
     match raw {
@@ -31,8 +35,8 @@ fn value(hive: Hive, path: &str, name: &str) -> Reading {
 pub(super) fn read(r: &Rule) -> Reading {
     value(r.hive, r.path, r.name)
 }
-fn user(path: &str, name: &str) -> Result<Option<u32>, String> {
-    match value(Hive::User, path, name) {
+fn user(root: &RegKey, path: &str, name: &str) -> Result<Option<u32>, String> {
+    match at(root, path, name) {
         Reading::Missing => Ok(None),
         Reading::Value(v) => Ok(Some(v)),
         Reading::Invalid => Err("Valeur de registre incompatible.".into()),
@@ -40,13 +44,23 @@ fn user(path: &str, name: &str) -> Result<Option<u32>, String> {
     }
 }
 
-struct Account;
+struct Account {
+    root: RegKey,
+}
+
+impl Account {
+    fn current() -> Self {
+        Self {
+            root: RegKey::predef(HKEY_CURRENT_USER),
+        }
+    }
+}
 
 impl Backend for Account {
     fn read(&self, setting: Setting) -> Result<State, String> {
         let (path, name) = setting.key();
-        let current = user(path, name)?;
-        let backup = match user(JOURNAL, name)? {
+        let current = user(&self.root, path, name)?;
+        let backup = match user(&self.root, JOURNAL, name)? {
             Some(2) => Some(Backup(None)),
             Some(v @ 0..=1) => Some(Backup(Some(v))),
             None => None,
@@ -61,11 +75,11 @@ impl Backend for Account {
         data: Option<Backup>,
     ) -> Result<(), String> {
         let (_, name) = setting.key();
-        let root = RegKey::predef(HKEY_CURRENT_USER);
         if self.read(setting)?.backup != expected {
             return Err("Sauvegarde modifiée entre-temps.".into());
         }
-        let (key, _) = root
+        let (key, _) = self
+            .root
             .create_subkey_with_flags(JOURNAL, KEY_SET_VALUE)
             .map_err(err)?;
         match data {
@@ -80,16 +94,17 @@ impl Backend for Account {
         next: Option<u32>,
     ) -> Result<(), String> {
         let (path, name) = setting.key();
-        if user(path, name)? != previous {
+        if user(&self.root, path, name)? != previous {
             return Err("Préférence modifiée entre-temps.".into());
         }
-        let root = RegKey::predef(HKEY_CURRENT_USER);
         match next {
-            Some(v @ 0..=1) => root
+            Some(v @ 0..=1) => self
+                .root
                 .create_subkey_with_flags(path, KEY_SET_VALUE)
                 .and_then(|(key, _)| key.set_value(name, &v))
                 .map_err(err),
-            None => root
+            None => self
+                .root
                 .open_subkey_with_flags(path, KEY_SET_VALUE)
                 .and_then(|key| key.delete_value(name))
                 .map_err(err),
@@ -101,7 +116,10 @@ impl Backend for Account {
 pub(super) fn audit(out: &mut ResultSet) {
     checks::registry(out, read);
     for setting in Setting::ALL {
-        match Account.read(setting).and_then(|s| s.plan(setting)) {
+        match Account::current()
+            .read(setting)
+            .and_then(|s| s.plan(setting))
+        {
             Ok(Some(change)) => out.preferences.push(change),
             Ok(None) => (),
             Err(e) => out.error(setting.label(), e),
@@ -110,9 +128,59 @@ pub(super) fn audit(out: &mut ResultSet) {
 }
 
 pub(super) fn apply(out: &mut ResultSet, change: &Change) {
-    match change.apply(&mut Account) {
-        Ok(()) => out.push(Level::Ok,change.title(),"Valeur relue et vérifiée. Rouvrez l’Explorateur ou votre session pour voir le changement."),
-        Err(e) => out.error(change.title(),e),
+    match change.apply(&mut Account::current()) {
+        Ok(()) => out.push(
+            Level::Ok,
+            change.title(),
+            "Valeur relue et vérifiée. Rouvrez l’Explorateur ou votre session pour voir le changement.",
+        ),
+        Err(e) => out.error(change.title(), e),
     }
     audit(out);
+}
+
+#[test]
+fn round_trip_in_a_private_registry_fixture() {
+    use ::windows::core::GUID;
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let path = format!(
+        r"Software\SentinelPreferenceFixture-{:?}",
+        GUID::new().unwrap()
+    );
+    let (root, disposition) = hkcu.create_subkey(&path).unwrap();
+    assert_eq!(disposition, REG_CREATED_NEW_KEY);
+    let mut account = Account { root };
+    for setting in Setting::ALL {
+        let (key, name) = setting.key();
+        let (fixture, _) = account.root.create_subkey(key).unwrap();
+        fixture.set_value("Unrelated", &42u32).unwrap();
+        for original in [None, Some(1 - setting.target())] {
+            if let Some(value) = original {
+                fixture.set_value(name, &value).unwrap();
+            }
+            let before = State {
+                current: original,
+                backup: None,
+            };
+            assert_eq!(account.read(setting).unwrap(), before);
+            let change = before.plan(setting).unwrap().unwrap();
+            change.apply(&mut account).unwrap();
+            assert!(change.apply(&mut account).is_err());
+            let state = account.read(setting).unwrap();
+            assert_eq!(state.current, Some(setting.target()));
+            assert_eq!(state.backup, Some(Backup(original)));
+            state
+                .plan(setting)
+                .unwrap()
+                .unwrap()
+                .apply(&mut account)
+                .unwrap();
+            assert_eq!(account.read(setting).unwrap(), before);
+            assert_eq!(fixture.get_value::<u32, _>("Unrelated").unwrap(), 42);
+        }
+        fixture.set_value(name, &"unexpected").unwrap();
+        assert!(account.read(setting).is_err());
+    }
+    drop(account);
+    hkcu.delete_subkey_all(&path).unwrap();
 }

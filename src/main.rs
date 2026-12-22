@@ -6,6 +6,7 @@ mod battery;
 mod catalog;
 mod checks;
 mod cleanup;
+mod components;
 mod dates;
 mod diagnostics;
 mod disks;
@@ -15,6 +16,7 @@ mod model;
 mod preferences;
 mod profiles;
 mod protocol;
+mod security;
 #[cfg(test)]
 mod tests;
 mod ui;

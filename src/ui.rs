@@ -1008,6 +1008,15 @@ fn diagnostics(app: &App) -> View<'_> {
             "Examiner le PC, comprendre les alertes et choisir la suite."
         ),
         row![
+            go(
+                "Diagnostic complet",
+                Message::Request(Job::Admin(AdminTask::Diagnostics))
+            ),
+            note("Lecture seule · aucune réparation. L’analyse antivirus reste séparée.")
+        ]
+        .spacing(14)
+        .align_y(Center),
+        row![
             panel(
                 "Registre et sécurité",
                 format!(
@@ -1165,7 +1174,21 @@ fn maintenance(app: &App) -> View<'_> {
         }
     }
     let admin = |task| Message::Request(Job::Admin(task));
+    let mut store=column![
+        label("Composants Windows"),
+        note("DISM vérifie si Windows recommande de retirer des composants remplacés. Aucune suppression pendant l’analyse."),
+        light("Analyser les composants",admin(AdminTask::InspectStore))
+    ].spacing(12);
+    if let Some(preview) = app.store
+        && !app.restart
+    {
+        store = store.push(note(preview.describe())).push(light(
+            "Nettoyer après vérification",
+            admin(AdminTask::CleanStore(preview)),
+        ));
+    }
     body.push(card(clean))
+        .push(card(store))
         .push(card(column![
             label("Intégrité de Windows"),note("DISM vérifie les composants Windows. SFC contrôle les fichiers système protégés."),
             row![light("Vérifier sans réparer",admin(AdminTask::CheckSystem)),light("Réparer Windows",admin(AdminTask::RepairSystem))].spacing(10)
@@ -1253,6 +1276,11 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
             details = details
                 .push(badge("Autorisation administrateur", BLUE))
                 .push(note(task.explanation()));
+            if let AdminTask::CleanStore(preview) = task {
+                details = details
+                    .push(badge("Suppression définitive", WARM))
+                    .push(label(preview.describe()));
+            }
             if let AdminTask::Install(_) = task {
                 for o in app.selection() {
                     details = details.push(label(&*o.title));

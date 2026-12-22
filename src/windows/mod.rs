@@ -268,6 +268,13 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
 fn elevated(task: &AdminTask, progress: &Progress) -> ResultSet {
     let mut result = ResultSet::default();
     let action = match task {
+        AdminTask::Diagnostics => {
+            protection::advanced(&mut result, progress);
+            if let Err(e) = events::audit(&mut result, progress) {
+                result.error("Lecture des journaux", e);
+            }
+            servicing::run(&AdminTask::DiskAnalysis, &mut result, progress)
+        }
         AdminTask::Install(keys) => updates::install(keys, &mut result, progress),
         AdminTask::SecurityAudit => {
             protection::advanced(&mut result, progress);
@@ -278,6 +285,8 @@ fn elevated(task: &AdminTask, progress: &Progress) -> ResultSet {
         }
         AdminTask::Logs => events::audit(&mut result, progress),
         AdminTask::DiskAnalysis
+        | AdminTask::InspectStore
+        | AdminTask::CleanStore(_)
         | AdminTask::FileSystem
         | AdminTask::CheckSystem
         | AdminTask::RepairSystem
