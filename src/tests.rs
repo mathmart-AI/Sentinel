@@ -488,6 +488,52 @@ fn history_is_bounded_and_excludes_device_identifiers() {
 
 fn demo_app() -> App {
     let mut app = App::default();
+    use crate::startup::{Change, Item, Metrics, Report, Source, State};
+    app.startup_report = Some(Report {
+        notes: vec![],
+        items: vec![
+            Item {
+                name: "Steam".into(),
+                source: Source::Account,
+                state: State::Enabled,
+                target: r"C:\Program Files (x86)\Steam\steam.exe".into(),
+                publisher: Some("Valve Corp.".into()),
+                review: None,
+                detail: None,
+                metrics: Metrics {
+                    memory: Some(149_985_280),
+                    boot_ms: Some(1234),
+                },
+                change: Some(Change {
+                    name: "Steam".into(),
+                    stamp: [1; 32],
+                    restore: false,
+                }),
+            },
+            Item {
+                name: "Assistant de synchronisation".into(),
+                source: Source::Task,
+                state: State::Unknown,
+                target: r"%USERPROFILE%\Downloads\assistant.exe".into(),
+                publisher: None,
+                review: Some("Dossier de téléchargement"),
+                detail: None,
+                metrics: Metrics::default(),
+                change: None,
+            },
+            Item {
+                name: "Audio Windows".into(),
+                source: Source::Service,
+                state: State::Enabled,
+                target: r"C:\Windows\System32\svchost.exe".into(),
+                publisher: None,
+                review: None,
+                detail: None,
+                metrics: Metrics::default(),
+                change: None,
+            },
+        ],
+    });
     app.environment = Some(environment());
     app.applications = Some(crate::winget::Preview {
         version: "v1.12.0".into(),
@@ -774,7 +820,7 @@ fn rendering_important_operation_states() {
     render("Software", &app);
     let _ = app.update(Message::ShowSoftware(false));
     app.release = Some(crate::release::Release {
-        version: "5.6.0".into(),
+        version: "5.7.0".into(),
         bytes: 3000000,
         sha256: "ab".repeat(32),
     });
@@ -849,6 +895,7 @@ fn all_pages_render_at_minimum_and_normal_sizes() {
         Page::Updates,
         Page::Profiles,
         Page::Protection,
+        Page::Startup,
         Page::Maintenance,
         Page::History,
     ] {
@@ -1318,7 +1365,7 @@ fn sentinel_launch_requires_its_own_current_release_and_consent() {
     let mut app = demo_app();
     app.page = Page::Updates;
     let release = crate::release::Release {
-        version: "5.6.0".into(),
+        version: "5.7.0".into(),
         bytes: 3000000,
         sha256: "01".repeat(32),
     };
@@ -1361,7 +1408,7 @@ fn profile_actions_are_only_offered_after_reading_the_current_account() {
 
 fn next_release() -> crate::release::Release {
     crate::release::Release {
-        version: "5.6.0".into(),
+        version: "5.7.0".into(),
         bytes: 3_120_000,
         sha256: "ab".repeat(32),
     }
@@ -1469,7 +1516,7 @@ fn no_startup_offer_when_current_offline_or_superseded_by_manual_lookup() {
     assert_eq!(app.startup, Startup::Idle);
     let mut result = ResultSet::default();
     let mut fresh = next_release();
-    fresh.version = "5.7.0".into();
+    fresh.version = "5.8.0".into();
     result.release = crate::release::Lookup::Available(fresh.clone());
     let _ = app.update(Message::Completed(result.into()));
     let _ = app.update(Message::StartupChecked(Ok(Some(next_release()))));
@@ -1517,7 +1564,7 @@ fn startup_and_reboot_review_keep_the_latest_verified_result_in_either_order() {
             assert!(app.startup_offer().is_none());
         }
         let mut fresh = next_release();
-        fresh.version = "5.7.0".into();
+        fresh.version = "5.8.0".into();
         let result = ResultSet {
             release: Lookup::Available(fresh.clone()),
             ..Default::default()
@@ -1554,5 +1601,225 @@ fn desktop_exits_only_when_windows_confirms_opening_the_agreed_setup() {
             quit
         );
         assert!(block_on(requests.next()).is_none());
+    }
+}
+
+#[test]
+fn unchanged_app_offers_are_held_across_batches_but_still_manually_selectable() {
+    use crate::winget::{Attempt, Passes, recent_attempts};
+    let mut app = demo_app();
+    app.page = Page::Updates;
+    app.category = Category::Apps;
+    let preview = app.applications.take().unwrap();
+    let mut result = ResultSet::default();
+    for (p, code) in preview.packages.iter().zip([0, 0x80190194u32, 0x8a150010]) {
+        result.app_attempts.push(Attempt::new(p, Some(code as i32)));
+        result.push(
+            Level::Info,
+            format!("Application · {}", p.id),
+            format!("{} → {} · Résultat (0x{code:08X})", p.current, p.available),
+        );
+    }
+    preview.reconcile(&mut result);
+    assert_eq!(result.findings[0].level, Level::Warning);
+    assert!(result.findings[0].detail.contains("encore détectée"));
+    let entry = history::Entry::from_result("Tout mettre à jour", &result);
+    let when = entry.when;
+    let encoded = serde_json::to_string(&entry).unwrap();
+    let mut reports = [serde_json::from_str::<history::Entry>(&encoded).unwrap()];
+    let held = recent_attempts(&reports, when);
+    assert_eq!(held.len(), 3);
+    assert!(recent_attempts(&reports, when + time::Duration::hours(24)).is_empty());
+    assert!(recent_attempts(&reports, when - time::Duration::seconds(1)).is_empty());
+    reports[0].version = Some("5.4.0".into());
+    reports[0].app_attempts.clear();
+    assert_eq!(recent_attempts(&reports, when), held);
+    reports[0].task = "Recherche des mises à jour".into();
+    assert!(recent_attempts(&reports, when).is_empty());
+    let mut passes = Passes::excluding(&held);
+    assert!(passes.next(&preview, &[]).is_empty());
+    let old = preview.packages[1].clone();
+    assert!(held[&old.fingerprint()].reason().contains("404"));
+    let mut changed = preview.clone();
+    changed.packages[1].available = "99".into();
+    assert_eq!(passes.next(&changed, &[]), [changed.packages[1].clone()]);
+    changed.packages[0].current = "1".into();
+    assert_eq!(passes.next(&changed, &[]), [changed.packages[0].clone()]);
+    app.held_apps = held;
+    app.applications = Some(preview);
+    assert_eq!(app.held_count(), 3);
+    assert!(!app.can_upgrade_apps());
+    let _ = app.update(Message::SelectAll);
+    assert!(app.selected_apps.is_empty());
+    let _ = app.update(Message::AppsOnly);
+    assert!(app.confirmation.is_none());
+    let _ = app.update(Message::SelectPackage(old.key(), true));
+    let _ = app.update(Message::InstallSelected);
+    assert_eq!(
+        app.confirmation,
+        Some(Job::UpdateSelected {
+            keys: vec![],
+            packages: vec![old]
+        })
+    );
+}
+
+#[test]
+fn connecting_after_reboot_keeps_overview_until_explicit_choice() {
+    let mut app = App::default();
+    app.review_on_open = true;
+    app.busy = Some(Job::Connect);
+    app.origin = Some(Page::Home);
+    let _ = app.update(Message::Completed(Default::default()));
+    assert_eq!(app.page, Page::Home);
+    assert!(app.busy.is_none() && app.review_on_open);
+    let mut sim = iced_test::simulator(app.view());
+    sim.click("Ignorer pour cette session").unwrap();
+    for message in sim.into_messages().collect::<Vec<_>>() {
+        let _ = app.update(message);
+    }
+    assert!(app.busy.is_none() && !app.review_on_open);
+    assert_eq!(app.page, Page::Home);
+}
+
+#[test]
+fn minimize_and_navigate_during_defender_without_losing_the_report() {
+    use iced::futures::{StreamExt, executor::block_on};
+    use iced_test::runtime::{Action, task::into_stream, window::Action as Window};
+    let mut app = demo_app();
+    app.page = Page::Protection;
+    app.busy = Some(Job::Admin(AdminTask::Antivirus(Scan::Full)));
+    app.origin = Some(app.page);
+    let mut sim = iced_test::simulator(app.view());
+    sim.click("Vue d’ensemble").unwrap();
+    for message in sim.into_messages().collect::<Vec<_>>() {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.page, Page::Home);
+    let mut actions = into_stream(app.update(Message::Minimize)).unwrap();
+    let Some(Action::Window(Window::GetOldest(tx))) = block_on(actions.next()) else {
+        panic!("no window query")
+    };
+    let id = iced::window::Id::unique();
+    tx.send(Some(id)).unwrap();
+    assert!(
+        matches!(block_on(actions.next()),Some(Action::Window(Window::Minimize(x,true))) if x==id)
+    );
+    let _ = app.update(Message::Go(Page::Updates));
+    let _ = app.update(Message::Request(Job::Search));
+    assert_eq!(app.busy, Some(Job::Admin(AdminTask::Antivirus(Scan::Full))));
+    let _ = app.update(Message::Progress("Lecture".into()));
+    assert_eq!(app.step, "Lecture");
+    let _ = app.update(Message::Completed(Default::default()));
+    assert!(app.busy.is_none());
+    assert_eq!(app.page, Page::Updates);
+    assert!(app.last.contains_key(&Page::Protection));
+    assert!(!app.last.contains_key(&Page::Updates));
+}
+
+#[test]
+fn startup_review_matches_only_direct_local_executables_and_exact_publishers() {
+    use crate::startup::*;
+    let target = r"C:\Program Files (x86)\Steam\steam.exe";
+    assert_eq!(executable(&format!("\"{target}\" -silent")), Some(target));
+    assert!(personal_app("STEAM", target, "Valve Corp."));
+    assert!(!personal_app("SecurityHealth", target, "Valve Corp."));
+    assert!(!personal_app("Steam", target, "Example"));
+    assert!(!personal_app("Steam", r"C:\Temp\steam.exe", "Valve Corp."));
+    assert!(!personal_app(
+        "Steam",
+        r"\\example\test\steam.exe",
+        "Valve Corp."
+    ));
+    for cmd in [
+        r#""C:\folder\a.exe"bad"#,
+        r"C:\Program Files\Application.exe",
+        r"C:\test.bat",
+        r#""C:\test.exe"#,
+    ] {
+        assert_eq!(executable(cmd), None);
+    }
+    for path in [
+        r"C:\x\..\Target.exe",
+        r"C:\file:ads.exe",
+        r"\\server\folder\foo.exe",
+        "x",
+        "",
+        r"C:\Windows\svchost.exe",
+    ] {
+        assert!(metric_key(path).is_none());
+    }
+    assert!(signal(r"C:\Users\Example\Downloads\test.exe").is_some());
+    assert!(signal("cmd.exe").is_some());
+    assert_eq!(clean("sample\n\u{202e}name", 30), "samplename");
+    let mut report = demo_app().startup_report.unwrap();
+    let mut other = report.items[0].clone();
+    other.target = r"C:\Other\steam.exe".into();
+    other.metrics = Metrics::default();
+    other.change = None;
+    report.items.push(other);
+    let measured = Metrics {
+        memory: Some(8),
+        boot_ms: Some(400),
+    };
+    report.sort(&[(metric_key(target).unwrap(), measured)].into());
+    assert!(report.items[0].matches(Filter::Review, "Téléchargement"));
+    assert!(report.items[1].matches(Filter::Compatible, "VALVE"));
+    assert_eq!(report.items[1].metrics.boot_ms, Some(400));
+    assert_eq!(
+        report
+            .items
+            .iter()
+            .filter(|i| i.matches(Filter::Measured, ""))
+            .count(),
+        1
+    );
+    let result = ResultSet {
+        startup_report: Some(report),
+        ..Default::default()
+    };
+    assert!(!serde_json::to_string(&result).unwrap().contains("Steam"));
+    assert!(
+        !history::Entry::from_result("Démarrage", &result)
+            .text()
+            .contains("Steam")
+    );
+}
+
+#[test]
+fn startup_changes_require_an_exact_confirmation_in_the_current_account() {
+    for restore in [false, true] {
+        let mut app = demo_app();
+        app.admin = Some(true);
+        let row = &mut app.startup_report.as_mut().unwrap().items[0];
+        let mut change = row.change.take().unwrap();
+        change.restore = restore;
+        if restore {
+            row.state = crate::startup::State::Disabled;
+        }
+        row.change = Some(change.clone());
+        let job = Job::ChangeStartup(change.clone());
+        assert!(!job.needs_admin() && job.confirm() && !job.direct());
+        let _ = app.update(Message::Request(job.clone()));
+        assert!(app.confirmation.is_none());
+        let _ = app.update(Message::Go(Page::Startup));
+        let mut sim = iced_test::simulator(app.view());
+        sim.click(if restore { "Restaurer" } else { "Désactiver" })
+            .unwrap();
+        for msg in sim.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(msg);
+        }
+        assert_eq!(app.confirmation, Some(job.clone()));
+        let _ = app.update(Message::Cancel);
+        assert!(app.busy.is_none() && app.confirmation.is_none());
+        let _ = app.update(Message::Request(job.clone()));
+        app.startup_report.as_mut().unwrap().items[0].change = None;
+        let _ = app.update(Message::Confirm);
+        assert!(app.busy.is_none() && app.notice.is_some());
+        let row = &mut app.startup_report.as_mut().unwrap().items[0];
+        row.source = crate::startup::Source::Machine;
+        row.change = Some(change);
+        let _ = app.update(Message::Request(job));
+        assert!(app.busy.is_none() && app.confirmation.is_none());
     }
 }

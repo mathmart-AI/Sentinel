@@ -265,3 +265,41 @@ fn live_component_analysis() {
         out.store.expect("recommandation absente").describe()
     );
 }
+
+#[test]
+#[ignore = "Read-only local startup inventory. No startup target is launched or changed."]
+fn live_startup() {
+    use crate::startup::Source;
+    let result = execute(&Job::Startup, &|_| {}).expect("démarrage Windows");
+    let report = result.startup_report.as_ref().unwrap();
+    let services = report
+        .items
+        .iter()
+        .filter(|i| i.source == Source::Service)
+        .count();
+    let tasks = report
+        .items
+        .iter()
+        .filter(|i| i.source == Source::Task)
+        .count();
+    println!(
+        "Startup: {} entries, {services} services, {tasks} tasks, {} limitations",
+        report.items.len(),
+        report.notes.len()
+    );
+    assert!(services > 0, "No automatic services");
+    assert!(tasks > 0, "No boot/logon tasks");
+    for i in &report.items {
+        if let Some(change) = &i.change {
+            assert!(report.permits(change));
+            assert!(i.publisher.is_some());
+            assert_eq!(i.source, Source::Account);
+        }
+    }
+    assert!(
+        serde_json::to_value(&result)
+            .unwrap()
+            .get("startup_report")
+            .is_none()
+    );
+}

@@ -269,6 +269,7 @@ fn run_package(
         Ok((code, _)) => code,
         Err(e) => {
             progress(format!("{} · échec du lancement de WinGet", p.id));
+            out.app_attempts.push(winget::Attempt::new(p, None));
             out.error(label, e);
             return Ok(());
         }
@@ -289,6 +290,7 @@ fn run_package(
         );
         return Ok(());
     }
+    out.app_attempts.push(winget::Attempt::new(p, code));
     let (result, reboot) = winget::outcome(code, true);
     if winget::retryable(code) {
         out.retry_apps.push(p.fingerprint());
@@ -397,6 +399,7 @@ fn install_pass(
                 .filter(|p| result.user_installs.contains(&p.fingerprint())),
         );
         out.retry_apps.append(&mut result.retry_apps);
+        out.app_attempts.append(&mut result.app_attempts);
         out.findings.append(&mut result.findings);
     }
     if !standard.is_empty() && ready(out)? {
@@ -430,6 +433,7 @@ fn install_pass(
 pub(super) fn install(
     selected: Option<&[Package]>,
     options: Options,
+    held: &winget::Holds,
     out: &mut ResultSet,
     progress: &Progress,
 ) -> Result<(), String> {
@@ -442,7 +446,17 @@ pub(super) fn install(
         Query::Search
     };
     let initial = preview(options, query, progress)?;
-    let mut passes = winget::Passes::default();
+    let mut passes = winget::Passes::excluding(held);
+    if selected.is_none() {
+        let count = initial
+            .packages
+            .iter()
+            .filter(|p| held.contains_key(&p.fingerprint()))
+            .count();
+        if count > 0 {
+            out.push(Level::Info, "Applications déjà tentées", format!("{count} offre(s) inchangée(s) écartée(s) du lot. Réessai individuel dans Applications."));
+        }
+    }
     let mut batch = if let Some(selected) = selected {
         let mut batch = Vec::new();
         for p in selected {

@@ -20,6 +20,7 @@ mod profiles;
 mod protocol;
 mod release;
 mod security;
+mod startup;
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -34,7 +35,6 @@ enum Destination {
     Downloads,
     NvidiaLicense,
     IntelLicense,
-    Startup,
     EventViewer,
     DeviceManager,
     Reliability,

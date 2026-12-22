@@ -13,6 +13,8 @@ pub struct Entry {
     #[serde(with = "time::serde::rfc3339")]
     pub when: time::OffsetDateTime,
     pub task: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub app_attempts: Vec<crate::winget::Attempt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -29,6 +31,7 @@ impl Entry {
         Self {
             when: dates::local_now(),
             task: task.into(),
+            app_attempts: result.app_attempts.clone(),
             version: Some(env!("CARGO_PKG_VERSION").into()),
             trace: result.trace.clone(),
             status: result.level(),

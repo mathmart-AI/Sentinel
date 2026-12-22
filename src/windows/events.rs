@@ -179,3 +179,62 @@ pub(super) fn recent(out: &mut ResultSet) -> Result<(), String> {
     });
     Ok(())
 }
+
+/// Event 101 is a Windows-reported slowdown, not a census of all started
+/// programs. Match the last measured duration by full path, never by name.
+pub(super) fn startup_times(
+    measures: &mut std::collections::HashMap<String, crate::startup::Metrics>,
+) -> Result<(), String> {
+    use ::windows::core::w;
+    let paths = [
+        w!("Event/EventData/Data[@Name='Path']"),
+        w!("Event/EventData/Data[@Name='TotalTime']"),
+    ];
+    // SAFETY: event handles have RAII ownership; values are interpreted
+    // only after checking their tags and while the render buffer is alive.
+    unsafe {
+        let query=Event(EvtQuery(None,
+            w!("Microsoft-Windows-Diagnostics-Performance/Operational"),
+            w!("*[System[Provider[@Name='Microsoft-Windows-Diagnostics-Performance'] and EventID=101 and TimeCreated[timediff(@SystemTime) >= 0 and timediff(@SystemTime) <= 604800000]]]"),
+            EvtQueryChannelPath.0|EvtQueryReverseDirection.0).map_err(err)?);
+        let context =
+            Event(EvtCreateRenderContext(Some(&paths), EvtRenderContextValues.0).map_err(err)?);
+        let mut buffer = vec![EVT_VARIANT::default(); 1024];
+        for _ in 0..128 {
+            let mut slot = [0; 1];
+            let mut count = 0;
+            match EvtNext(query.0, &mut slot, 1500, 0, &mut count) {
+                Err(e) if e.code() == ERROR_NO_MORE_ITEMS.to_hresult() => break,
+                Ok(()) if count == 1 && slot[0] != 0 => (),
+                _ => return Err("Relevé de démarrage incomplet.".into()),
+            }
+            let event = Event(EVT_HANDLE(slot[0]));
+            let mut used = 0;
+            EvtRender(
+                Some(context.0),
+                event.0,
+                EvtRenderEventValues.0,
+                size_of_val(buffer.as_slice()) as u32,
+                Some(buffer.as_mut_ptr().cast()),
+                &mut used,
+                &mut count,
+            )
+            .map_err(err)?;
+            if count != 2
+                || buffer[0].Type != EvtVarTypeString.0 as u32
+                || buffer[0].Anonymous.StringVal.is_null()
+                || buffer[1].Type != EvtVarTypeUInt32.0 as u32
+            {
+                continue;
+            }
+            let ms = buffer[1].Anonymous.UInt32Val;
+            if ms > 0
+                && let Ok(path) = buffer[0].Anonymous.StringVal.to_string()
+                && let Some(key) = crate::startup::metric_key(&path)
+            {
+                measures.entry(key).or_default().boot_ms.get_or_insert(ms);
+            }
+        }
+    }
+    Ok(())
+}

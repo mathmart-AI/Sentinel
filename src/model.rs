@@ -203,6 +203,8 @@ pub enum Job {
     },
     Protection,
     Registry,
+    Startup,
+    ChangeStartup(crate::startup::Change),
     Tuning,
     Preference(crate::preferences::Change),
     ReadProfiles,
@@ -267,6 +269,9 @@ impl Job {
             Self::RepairAll { .. } => "Tout corriger",
             Self::Protection => "État de la protection",
             Self::Registry => "Audit du registre",
+            Self::Startup => "Analyse du démarrage",
+            Self::ChangeStartup(c) if c.restore => "Restaurer au démarrage",
+            Self::ChangeStartup(_) => "Désactiver au démarrage",
             Self::Tuning => "Diagnostic des performances",
             Self::Preference(change) => change.title(),
             Self::ReadProfiles => "Lecture des profils",
@@ -283,6 +288,7 @@ impl Job {
             Self::Admin(_)
                 | Self::Apply(_)
                 | Self::Preference(_)
+                | Self::ChangeStartup(_)
                 | Self::Cleanup(_)
                 | Self::UpdateAll { .. }
                 | Self::FetchRelease(_)
@@ -346,6 +352,8 @@ pub struct ResultSet {
     pub user_installs: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retry_apps: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub app_attempts: Vec<crate::winget::Attempt>,
     #[serde(skip)]
     pub app_targets: std::collections::BTreeSet<String>,
     #[serde(skip)]
@@ -360,6 +368,8 @@ pub struct ResultSet {
     pub offers: Option<Vec<Offer>>,
     #[serde(skip)]
     pub applications: Option<crate::winget::Preview>,
+    #[serde(skip)]
+    pub startup_report: Option<crate::startup::Report>,
     #[serde(skip)]
     pub software: Vec<crate::winget::Software>,
     #[serde(skip)]

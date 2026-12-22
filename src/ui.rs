@@ -1,3 +1,4 @@
+mod startup;
 use crate::{
     Destination,
     app::{App, Category, Message, Page},
@@ -128,6 +129,7 @@ fn light<'a>(s: impl text::IntoFragment<'a>, msg: Message) -> View<'a> {
 #[derive(Copy, Clone)]
 enum Icon {
     Home,
+    Startup,
     Pulse,
     Chip,
     Download,
@@ -143,6 +145,7 @@ enum Icon {
 fn icon<'a>(kind: Icon, tone: Color, size: u16) -> View<'a> {
     let path = match kind {
         Icon::Pulse => "M2 12h5l3-8 4 16 3-8h5",
+        Icon::Startup => "M12 2v10 M6.2 5.5a9 9 0 1 0 11.6 0",
         Icon::Home => "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
         Icon::Chip => {
             "M5 5h14v14H5z M9 9h6v6H9z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3"
@@ -170,15 +173,16 @@ fn icon<'a>(kind: Icon, tone: Color, size: u16) -> View<'a> {
         .into()
 }
 
-const NAVIGATION: [(Page, &str, Icon); 8] = [
-    (Page::Home, "Vue d’ensemble", Icon::Home),
-    (Page::Diagnostics, "Diagnostics", Icon::Pulse),
-    (Page::Devices, "Matériel", Icon::Chip),
-    (Page::Updates, "Mises à jour", Icon::Download),
-    (Page::Protection, "Sécurité", Icon::Shield),
-    (Page::Profiles, "Profils", Icon::Sliders),
-    (Page::Maintenance, "Entretien", Icon::Tool),
-    (Page::History, "Historique", Icon::Clock),
+const NAVIGATION: [(Page, Icon); 9] = [
+    (Page::Home, Icon::Home),
+    (Page::Diagnostics, Icon::Pulse),
+    (Page::Devices, Icon::Chip),
+    (Page::Updates, Icon::Download),
+    (Page::Protection, Icon::Shield),
+    (Page::Startup, Icon::Startup),
+    (Page::Profiles, Icon::Sliders),
+    (Page::Maintenance, Icon::Tool),
+    (Page::History, Icon::Clock),
 ];
 
 fn sidebar(app: &App) -> View<'_> {
@@ -190,11 +194,9 @@ fn sidebar(app: &App) -> View<'_> {
     let brand = row![logo, text("Sentinel").color(PAPER).size(25).font(BOLD)]
         .spacing(10)
         .align_y(Center);
-    let mut list = column![container(brand).padding([8, 10]), space().height(15)].spacing(4);
-    for (page, name, symbol) in NAVIGATION {
-        if page == Page::History {
-            list = list.push(space().height(9));
-        }
+    let mut list = column![container(brand).padding([6, 10]), space().height(9)].spacing(3);
+    for (page, symbol) in NAVIGATION {
+        let name = page.label();
         let active = app.page == page;
         let tint = if active { MINT } else { PALE };
         let mut link = row![
@@ -203,14 +205,19 @@ fn sidebar(app: &App) -> View<'_> {
         ]
         .spacing(12)
         .align_y(Center);
-        if page == Page::Updates {
+        if app.busy.is_some() && app.operation_page() == page {
+            link = link
+                .push(space::horizontal())
+                .push(icon(Icon::Clock, MINT, 15));
+        } else if page == Page::Updates {
             let count = app.automatic_keys().len()
-                + app.applications.as_ref().map_or(0, |p| p.packages.len());
-            if app.background_update() {
-                link = link
-                    .push(space::horizontal())
-                    .push(icon(Icon::Clock, MINT, 15));
-            } else if count > 0 {
+                + app.applications.as_ref().map_or(0, |p| {
+                    p.packages
+                        .iter()
+                        .filter(|a| p.selectable(a) && app.attempt(a).is_none())
+                        .count()
+                });
+            if count > 0 {
                 let count = if count > 99 {
                     "99+".into()
                 } else {
@@ -223,7 +230,7 @@ fn sidebar(app: &App) -> View<'_> {
         }
         let nav = button(link)
             .width(Fill)
-            .padding([11, 14])
+            .padding([9, 14])
             .style(move |_, status| button::Style {
                 background: Some(
                     if active {
@@ -238,10 +245,7 @@ fn sidebar(app: &App) -> View<'_> {
                 border: edge(Color::TRANSPARENT, 10.),
                 ..Default::default()
             })
-            .on_press_maybe(
-                ((app.busy.is_none() || app.background_update()) && app.confirmation.is_none())
-                    .then_some(Message::Go(page)),
-            );
+            .on_press_maybe(app.confirmation.is_none().then_some(Message::Go(page)));
         list = list.push(nav);
     }
     let rights: View<'_> = if let Some(same) = app.admin {
@@ -308,7 +312,7 @@ fn finding(item: &Finding) -> View<'_> {
                 Message::Open(Destination::EventViewer),
             ),
             FollowUp::Diagnostics => ("Diagnostics", Message::Go(Page::Diagnostics)),
-            FollowUp::Startup => ("Gérer le démarrage", Message::Open(Destination::Startup)),
+            FollowUp::Startup => ("Gérer le démarrage", Message::Go(Page::Startup)),
         };
         details = details.push(
             button(text(name).size(13).font(MEDIUM).color(TEAL))
@@ -425,18 +429,30 @@ pub fn view(app: &App) -> View<'_> {
             WARM,
         ));
     }
+    if app.review_on_open
+        && app.page == Page::Home
+        && app.busy.is_none()
+        && app.confirmation.is_none()
+    {
+        body = body.push(card(column![
+            label("Après le redémarrage"),
+            note("Une installation précédente demandait un redémarrage. Vérifiez les mises à jour restantes quand vous le souhaitez."),
+            row![go("Vérifier maintenant", Message::ReviewUpdates),light("Ignorer pour cette session",Message::DismissReview)].spacing(9)
+        ].spacing(10)));
+    }
     if let Some(job) = &app.confirmation {
         body = body.push(confirm(app, job));
     } else if let Some(job) = &app.busy
-        && (!job.is_update() || app.page == Page::Updates)
+        && app.page == app.operation_page()
+        && job != &Job::Connect
     {
         let mut progress = column![
-            row![icon(Icon::Clock, TEAL, 29), label(app.elapsed())]
+            row![icon(Icon::Clock, TEAL, 29), label(app.elapsed()), space::horizontal(), light("Réduire", Message::Minimize)]
                 .spacing(11)
                 .align_y(Center),
             label(&*app.step),
             note(
-                "Gardez Sentinel ouvert. Les résultats s’afficheront dès que Windows aura terminé."
+                "Vous pouvez réduire Sentinel ou consulter les autres pages. L’opération continue en arrière-plan."
             ),
         ]
         .spacing(16);
@@ -454,16 +470,18 @@ pub fn view(app: &App) -> View<'_> {
             .push(heading(job.title(), "Opération en cours"))
             .push(card(progress));
     } else {
-        if app.background_update() {
+        if let Some(job) = &app.busy {
             body = body.push(card(
                 row![
                     column![
-                        label(format!("Mises à jour en cours  ·  {}", app.elapsed())),
+                        label(format!("{}  ·  {}", job.title(), app.elapsed())),
                         note(&*app.step)
                     ]
                     .spacing(4)
                     .width(Fill),
-                    light("Voir le suivi", Message::Go(Page::Updates))
+                    (job != &Job::Connect)
+                        .then(|| light("Voir le suivi", Message::Go(app.operation_page()))),
+                    light("Réduire", Message::Minimize)
                 ]
                 .align_y(Center)
                 .spacing(10),
@@ -474,6 +492,7 @@ pub fn view(app: &App) -> View<'_> {
             Page::Devices => devices(app),
             Page::Updates => updates(app),
             Page::Protection => protection(app),
+            Page::Startup => startup::view(app),
             Page::Diagnostics => diagnostics(app),
             Page::Profiles => profiles(app),
             Page::Maintenance => maintenance(app),
@@ -583,7 +602,7 @@ fn home(app: &App) -> View<'_> {
                     Advice::Security => Some(("Sécurité", Message::Go(Page::Protection))),
                     Advice::Drivers => Some(("Matériel", Message::Go(Page::Devices))),
                     Advice::Storage => Some(("Entretien", Message::Go(Page::Maintenance))),
-                    Advice::Startup => Some(("Démarrage", Message::Open(Destination::Startup))),
+                    Advice::Startup => Some(("Démarrage", Message::Go(Page::Startup))),
                     Advice::Memory | Advice::Backup | Advice::Restart => None,
                 };
                 let mut line = row![container(note(item.detail())).width(Fill)]
@@ -985,7 +1004,7 @@ fn updates(app: &App) -> View<'_> {
         tools = tools.push(light("Recommandés", Message::SelectRecommended));
     } else {
         tools = tools.push(action(
-            "Toutes les applis",
+            "Applis disponibles",
             (!app.restart && app.can_upgrade_apps()).then_some(Message::AppsOnly),
             false,
         ));
@@ -1032,6 +1051,13 @@ fn updates(app: &App) -> View<'_> {
             .collect();
         if preview.status.level >= Level::Warning || apps == 0 {
             body = body.push(finding(&preview.status));
+        }
+        let held = app.held_count();
+        if held > 0 {
+            body = body.push(card(column![
+                label(format!("{held} offre(s) déjà tentée(s) · en pause")),
+                note("Les lots et « Tout sélectionner » ignorent ces mêmes versions pendant 24 h au maximum. Pour réessayer après correction, cochez l’application puis choisissez « Installer la sélection ».")
+            ].spacing(5)));
         }
         if filtered.is_empty() && apps > 0 {
             return body
@@ -1092,6 +1118,16 @@ fn updates(app: &App) -> View<'_> {
                 .spacing(10)
                 .align_y(Center),
             );
+            if let Some(attempt) = app.attempt(p) {
+                let code = attempt
+                    .code
+                    .map_or_else(String::new, |n| format!(" · 0x{n:08X}"));
+                table = table.push(
+                    text(format!("En pause{code}  ·  {}", attempt.reason()))
+                        .size(13)
+                        .color(WARM),
+                );
+            }
         }
         if apps > 0 {
             body = body.push(container(scrollable(card(table))).max_height(500));
@@ -1258,7 +1294,7 @@ fn protection(app: &App) -> View<'_> {
                 ),
                 scan(
                     "Analyse complète",
-                    "Parcourt les fichiers du PC. Peut durer plusieurs heures.",
+                    "Microsoft Defender examine les disques fixes. L’analyse peut durer plusieurs heures et continue si vous réduisez Sentinel.",
                     Scan::Full
                 )
             ]
@@ -1633,7 +1669,7 @@ fn maintenance(app: &App) -> View<'_> {
         .push(card(column![
             label("Stockage et démarrage"),note("Vérifiez le volume système avant de l’optimiser. L’analyse seule ne défragmente pas les disques."),
             row![light("Analyser la fragmentation",admin(AdminTask::DiskAnalysis)),light("Vérifier le volume",admin(AdminTask::FileSystem))].spacing(10),
-            row![light("Optimiser le disque",admin(AdminTask::OptimizeDisk)),light("Gérer le démarrage",Message::Open(Destination::Startup))].spacing(10)
+            row![light("Optimiser le disque",admin(AdminTask::OptimizeDisk)),light("Gérer le démarrage",Message::Go(Page::Startup))].spacing(10)
         ].spacing(12))).into()
 }
 
@@ -1701,6 +1737,25 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
     let mut agreement = None;
     let mut details = column![].spacing(12);
     match job {
+        Job::ChangeStartup(change) => {
+            details = details
+                .push(badge("Mon compte · ouverture de session", BLUE))
+                .push(label(&*change.name));
+            if let Some(item) = app
+                .startup_report
+                .as_ref()
+                .and_then(|r| r.items.iter().find(|i| i.change.as_ref() == Some(change)))
+            {
+                details = details.push(note(&*item.target)).push(note(
+                    item.publisher.as_deref().unwrap_or("Éditeur non vérifié"),
+                ));
+            }
+            details = details.push(note(if change.restore {
+                "Sentinel rétablira l’état sauvegardé après avoir revérifié l’entrée. L’application pourra se lancer à votre prochaine connexion."
+            } else {
+                "Sentinel sauvegardera l’état d’origine avant de désactiver le lancement automatique. Cliquez sur « Restaurer » dans Démarrage pour l’annuler."
+            })).push(note("La commande d’origine reste intacte. Aucune application n’est arrêtée, lancée ou désinstallée."));
+        }
         Job::InstallRelease(release) => {
             details = details.push(label(release.file()))
                 .push(note("Sentinel vérifie le Setup officiel de GitHub (taille et SHA-256), se ferme après autorisation puis se rouvre une fois l’installation réussie."))
@@ -1754,6 +1809,11 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                 details=details.push(label(format!("{} applications sélectionnées",packages.len())))
                 .push(note("Seuls les identifiants cochés seront demandés à WinGet. Fermez les applications concernées."))
                 .push(scrollable(lines).height((packages.len().min(5)*31) as f32));
+                if packages.iter().any(|p| app.attempt(p).is_some()) {
+                    details = details.push(note(
+                        "La sélection comprend un nouvel essai explicite pour une offre en pause.",
+                    ));
+                }
             }
         }
         Job::UpdateAll { keys, apps } => {
@@ -1776,6 +1836,11 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                 }
             }
             if let Some(options) = apps {
+                if app.held_count() > 0 {
+                    details = details.push(note(
+                        "Les offres déjà tentées à l’identique restent en pause.",
+                    ));
+                }
                 details = details.push(label("Applications · WinGet"))
                     .push(note("Offres WinGet et Microsoft Store, y compris celles trouvées en cours de lot. Le Store peut recevoir le code pays de Windows. Fermez les logiciels concernés."))
                     .push(note(format!("Versions inconnues : {} · Épinglages non bloquants : {} · Options dans Profils.",if options.unknown {"incluses"} else {"exclues"}, if options.pinned {"inclus"} else {"exclus"})));

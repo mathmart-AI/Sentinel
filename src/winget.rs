@@ -138,6 +138,109 @@ impl Package {
     }
 }
 
+// Only data, never an installer command. Include source and both versions
+// so that a new release is eligible immediately.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Attempt {
+    pub fingerprint: String,
+    pub code: Option<i32>,
+}
+
+impl Attempt {
+    pub fn new(package: &Package, code: Option<i32>) -> Self {
+        Self {
+            fingerprint: package.fingerprint(),
+            code,
+        }
+    }
+
+    pub fn reason(&self) -> &'static str {
+        match self.code.map(|c| c as u32) {
+            Some(0) => {
+                "Succès annoncé, ancienne version encore détectée. Vérifiez la version dans l’application."
+            }
+            Some(0x8a150010) => {
+                "Pas d’installateur compatible selon WinGet. Vérifiez l’édition installée."
+            }
+            Some(0x80190194) => {
+                "Fichier introuvable (HTTP 404). Attendez une correction de la source."
+            }
+            Some(0x8a150006) => {
+                "L’installateur n’a pas démarré. Fermez l’application avant de réessayer."
+            }
+            Some(0x8a150011) => "Empreinte invalide. Attendez la correction du paquet.",
+            Some(0x8a150101 | 0x8a150103) => "Application utilisée. Fermez-la avant de réessayer.",
+            Some(0x8a150068) => "Épinglage bloquant conservé.",
+            Some(0x8a150109 | 0x8a15010a | 0x8a15010b | 3010 | 1641) => {
+                "Redémarrage demandé. Revérifiez après le redémarrage."
+            }
+            Some(0x8a150014 | 0x8a15002b) => "Aucune installation applicable au dernier essai.",
+            _ if retryable(self.code) => {
+                "Erreur temporaire après tentative. Vérifiez le réseau et les autres installations."
+            }
+            _ => "Dernière tentative sans mise à jour confirmée. Détails dans Historique.",
+        }
+    }
+}
+
+pub type Holds = std::collections::BTreeMap<String, Attempt>;
+
+// 5.4 and 5.5 logged the exact community ID, versions and hexadecimal
+// result but not the fingerprint. Import only this narrow, complete format.
+fn legacy_attempt(f: &Finding) -> Option<Attempt> {
+    let id = f.title.strip_prefix("Application · ")?;
+    let (current, detail) = f.detail.split_once(" → ")?;
+    let (available, outcome) = detail.split_once(" · ")?;
+    let (_, hex) = outcome.strip_suffix(')')?.rsplit_once("(0x")?;
+    if hex.len() != 8 || current.is_empty() || current.len() > 150 {
+        return None;
+    }
+    let package = Package {
+        name: String::new(),
+        source: "winget".into(),
+        id: id.into(),
+        current: current.into(),
+        available: available.into(),
+    };
+    if !package.is_exact() {
+        return None;
+    }
+    Some(Attempt::new(
+        &package,
+        Some(u32::from_str_radix(hex, 16).ok()? as i32),
+    ))
+}
+
+/// A recent attempt is an exclusion only from bulk actions. The user can
+/// still select an individual application after addressing the reason.
+pub fn recent_attempts(entries: &[crate::history::Entry], now: time::OffsetDateTime) -> Holds {
+    let mut held = Holds::new();
+    for entry in entries.iter().take(30) {
+        if entry.when > now || now - entry.when >= time::Duration::hours(24) {
+            continue;
+        }
+        if matches!(entry.version.as_deref(), Some("5.4.0" | "5.5.0"))
+            && matches!(
+                entry.task.as_str(),
+                "Tout mettre à jour" | "Installer la sélection"
+            )
+        {
+            for item in entry.details.iter().rev().filter_map(legacy_attempt) {
+                held.entry(item.fingerprint.clone()).or_insert(item);
+            }
+        }
+        for item in entry.app_attempts.iter().rev() {
+            if item.fingerprint.len() == 64
+                && item.fingerprint.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                held.entry(item.fingerprint.clone())
+                    .or_insert_with(|| item.clone());
+            }
+        }
+    }
+    held
+}
+
 // An application is eligible only once per offer. A second pass may
 // include newly uncovered dependencies and transient failures. Never
 // replay successes, user cancellations, unknown versions or a manual set.
@@ -145,13 +248,21 @@ impl Package {
 pub struct Passes {
     seen: std::collections::HashSet<String>,
     retried: std::collections::HashSet<String>,
+    held: Holds,
 }
 
 impl Passes {
+    pub fn excluding(held: &Holds) -> Self {
+        Self {
+            held: held.clone(),
+            ..Self::default()
+        }
+    }
+
     pub fn next(&mut self, preview: &Preview, retry: &[String]) -> Vec<Package> {
         let mut batch = Vec::new();
         for p in &preview.packages {
-            if !preview.selectable(p) {
+            if !preview.selectable(p) || self.held.contains_key(&p.fingerprint()) {
                 continue;
             }
             let key = p.key();
@@ -332,6 +443,31 @@ pub fn rows(text: &str, source: Option<&str>) -> Vec<Package> {
 }
 
 impl Preview {
+    pub fn reconcile(&self, result: &mut crate::model::ResultSet) {
+        for package in &self.packages {
+            let key = package.fingerprint();
+            if let Some(attempt) = result
+                .app_attempts
+                .iter()
+                .rev()
+                .find(|a| a.fingerprint == key && a.code == Some(0))
+                && let Some(f) = result.findings.iter_mut().rev().find(|f| {
+                    f.title == format!("Application · {}", package.id)
+                        && f.detail
+                            .starts_with(&format!("{} → {} · ", package.current, package.available))
+                })
+            {
+                f.level = Level::Warning;
+                f.detail = format!(
+                    "{} → {} · {} (0x00000000)",
+                    package.current,
+                    package.available,
+                    attempt.reason()
+                );
+            }
+        }
+    }
+
     pub fn summary(&self, targets: &std::collections::BTreeSet<String>) -> Finding {
         let title = "Vérification des applications";
         let incomplete =
@@ -495,6 +631,16 @@ pub fn outcome(code: Option<i32>, install: bool) -> (Finding, bool) {
         Some(0x8a150102 | 1618) => (Warning, "Un autre installateur est occupé.", false),
         Some(0x8a150104) => (Warning, "Dépendance manquante.", false),
         Some(0x8a150010) => (Warning, "Aucun installateur compatible avec ce PC.", false),
+        Some(0x80190194) => (
+            Error,
+            "Téléchargement introuvable (HTTP 404). Attendez une correction de la source ou utilisez la mise à jour de l’éditeur.",
+            false,
+        ),
+        Some(0x8a150006) => (
+            Error,
+            "Échec du lancement de l’installateur par WinGet. Fermez le logiciel et vérifiez sa mise à jour intégrée.",
+            false,
+        ),
         Some(0x80072ee7 | 0x80072ee2 | 0x80072efd | 0x8a150107) => (
             Warning,
             "Connexion ou résolution réseau indisponible.",

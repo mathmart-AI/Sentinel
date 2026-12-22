@@ -62,6 +62,16 @@ fn microsoft(path: &Path, expected: &str) -> Result<File, String> {
     if path.file_name() != Some(std::ffi::OsStr::new(expected)) {
         return Err("Nom d’exécutable inattendu.".into());
     }
+    let (file, publisher) = signed_file(path)?;
+    if publisher != "Microsoft Corporation" {
+        return Err(format!("Signature Microsoft de {expected} non confirmée."));
+    }
+    Ok(file)
+}
+
+// Keep the verified file handle open through the registry transaction.
+// The startup inventory never executes the file.
+pub(super) fn signed_file(path: &Path) -> Result<(File, String), String> {
     let file = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ.0)
@@ -70,7 +80,7 @@ fn microsoft(path: &Path, expected: &str) -> Result<File, String> {
         .map_err(err)?;
     let meta = file.metadata().map_err(err)?;
     if !meta.is_file() || crate::cleanup::is_link(&meta) {
-        return Err(format!("Exécutable redirigé · {expected}"));
+        return Err("Exécutable redirigé.".into());
     }
     let name = HSTRING::from(path.as_os_str());
     let mut info = WINTRUST_FILE_INFO {
@@ -92,18 +102,15 @@ fn microsoft(path: &Path, expected: &str) -> Result<File, String> {
     let window = HWND(INVALID_HANDLE_VALUE.0);
     // SAFETY: info, name, file and data remain alive across both FFI calls.
     let code = unsafe { WinVerifyTrustEx(window, &mut action, &mut data) };
-    let valid =
-        code == 0 && organization(data.hWVTStateData).as_deref() == Some("Microsoft Corporation");
+    let publisher = (code == 0)
+        .then(|| organization(data.hWVTStateData))
+        .flatten();
     data.dwStateAction = WTD_STATEACTION_CLOSE;
     unsafe {
         WinVerifyTrustEx(window, &mut action, &mut data);
     }
-    if !valid {
-        return Err(format!(
-            "Signature Microsoft de {expected} non confirmée (0x{code:08X})."
-        ));
-    }
-    Ok(file)
+    let publisher = publisher.ok_or_else(|| format!("Signature non confirmée (0x{code:08X})."))?;
+    Ok((file, publisher))
 }
 
 #[test]

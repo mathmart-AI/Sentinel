@@ -21,10 +21,27 @@ pub enum Page {
     Devices,
     Updates,
     Protection,
+    Startup,
     Diagnostics,
     Profiles,
     Maintenance,
     History,
+}
+
+impl Page {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Home => "Vue d’ensemble",
+            Self::Devices => "Matériel",
+            Self::Updates => "Mises à jour",
+            Self::Protection => "Sécurité",
+            Self::Startup => "Démarrage",
+            Self::Diagnostics => "Diagnostics",
+            Self::Profiles => "Profils",
+            Self::Maintenance => "Entretien",
+            Self::History => "Historique",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -41,6 +58,9 @@ pub enum Message {
     UpdateSentinel(Release),
     RemindLater,
     Go(Page),
+    ReviewUpdates,
+    DismissReview,
+    Minimize,
     Request(Job),
     Confirm,
     Cancel,
@@ -54,6 +74,9 @@ pub enum Message {
     OnlyIssues(bool),
     DiagnosticsFilter(String),
     DiagnosticsIssues(bool),
+    SearchStartup(String),
+    StartupFilter(crate::startup::Filter),
+    StartupPage(usize),
     DiagnosticsMenu,
     Repair,
     Category(Category),
@@ -87,6 +110,8 @@ pub struct App {
     pub admin: Option<bool>,
     pub page: Page,
     pub busy: Option<Job>,
+    // Keep ownership of the operation separate from the page being viewed.
+    pub origin: Option<Page>,
     pub step: String,
     pub previous_steps: Vec<String>,
     started: Option<std::time::Instant>,
@@ -104,10 +129,15 @@ pub struct App {
     pub devices: Option<Vec<Device>>,
     pub offers: Option<Vec<Offer>>,
     pub applications: Option<crate::winget::Preview>,
+    pub held_apps: crate::winget::Holds,
     pub software: Vec<crate::winget::Software>,
     pub show_software: bool,
     pub release: Option<Release>,
     pub startup: Startup,
+    pub startup_report: Option<crate::startup::Report>,
+    pub startup_query: String,
+    pub startup_filter: crate::startup::Filter,
+    pub startup_page: usize,
     pub options: crate::preferences::Options,
     pub environment: Option<Environment>,
     pub profile: Option<Profile>,
@@ -119,7 +149,7 @@ pub struct App {
     pub last: HashMap<Page, Entry>,
     pub notice: Option<Finding>,
     pub restart: bool,
-    review_on_open: bool,
+    pub review_on_open: bool,
     pub advice: std::collections::BTreeSet<crate::model::Advice>,
     archive: Option<PathBuf>,
 }
@@ -179,9 +209,10 @@ fn work(
     job: &Job,
     seen: HashSet<String>,
     optional: bool,
+    held: &crate::winget::Holds,
     progress: &crate::model::Progress,
 ) -> Result<ResultSet, String> {
-    let mut result = crate::windows::execute(job, progress)?;
+    let mut result = crate::windows::execute_with_holds(job, held, progress)?;
     if matches!(job, Job::Admin(AdminTask::Diagnostics)) {
         // HKCU must be read by the interactive account, even when UAC accepted
         // a different administrator's credentials. Never forward its backup.
@@ -229,6 +260,9 @@ fn work(
                     }
                 }
                 if !result.app_targets.is_empty() {
+                    if let Some(offers) = &after.applications {
+                        offers.reconcile(&mut result);
+                    }
                     let summary = after
                         .applications
                         .as_ref()
@@ -267,6 +301,7 @@ fn work(
     _: &Job,
     _: HashSet<String>,
     _: bool,
+    _: &crate::winget::Holds,
     _: &crate::model::Progress,
 ) -> Result<ResultSet, String> {
     Err("Cette opération nécessite Windows 10 ou 11.".into())
@@ -344,6 +379,7 @@ impl App {
                     let now = crate::dates::local_now();
                     let boot = now - std::time::Duration::from_millis(uptime);
                     (app.restart, app.review_on_open) = history::reboot_review(&items, boot, now);
+                    app.held_apps = crate::winget::recent_attempts(&items, now);
                     app.entries = items;
                 }
                 Err(e) => app.notice = Some(Finding::error("Historique indisponible", e)),
@@ -373,8 +409,11 @@ impl App {
         )
     }
 
-    pub fn background_update(&self) -> bool {
-        self.busy.as_ref().is_some_and(Job::is_update)
+    pub fn operation_page(&self) -> Page {
+        match self.busy.as_ref() {
+            Some(job) if job.is_update() => Page::Updates,
+            _ => self.origin.unwrap_or(self.page),
+        }
     }
 
     pub fn selection(&self) -> Vec<&Offer> {
@@ -442,7 +481,25 @@ impl App {
     }
 
     pub fn can_upgrade_apps(&self) -> bool {
-        self.applications.as_ref().is_some_and(|p| p.can_upgrade)
+        self.applications.as_ref().is_some_and(|p| {
+            p.can_upgrade
+                && (p.packages.is_empty()
+                    || p.packages
+                        .iter()
+                        .any(|a| self.attempt(a).is_none() && p.selectable(a)))
+        })
+    }
+
+    pub fn attempt(&self, p: &crate::winget::Package) -> Option<&crate::winget::Attempt> {
+        self.held_apps.get(&p.fingerprint())
+    }
+
+    pub fn held_count(&self) -> usize {
+        self.applications
+            .iter()
+            .flat_map(|p| &p.packages)
+            .filter(|p| self.attempt(p).is_some())
+            .count()
     }
 
     pub fn automatic_keys(&self) -> Vec<String> {
@@ -511,6 +568,15 @@ impl App {
             admin.validate()?;
         }
         match job {
+            Job::ChangeStartup(change)
+                if self.page != Page::Startup
+                    || !self
+                        .startup_report
+                        .as_ref()
+                        .is_some_and(|r| r.permits(change)) =>
+            {
+                return Err("Actualisez le démarrage avant de modifier cette application.".into());
+            }
             Job::FetchRelease(v) | Job::InstallRelease(v)
                 if self.page != Page::Updates || self.release.as_ref() != Some(v) =>
             {
@@ -624,7 +690,11 @@ impl App {
             return self.reject(e);
         }
         self.supersede_startup(&job);
+        self.origin = Some(self.page);
         self.busy = Some(job.clone());
+        if matches!(job, Job::Search) {
+            self.review_on_open = false;
+        }
         let seen = self
             .offers
             .iter()
@@ -632,6 +702,7 @@ impl App {
             .map(|o| o.id.to_lowercase())
             .collect();
         let optional = self.options.optional;
+        let held = self.held_apps.clone();
         self.step = "Préparation…".into();
         self.started = Some(std::time::Instant::now());
         self.previous_steps.clear();
@@ -688,6 +759,7 @@ impl App {
                 self.selected.clear();
             }
             Job::ReadProfiles | Job::Apply(_) => self.environment = None,
+            Job::Startup | Job::ChangeStartup(_) => self.startup_report = None,
             Job::PreviewCleanup | Job::Cleanup(_) => self.cleanup = None,
             _ => (),
         }
@@ -703,7 +775,7 @@ impl App {
                     archive.map(|dir| history::Trace::start(&dir, job.title())),
                 );
                 let mut result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    work(&job, seen, optional, &|s| {
+                    work(&job, seen, optional, &held, &|s| {
                         let mut log = trace.borrow_mut();
                         if let Some(Ok(file)) = &mut *log
                             && let Err(e) = file.step(&s)
@@ -731,6 +803,7 @@ impl App {
             });
         if let Err(e) = launch {
             self.busy = None;
+            self.origin = None;
             return self.reject(e.to_string());
         }
         Task::batch([top(), Task::stream(stream)])
@@ -748,9 +821,15 @@ impl App {
     }
 
     fn finish(&mut self, mut result: ResultSet) {
+        let destination = if matches!(self.busy, Some(Job::RepairAll { .. })) {
+            Page::Maintenance
+        } else {
+            self.operation_page()
+        };
         let Some(job) = self.busy.take() else {
             return;
         };
+        let origin = self.origin.take().unwrap_or(self.page);
         #[cfg(all(windows, not(test)))]
         {
             self.admin = crate::windows::session();
@@ -784,12 +863,14 @@ impl App {
             self.last.remove(&Page::Home);
             self.last.remove(&Page::Diagnostics);
             self.last.remove(&Page::Protection);
-            self.page = Page::Maintenance;
+            if self.page == origin {
+                self.page = Page::Maintenance;
+            }
         }
         if matches!(job, Job::ReadProfiles | Job::Apply(_) | Job::Preference(_)) {
             self.preferences = std::mem::take(&mut result.preferences);
         }
-        if self.page == Page::Diagnostics && !job.is_update() {
+        if destination == Page::Diagnostics {
             self.diagnostics_issues = matches!(job, Job::Admin(AdminTask::Diagnostics))
                 && result.level() >= Level::Warning;
             if !matches!(job, Job::Preference(_)) {
@@ -827,7 +908,7 @@ impl App {
             self.offers = Some(offers);
         }
         if job.is_update() && !matches!(job, Job::FetchRelease(_) | Job::InstallRelease(_)) {
-            // A catalogue refresh (including the automatic one after a reboot)
+            // A catalogue refresh requested from the overview
             // can finish before the startup query. Only a verified response
             // supersedes it. A deferred offer is never prompted twice.
             match std::mem::take(&mut result.release) {
@@ -845,7 +926,9 @@ impl App {
             }
         }
         if let Some(applications) = result.applications.take() {
-            if matches!(job, Job::Search) && self.offers.as_ref().is_none_or(Vec::is_empty) {
+            if (matches!(job, Job::Search) || !result.app_attempts.is_empty())
+                && self.offers.as_ref().is_none_or(Vec::is_empty)
+            {
                 self.category = Category::Apps;
             }
             self.applications = Some(applications);
@@ -855,6 +938,10 @@ impl App {
         }
         if let Some(env) = result.environment.take() {
             self.environment = Some(env);
+        }
+        if let Some(report) = result.startup_report.take() {
+            self.startup_report = Some(report);
+            self.startup_page = 0;
         }
         if let Some(cleanup) = result.cleanup.take() {
             self.cleanup_enabled = cleanup.counts.map(|(count, _)| count > 0);
@@ -876,19 +963,22 @@ impl App {
                     "Dossier local inaccessible.",
                 ));
             }
+            if self.page == Page::History {
+                self.detail = self
+                    .detail
+                    .and_then(|i| i.checked_add(1))
+                    .filter(|&i| i < 30);
+            }
             self.entries.insert(0, entry.clone());
             self.entries.truncate(30);
+            self.held_apps =
+                crate::winget::recent_attempts(&self.entries, crate::dates::local_now());
         }
-        let destination = if job.is_update() {
-            Page::Updates
-        } else {
-            self.page
-        };
         if destination != self.page && self.notice.is_none() {
             self.notice = Some(Finding::new(
                 entry.status,
-                "Mises à jour · opération terminée",
-                "Consultez le détail dans Mises à jour ou Historique.",
+                format!("{} · opération terminée", job.title()),
+                format!("Résultat disponible dans « {} ».", destination.label()),
             ));
         }
         self.last.insert(destination, entry);
@@ -902,10 +992,14 @@ impl App {
             }
             return Task::none();
         }
+        if let Minimize = msg {
+            return window::oldest().and_then(|id| window::minimize(id, true));
+        }
         if let Close = msg {
             if self.busy.as_ref().is_some_and(Job::confirm) {
-                return self
-                    .reject("Attendez la fin de l’opération en cours avant de fermer Sentinel.");
+                return self.reject(
+                    "Cette opération est en cours. Utilisez « Réduire » pour la laisser continuer.",
+                );
             }
             if self.confirmation.take().is_some() {
                 return top();
@@ -914,57 +1008,42 @@ impl App {
         }
         if self.busy.is_some() {
             match msg {
-                Go(page) if self.background_update() => {
+                Go(page) => {
+                    // Switching pages must not run a second provider or lose
+                    // the owner of the in-flight task.
+                    self.origin.get_or_insert(self.page);
                     self.page = page;
                     self.notice = None;
                     self.detail = None;
                     return top();
                 }
-                Detail(index) if self.background_update() && self.page == Page::History => {
-                    self.detail = index;
-                    return top();
-                }
-                Filter(q) if self.background_update() => {
-                    self.filter = q;
-                    self.device_page = 0;
-                }
-                OnlyIssues(v) if self.background_update() => {
-                    self.issues_only = v;
-                    self.device_page = 0;
-                }
-                DevicePage(v) if self.background_update() => self.device_page = v,
-                SetProfile(p) if self.background_update() => self.profile = Some(p),
-                Request(_) | RequestCleanup if self.background_update() => {
-                    return self.reject("Une mise à jour est en cours. Attendez la fin avant de lancer une autre opération.");
-                }
                 Progress(step) if step != self.step => {
                     if self.previous_steps.len() >= 4 {
                         self.previous_steps.remove(0);
                     }
-                    self.previous_steps
-                        .push(std::mem::replace(&mut self.step, step));
+                    self.previous_steps.push(std::mem::replace(&mut self.step, step));
+                    return Task::none();
                 }
                 Completed(result) => {
                     let quit =
                         matches!(self.busy, Some(Job::InstallRelease(_))) && result.setup_launched;
-                    let review =
-                        self.busy == Some(Job::Connect) && std::mem::take(&mut self.review_on_open);
-                    if self.background_update() && self.page == Page::History {
-                        self.detail = None;
-                    }
                     self.finish(Arc::unwrap_or_clone(result));
                     if quit {
                         return iced::exit();
                     }
-                    if review {
-                        self.page = Page::Updates;
-                        return self.start(Job::Search);
-                    }
                     return top();
                 }
-                _ => (),
+                // Permit browsing cached results, not writes or new jobs.
+                SearchStartup(_) | StartupFilter(_) | StartupPage(_) |
+                Filter(_) | OnlyIssues(_) | DevicePage(_) | DiagnosticsFilter(_)
+                | DiagnosticsIssues(_) | Category(_) | SearchUpdates(_) | ShowSoftware(_)
+                | Detail(_) | Copy(_) | SetProfile(_) | SelectPackage(_, _) | Clear
+                | SelectGroup(_, _) | Select(_, _) | SelectAll | SelectRecommended
+                | Open(Destination::Reports | Destination::Downloads) | DismissReview => (),
+                Tick | Progress(_) | Confirm | Cancel | AcceptAndInstall | UpdateSentinel(_)
+                | RemindLater => return Task::none(),
+                _ => return self.reject("Une opération est déjà en cours. Vous pouvez consulter les autres pages et revenir au suivi."),
             }
-            return Task::none();
         }
         if self.confirmation.is_some() {
             match msg {
@@ -977,9 +1056,9 @@ impl App {
                     let _ = dest;
                 }
                 IncludeApps(enabled) => {
-                    if let Some(Job::UpdateAll { keys, apps }) = &mut self.confirmation
+                    if self.can_upgrade_apps()
+                        && let Some(Job::UpdateAll { keys, apps }) = &mut self.confirmation
                         && !keys.is_empty()
-                        && self.applications.as_ref().is_some_and(|p| p.can_upgrade)
                     {
                         *apps = enabled.then_some(self.options.apps);
                     }
@@ -1000,6 +1079,11 @@ impl App {
             return Task::none();
         }
         match msg {
+            ReviewUpdates if self.review_on_open => {
+                self.page = Page::Updates;
+                return self.start(Job::Search);
+            }
+            DismissReview => self.review_on_open = false,
             RemindLater if self.startup_offer().is_some() => {
                 self.startup = Startup::Idle;
             }
@@ -1013,6 +1097,9 @@ impl App {
                 self.detail = None;
                 if cfg!(all(windows, not(test))) {
                     match page {
+                        Page::Startup if self.startup_report.is_none() => {
+                            return self.start(Job::Startup);
+                        }
                         Page::Updates
                             if self.offers.is_none()
                                 && self.applications.is_none()
@@ -1063,6 +1150,19 @@ impl App {
             Filter(q) => {
                 self.filter = q;
                 self.device_page = 0;
+            }
+            SearchStartup(q) => {
+                self.startup_query = q.chars().take(100).collect();
+                self.startup_page = 0;
+            }
+            StartupFilter(filter) => {
+                self.startup_filter = filter;
+                self.startup_page = 0;
+                return top();
+            }
+            StartupPage(page) => {
+                self.startup_page = page;
+                return top();
             }
             DiagnosticsFilter(text) => self.diagnostics_filter = text.chars().take(100).collect(),
             DiagnosticsIssues(flag) => self.diagnostics_issues = flag,
@@ -1190,7 +1290,11 @@ impl App {
                         let rows: Vec<_> = apps
                             .packages
                             .iter()
-                            .filter(|p| apps.selectable(p) && self.matches_package(p))
+                            .filter(|p| {
+                                apps.selectable(p)
+                                    && self.matches_package(p)
+                                    && self.attempt(p).is_none()
+                            })
                             .map(|p| p.key())
                             .collect();
                         self.selected_apps.extend(rows);
@@ -1237,9 +1341,9 @@ impl App {
                     return self.reject("Lien accessible uniquement sous Windows.");
                 }
             }
-            StartupChecked(_) | RemindLater | UpdateSentinel(_) | Tick | Confirm | Cancel
-            | AcceptAndInstall | Progress(_) | Completed(_) | Close | IncludeApps(_)
-            | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
+            StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize
+            | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close
+            | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
         }
         Task::none()
     }

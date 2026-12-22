@@ -16,6 +16,7 @@ pub(crate) use relaunch::relaunch;
 #[cfg(not(test))]
 pub(crate) use release::latest as latest_release;
 mod servicing;
+mod startup;
 #[cfg(test)]
 mod tests;
 mod trust;
@@ -142,7 +143,6 @@ pub fn open(target: crate::Destination) -> Result<(), String> {
             return Ok(());
         }
         Defender => "windowsdefender://threat".to_string(),
-        Startup => "ms-settings:startupapps".into(),
         NvidiaLicense => crate::drivers::NVIDIA_LICENSE.into(),
         IntelLicense => crate::drivers::INTEL_LICENSE.into(),
         Downloads => known_folder(&::windows::Win32::UI::Shell::FOLDERID_Downloads)?
@@ -180,6 +180,14 @@ pub fn session() -> Option<bool> {
 }
 
 pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
+    execute_with_holds(job, &crate::winget::Holds::new(), progress)
+}
+
+pub fn execute_with_holds(
+    job: &Job,
+    held: &crate::winget::Holds,
+    progress: &Progress,
+) -> Result<ResultSet, String> {
     let _com = Apartment::new(
         if matches!(
             job,
@@ -247,7 +255,7 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
         )?,
         Job::UpdateAll { keys, apps } => {
             if let Some(options) = apps
-                && let Err(e) = winget::install(None, *options, &mut out, progress)
+                && let Err(e) = winget::install(None, *options, held, &mut out, progress)
             {
                 out.error("Applications · WinGet", e);
             }
@@ -256,7 +264,7 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
         Job::UpdateSelected { keys, packages } => {
             if !packages.is_empty()
                 && let Err(e) =
-                    winget::install(Some(packages), Default::default(), &mut out, progress)
+                    winget::install(Some(packages), Default::default(), held, &mut out, progress)
             {
                 out.error("Applications · WinGet", e);
             }
@@ -271,6 +279,19 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
             )?;
         }
         Job::Protection => protection::audit(&mut out),
+        Job::Startup => startup::inspect(&mut out, progress),
+        Job::ChangeStartup(change) => {
+            progress("Contrôle de la sauvegarde et de l’application".into());
+            match startup::apply(change) {
+                Ok(()) => out.push(
+                    Level::Ok,
+                    job.title(),
+                    "État vérifié. Le changement s’appliquera à la prochaine ouverture de session.",
+                ),
+                Err(e) => out.error(job.title(), e),
+            }
+            startup::inspect(&mut out, progress);
+        }
         Job::Registry => {
             progress("Stratégies de sécurité et préférences du compte".into());
             registry::audit(&mut out);
