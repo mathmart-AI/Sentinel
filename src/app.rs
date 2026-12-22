@@ -623,11 +623,7 @@ impl App {
         if let Err(e) = self.validate(&job) {
             return self.reject(e);
         }
-        if job.is_update() {
-            // Never replace a newer search or an agreed offer with a late
-            // response from the background request.
-            self.startup = Startup::Idle;
-        }
+        self.supersede_startup(&job);
         self.busy = Some(job.clone());
         let seen = self
             .offers
@@ -739,6 +735,14 @@ impl App {
             return self.reject(e.to_string());
         }
         Task::batch([top(), Task::stream(stream)])
+    }
+
+    pub(crate) fn supersede_startup(&mut self, job: &Job) {
+        if job.is_update() {
+            // Never replace a newer search or an agreed offer with a late
+            // response from the background request.
+            self.startup = Startup::Idle;
+        }
     }
 
     fn finish(&mut self, mut result: ResultSet) {

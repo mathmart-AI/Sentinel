@@ -1433,3 +1433,38 @@ fn refused_setup_never_quits_or_erases_the_download_offer() {
     let _ = app.update(Message::Request(Job::FetchRelease(v.clone())));
     assert_eq!(app.confirmation, Some(Job::FetchRelease(v)));
 }
+
+#[test]
+fn no_startup_offer_when_current_offline_or_superseded_by_manual_lookup() {
+    use crate::release::Startup;
+    for answer in [Ok(None), Err("Indisponible".to_string())] {
+        let mut app = App::default();
+        app.startup = Startup::Checking;
+        let _ = app.update(Message::StartupChecked(answer.clone()));
+        assert!(app.release.is_none() && app.startup_offer().is_none());
+        assert_eq!(
+            app.startup,
+            if answer.is_ok() {
+                Startup::Idle
+            } else {
+                Startup::Offline
+            }
+        );
+        assert!(app.busy.is_none() && app.confirmation.is_none() && app.notice.is_none());
+        assert!(app.entries.is_empty() && app.last.is_empty());
+    }
+    let mut app = App::default();
+    app.page = Page::Updates;
+    app.startup = Startup::Checking;
+    app.supersede_startup(&Job::CheckRelease);
+    app.busy = Some(Job::CheckRelease);
+    assert_eq!(app.startup, Startup::Idle);
+    let mut result = ResultSet::default();
+    let mut fresh = next_release();
+    fresh.version = "5.7.0".into();
+    result.release = Some(fresh.clone());
+    let _ = app.update(Message::Completed(result.into()));
+    let _ = app.update(Message::StartupChecked(Ok(Some(next_release()))));
+    assert_eq!(app.release, Some(fresh));
+    assert!(app.startup_offer().is_none());
+}

@@ -84,10 +84,15 @@ Après votre accord, chaque [mise à jour WinGet](https://learn.microsoft.com/en
 
 ### Mettre Sentinel à jour
 
-- **Depuis la 5.3** : ouvrez **Mises à jour → Actualiser → Télécharger le Setup**. Fermez Sentinel puis lancez le fichier dans **Téléchargements**. Depuis la 5.2 ou une version antérieure, utilisez le Setup de la [dernière version stable](https://github.com/mathmart-AI/maintenance-AI/releases/latest).
-- **À partir de la 5.4** : **Vérifier la version de Sentinel** consulte uniquement la dernière publication stable. **Actualiser** le fait aussi pendant la recherche générale. Lorsqu’une version plus récente existe, choisissez **Mettre à jour Sentinel** puis confirmez pour lancer l’assistant, ou **Télécharger** pour conserver le fichier sans l’ouvrir. La mise à niveau de Sentinel est séparée de **Tout mettre à jour**.
+**À partir de la 5.5**, Sentinel interroge la [dernière version stable](https://github.com/mathmart-AI/maintenance-AI/releases/latest) en arrière-plan à chaque ouverture. Ce contrôle est indépendant du bilan, des pilotes et de WinGet. Il n’installe rien et ne bloque pas la consultation hors ligne.
 
-Aucun inventaire n’est envoyé à GitHub. Sentinel vérifie à nouveau la publication, l’URL, le nom, la taille et l’empreinte SHA-256 avant de proposer le Setup. Il n’écrase pas un fichier existant et ne ferme l’application qu’après lancement confirmé de l’assistant. Ce contrôle ne remplace pas une signature Authenticode. Il n’est pas nécessaire de désinstaller ni d’effacer les rapports.
+- **Mettre à jour maintenant** : vérifie à nouveau la publication officielle, télécharge et contrôle le Setup, puis demande son ouverture à Windows. Après autorisation, Sentinel se ferme, la mise à jour s’installe et l’application se rouvre dans la session du Bureau. Aucun redémarrage du PC. En cas de refus avant le lancement du Setup, Sentinel reste ouvert.
+- **Plus tard** : masque l’encart pour cette ouverture. La mise à niveau reste disponible sous **Mises à jour**. Utilisez **Vérifier la version de Sentinel** ou **Actualiser** pour relancer la recherche manuellement. **Télécharger** seul n’ouvre pas le Setup.
+- **Depuis la 5.4** : **Mises à jour → Vérifier la version de Sentinel → Mettre à jour Sentinel**. À la dernière page du Setup 5.5, laissez **Relancer Sentinel** cochée puis cliquez sur **Terminer**. Depuis la 5.3, utilisez **Actualiser → Télécharger le Setup**, fermez l’application et lancez le fichier. Les versions antérieures peuvent utiliser le téléchargement direct.
+
+La mise à niveau de Sentinel reste distincte de **Tout mettre à jour**. Le Setup peut nécessiter une autorisation Windows distincte. La nouvelle session peut demander ses propres droits de maintenance. Si le Bureau Windows n’est pas disponible pour la relance, ouvrez **Sentinel Maintenance** depuis Démarrer. Une installation silencieuse classique (`/S`) n’ouvre pas l’application.
+
+Aucun inventaire n’est envoyé à GitHub. Sentinel contrôle le nom, l’URL, la taille et l’empreinte SHA-256 du Setup. Un fichier existant est revérifié, jamais écrasé. Ce contrôle ne remplace pas une signature Authenticode. Il n’est pas nécessaire de désinstaller ni d’effacer les rapports.
 
 ## Sécurité
 

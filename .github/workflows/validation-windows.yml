@@ -156,6 +156,43 @@ jobs:
             $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
             if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
           }
+      - name: Mise à niveau interactive depuis la 5.4 et relance du Bureau
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:ProgramFiles 'Sentinel Maintenance'
+          $app = Join-Path $root 'Sentinel.exe'
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SentinelMaintenance'
+          if ((Test-Path $root) -or (Test-Path $key)) { throw 'Existing installation' }
+          $old = Join-Path $env:RUNNER_TEMP 'Sentinel-Setup-5.4.0-x64.exe'
+          Invoke-WebRequest 'https://github.com/mathmart-AI/maintenance-AI/releases/download/v5.4.0/Sentinel-Setup-5.4.0-x64.exe' -OutFile $old -MaximumRetryCount 2
+          if ((Get-FileHash $old -Algorithm SHA256).Hash -ne 'c71188cff37cb46499f5f19f007a75f726c41fd1430ac930071592f222a67fea') {
+            throw 'Unexpected previous installer'
+          }
+          $file = Get-ChildItem dist -Filter 'Sentinel-Setup-*-x64.exe'
+          $expected = $file.Name -replace '^Sentinel-Setup-|-x64\.exe$',''
+          $initial = Start-Process $old -ArgumentList '/S' -Wait -PassThru
+          if ($initial.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne '5.4.0') { throw '5.4 not installed' }
+          try {
+            python installer/test_upgrade.py $file.FullName
+            if ($LASTEXITCODE) { throw 'Interactive upgrade failed' }
+            if ((Get-ItemProperty $key).DisplayVersion -ne $expected -or (Get-Item $app).VersionInfo.ProductVersion -ne $expected) {
+              throw 'Wrong version after upgrade'
+            }
+            for ($n = 0; $n -lt 60; $n++) {
+              $opened = @(Get-Process -Name Sentinel -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app })
+              if ($opened.Count -eq 1 -and $opened[0].MainWindowTitle -like 'Sentinel*Maintenance Windows*') { break }
+              Start-Sleep -Milliseconds 500
+            }
+            if ($opened.Count -ne 1 -or $opened[0].MainWindowTitle -notlike 'Sentinel*Maintenance Windows*' -or -not $opened[0].Responding) {
+              throw 'Expected a single new responsive window'
+            }
+            Write-Host "Verified interactive upgrade: 5.4.0 -> $expected"
+            if (-not $opened[0].CloseMainWindow() -or -not $opened[0].WaitForExit(15000)) { throw 'Window did not close' }
+          } finally {
+            $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
+            if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
+          }
       - name: Conserver le Setup, le ZIP et leurs empreintes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
