@@ -1,4 +1,4 @@
-# Lire un diagnostic Sentinel 5.2
+# Lire un diagnostic Sentinel 5
 
 **Diagnostics → Diagnostic complet** demande une confirmation et, si nécessaire, les droits administrateur. Les mesures peuvent solliciter les disques plusieurs minutes. La lecture des réglages et des sauvegardes du compte reste dans la session de la personne qui a ouvert Sentinel, même si un autre compte valide la demande Windows. Le rapport reste sur ce PC.
 

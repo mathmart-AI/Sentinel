@@ -43,12 +43,16 @@ fn main() {
     let path = out.join("sentinel.ico");
     fs::write(&path, directory).unwrap();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let manifest = out.join("Sentinel.manifest");
+        let xml =
+            include_str!("assets/windows.manifest").replace("@VERSION@", env!("CARGO_PKG_VERSION"));
+        fs::write(&manifest, xml).unwrap();
         winresource::WindowsResource::new()
             .set("ProductName", "Sentinel")
             .set("FileDescription", "Sentinel - Maintenance Windows")
             .set("OriginalFilename", "Sentinel.exe")
             .set_icon(path.to_str().unwrap())
-            .set_manifest_file("assets/windows.manifest")
+            .set_manifest_file(manifest.to_str().unwrap())
             .compile_for("Sentinel")
             .unwrap();
     }

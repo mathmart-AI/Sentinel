@@ -60,6 +60,9 @@ def verify_gui(path, *, setup):
     level = b'requireAdministrator' if setup else b'asInvoker'
     if b'requestedExecutionLevel level="' + level + b'"' not in data:
         raise RuntimeError(f"Manifeste incorrect : {path.name}")
+    identity = f'<assemblyIdentity name="Sentinel.Maintenance" version="{VERSION}.0"'.encode("ascii")
+    if not setup and identity not in data:
+        raise RuntimeError(f"Version de manifeste incorrecte : {path.name} (attendu {VERSION}.0)")
 
 
 def notices(target):

@@ -106,6 +106,7 @@ jobs:
           if ((Get-ItemProperty $key).InstallLocation -ne $root) { throw 'Incorrect installation path' }
           $expected = $file.Name -replace '^Sentinel-Setup-|-x64\.exe$',''
           if ((Get-ItemProperty $key).DisplayVersion -ne $expected) { throw 'Incorrect installed version' }
+          if ((Get-Item $app).VersionInfo.ProductVersion -ne $expected) { throw 'Incorrect application version' }
           $again = Start-Process $file.FullName -ArgumentList '/S' -Wait -PassThru
           if ($again.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne $expected) {
             throw 'Reinstallation failed'
