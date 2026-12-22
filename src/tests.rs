@@ -646,9 +646,15 @@ fn ui_license_requires_positive_consent_and_resets_it_on_cancel() {
     assert!(app.needs_license());
     let _ = app.update(Message::Confirm);
     assert!(app.confirmation.is_some() && app.busy.is_none());
-    let _ = app.update(Message::Consent(true));
+    let mut ui = iced_test::simulator(app.view());
+    ui.click("Accepter et installer").unwrap();
+    assert!(matches!(
+        ui.into_messages().next(),
+        Some(Message::AcceptAndInstall)
+    ));
     let _ = app.update(Message::Cancel);
-    assert!(!app.consent && app.busy.is_none());
+    let _ = app.update(Message::AcceptAndInstall);
+    assert!(app.confirmation.is_none() && app.busy.is_none());
 }
 
 #[test]
@@ -748,6 +754,11 @@ fn rendering_important_operation_states() {
     let _ = app.update(Message::Cancel);
     let _ = app.update(Message::UpdateAll);
     render("All", &app);
+    let _ = app.update(Message::Cancel);
+    app.offers.as_mut().unwrap()[1].license =
+        Some("Une longue licence de démonstration. ".repeat(120));
+    let _ = app.update(Message::UpdateAll);
+    render("LongLicense", &app);
     let _ = app.update(Message::Cancel);
     app.category = Category::Apps;
     render("Apps", &app);
@@ -971,12 +982,11 @@ fn one_batch_includes_optional_drivers_and_apps_but_not_firmware() {
         app.confirmation,
         Some(Job::UpdateAll { apps: Some(_), .. })
     ));
-    assert!(app.needs_license() && !app.consent);
+    assert!(app.needs_license());
     let _ = app.update(Message::Confirm);
     assert!(app.busy.is_none());
-    let _ = app.update(Message::Consent(true));
     let _ = app.update(Message::Unknown(false));
-    assert!(app.consent); // changing options is only possible under Profiles
+    assert!(app.needs_license());
     let _ = app.update(Message::Pinned(false));
     assert!(matches!(
         app.confirmation,
@@ -991,7 +1001,7 @@ fn one_batch_includes_optional_drivers_and_apps_but_not_firmware() {
     let _ = app.update(Message::IncludeApps(false));
     assert!(app.needs_license()); // Windows EULA still applies
     let _ = app.update(Message::Cancel);
-    assert!(!app.consent);
+    assert!(!app.needs_license());
     assert_eq!(app.keys().len(), 2);
     let original = app.keys();
     let _ = app.update(Message::AppsOnly);
@@ -1011,8 +1021,7 @@ fn rechecks_automatic_selection_before_start_and_supports_independent_providers(
         Some(Job::UpdateAll { apps: None, .. })
     ));
     app.devices.as_mut().unwrap()[0].date = "01/12/2026".into();
-    let _ = app.update(Message::Consent(true));
-    let _ = app.update(Message::Confirm);
+    let _ = app.update(Message::AcceptAndInstall);
     assert!(app.busy.is_none() && app.notice.is_some());
 
     let mut app = demo_app();
@@ -1061,11 +1070,21 @@ fn search_explains_each_exclusion_without_recording_hardware_ids_or_licenses() {
     offers[0].driver.as_mut().unwrap().hardware = private.into();
     offers.push(offers[0].clone());
     let mut out = ResultSet::default();
-    crate::catalog::report(&offers, &[], &mut out);
+    crate::catalog::report(&offers, &[], true, &mut out);
     assert_eq!(out.findings.len(), offers.len() + 1);
     let text = history::Entry::from_result("test", &out).text();
     assert!(text.contains("dupliquée") && text.contains("BIOS"));
     assert!(!text.contains(private) && !text.contains("Contrat de licence de test"));
+    let mut custom = ResultSet::default();
+    offers.iter_mut().for_each(|o| o.optional = true);
+    crate::catalog::report(&offers, &[], false, &mut custom);
+    assert!(custom.findings[0].detail.contains("· 0 dans le lot"));
+    assert!(
+        custom
+            .findings
+            .iter()
+            .any(|f| f.detail.contains("désactivées dans Profils"))
+    );
 }
 
 #[test]
@@ -1189,9 +1208,8 @@ fn one_unchecked_app_stays_out_of_a_large_cross_tab_selection() {
             .all(|p| !p.command(Default::default()).unwrap().contains(&"--all"))
     );
     assert!(app.needs_license());
-    let _ = app.update(Message::Consent(true));
     app.applications.as_mut().unwrap().packages[0].available = "99".into();
-    let _ = app.update(Message::Confirm);
+    let _ = app.update(Message::AcceptAndInstall);
     assert!(app.busy.is_none() && app.notice.is_some());
 }
 
@@ -1250,4 +1268,88 @@ fn the_same_device_cannot_receive_two_drivers_via_different_ids() {
     let _ = app.update(Message::SelectGroup("Affichage", true));
     assert_eq!(app.keys(), [manual]);
     assert!(app.notice.is_some());
+}
+
+#[test]
+fn session_shortcuts_do_not_apply_to_installations_or_deletion() {
+    for task in [
+        AdminTask::Antivirus(Scan::Quick),
+        AdminTask::Signatures,
+        AdminTask::Diagnostics,
+    ] {
+        let job = Job::Admin(task);
+        assert!(job.needs_admin() && job.direct());
+    }
+    for job in [
+        Job::Admin(AdminTask::RepairSystem),
+        Job::RepairAll { quick_scan: true },
+        Job::UpdateAll {
+            keys: Vec::new(),
+            apps: Some(Default::default()),
+        },
+    ] {
+        assert!(job.needs_admin() && !job.direct() && job.confirm());
+    }
+    assert!(
+        protocol::encode(&AdminTask::Applications {
+            keys: vec!["--all".into()],
+            options: Default::default()
+        })
+        .is_err()
+    );
+    let keys = (0..64).map(|i| format!("{i:064x}")).collect();
+    let task = AdminTask::Applications {
+        keys,
+        options: Default::default(),
+    };
+    assert_eq!(
+        protocol::decode(&protocol::encode(&task).unwrap()).unwrap(),
+        task
+    );
+}
+
+#[test]
+fn sentinel_launch_requires_its_own_current_release_and_consent() {
+    let mut app = demo_app();
+    app.page = Page::Updates;
+    let release = crate::release::Release {
+        version: "5.5.0".into(),
+        bytes: 3000000,
+        sha256: "01".repeat(32),
+    };
+    let request = Message::Request(Job::InstallRelease(release.clone()));
+    let _ = app.update(request.clone());
+    assert!(app.confirmation.is_none());
+    app.release = Some(release.clone());
+    let _ = app.update(request);
+    assert_eq!(app.confirmation, Some(Job::InstallRelease(release)));
+    let _ = app.update(Message::AcceptAndInstall);
+    assert!(app.busy.is_none());
+    let _ = app.update(Message::Cancel);
+    assert!(app.busy.is_none() && app.confirmation.is_none());
+}
+
+#[test]
+fn profile_actions_are_only_offered_after_reading_the_current_account() {
+    let mut app = demo_app();
+    let change = crate::preferences::State {
+        current: None,
+        backup: None,
+    }
+    .plan(crate::preferences::Setting::AutoPlay)
+    .unwrap()
+    .unwrap();
+    app.page = Page::Profiles;
+    app.busy = Some(Job::ReadProfiles);
+    let result = ResultSet {
+        preferences: vec![change],
+        ..Default::default()
+    };
+    let _ = app.update(Message::Completed(result.into()));
+    let _ = app.update(Message::Request(Job::Preference(change)));
+    assert_eq!(app.confirmation, Some(Job::Preference(change)));
+    let _ = app.update(Message::Cancel);
+    let _ = app.update(Message::Go(Page::Diagnostics));
+    let _ = app.update(Message::Request(Job::Preference(change)));
+    assert!(app.confirmation.is_none());
 }

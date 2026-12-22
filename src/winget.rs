@@ -21,6 +21,15 @@ impl Default for Options {
 }
 
 impl Options {
+    pub fn store_preview(self, agreed: bool) -> Vec<&'static str> {
+        let mut args = self.preview();
+        args.extend(["--source", "msstore"]);
+        if agreed {
+            args.push("--accept-source-agreements");
+        }
+        args
+    }
+
     pub fn details(self) -> Vec<&'static str> {
         let mut args = self.community_preview();
         args[0] = "list";
@@ -28,30 +37,20 @@ impl Options {
         args
     }
 
-    pub fn args(self, install: bool) -> Vec<&'static str> {
+    pub fn preview(self) -> Vec<&'static str> {
         let mut args = vec!["upgrade"];
-        if install {
-            args.push("--all");
-        }
         if self.unknown {
             args.push("--include-unknown");
         }
         if self.pinned {
             args.push("--include-pinned");
         }
-        if install {
-            args.extend([
-                "--accept-source-agreements",
-                "--accept-package-agreements",
-                "--silent",
-            ]);
-        }
         args.push("--disable-interactivity");
         args
     }
 
     pub fn community_preview(self) -> Vec<&'static str> {
-        let mut args = self.args(false);
+        let mut args = self.preview();
         args.extend(["--source", "winget"]);
         args
     }
@@ -191,6 +190,18 @@ pub fn official_source(text: &str) -> bool {
             .is_some_and(|s| s.eq_ignore_ascii_case(expected))
 }
 
+pub fn official_store(text: &str) -> bool {
+    let Ok(data) =
+        serde_json::from_str::<serde_json::Value>(text.trim().trim_start_matches('\u{feff}'))
+    else {
+        return false;
+    };
+    data["Name"] == "msstore"
+        && data["Type"] == "Microsoft.Rest"
+        && data["Arg"] == "https://storeedgefd.dsx.mp.microsoft.com/v9.0"
+        && data["Identifier"] == "StoreEdgeFD"
+}
+
 // Display only. Never derive an installer or an ID from registry entries.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Software {
@@ -323,13 +334,8 @@ pub fn rows(text: &str, source: Option<&str>) -> Vec<Package> {
 impl Preview {
     pub fn summary(&self, targets: &std::collections::BTreeSet<String>) -> Finding {
         let title = "Vérification des applications";
-        if self.status.level >= Level::Warning || self.packages.iter().any(|p| !p.is_exact()) {
-            return Finding::new(
-                Level::Warning,
-                title,
-                "Catalogue partiel. Impossible de confirmer toutes les versions après installation.",
-            );
-        }
+        let incomplete =
+            self.status.level >= Level::Warning || self.packages.iter().any(|p| !p.is_exact());
         let remaining: Vec<_> = self
             .packages
             .iter()
@@ -342,25 +348,23 @@ impl Preview {
             .collect::<Vec<_>>()
             .join(", ");
         let others = self.packages.len() - remaining.len();
-        let status = if remaining.is_empty() {
+        let status = if remaining.is_empty() && !incomplete {
             Level::Info
         } else {
             Level::Warning
         };
-        let detail = format!(
+        let mut detail = format!(
             "{} logiciel(s) ciblé(s) · {} encore proposé(s) · {others} autre(s) offre(s).",
             targets.len(),
             remaining.len()
         );
-        Finding::new(
-            status,
-            title,
-            if names.is_empty() {
-                detail
-            } else {
-                format!("{detail} Restent : {names}.")
-            },
-        )
+        if !names.is_empty() {
+            detail.push_str(&format!(" Restent : {names}."));
+        }
+        if incomplete {
+            detail.push_str(" Catalogue partiel : seules les offres visibles sont comptées, les autres versions restent à vérifier.");
+        }
+        Finding::new(status, title, detail)
     }
 
     pub fn selectable(&self, p: &Package) -> bool {
@@ -522,6 +526,93 @@ pub fn outcome(code: Option<i32>, install: bool) -> (Finding, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn sample(n: usize) -> Preview {
+        Preview {
+            version: "v1.30.0".into(),
+            can_upgrade: true,
+            status: outcome(Some(0), false).0,
+            packages: (0..n)
+                .map(|i| Package {
+                    source: "winget".into(),
+                    name: format!("Programme {i}"),
+                    id: format!("Example.App{i}"),
+                    current: "1.0".into(),
+                    available: "2.0".into(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn twenty_one_to_eight_is_not_a_complete_success_or_a_second_upgrade_all() {
+        let first = sample(21);
+        let mut passes = Passes::default();
+        let initial = passes.next(&first, &[]);
+        assert_eq!(initial.len(), 21);
+        let keys = initial.iter().map(Package::key).collect();
+        let mut next = sample(8);
+        let result = next.summary(&keys);
+        assert!(result.detail.contains("8 encore") && result.detail.contains("Example.App7"));
+        assert_eq!(result.level, Level::Warning);
+        assert!(passes.next(&next, &[]).is_empty());
+        next.packages.push(first.packages[20].clone());
+        next.packages.last_mut().unwrap().id = "Other.Dependency".into();
+        let failed = &next.packages[1];
+        let retry = vec![failed.fingerprint()];
+        assert_eq!(
+            passes.next(&next, &retry),
+            vec![failed.clone(), next.packages[8].clone()]
+        );
+        assert!(passes.next(&next, &retry).is_empty());
+        assert_eq!(sample(0).summary(&keys).level, Level::Info);
+        next.status.level = Level::Warning;
+        let partial = next.summary(&keys);
+        assert!(partial.detail.contains("partiel") && partial.detail.contains("8 encore"));
+        next.packages.clear();
+        assert_eq!(next.summary(&keys).level, Level::Warning);
+    }
+
+    #[test]
+    fn explicit_ids_bind_source_and_versions_and_only_retry_transient_results() {
+        let p = sample(1).packages.remove(0);
+        let mut other = p.clone();
+        other.current = "1.1".into();
+        assert_ne!(other.fingerprint(), p.fingerprint());
+        let opts = Options {
+            unknown: false,
+            pinned: false,
+        };
+        let args = p.command(opts).unwrap();
+        for flag in [
+            "--force",
+            "--all",
+            "--allow-reboot",
+            "--include-unknown",
+            "--include-pinned",
+            "--ignore-security-hash",
+        ] {
+            assert!(!args.contains(&flag));
+        }
+        assert!(args.contains(&"--exact") && args.contains(&"--silent"));
+        for code in [
+            0u32, 3010, 0x8a150056, 0x8a150011, 0x8a150077, 0x8a150068, 0x8a150101,
+        ] {
+            assert!(!retryable(Some(code as i32)));
+        }
+        assert!(retryable(Some(0x80072ee7u32 as i32)));
+        assert!(retryable(Some(1618)));
+    }
+
+    #[test]
+    fn only_a_known_microsoft_export_can_feed_the_admin_session() {
+        let valid = r#"{"Name":"winget","Type":"Microsoft.PreIndexed.Package","Arg":"https://cdn.winget.microsoft.com/cache","Data":"Microsoft.Winget.Source_8wekyb3d8bbwe","Identifier":"Microsoft.Winget.Source_8wekyb3d8bbwe","Explicit":false}"#;
+        assert!(official_source(valid));
+        for value in ["https", "/cache", "8wekyb3d8bbwe", "PreIndexed", "winget"] {
+            assert!(!official_source(&valid.replace(value, "other")));
+        }
+        assert!(!official_source("winget"));
+    }
+
     #[test]
     fn french_tables_large_lists_and_precise_targets() {
         let line = |name: &str, id: &str, before: &str, after: &str| {
@@ -611,6 +702,17 @@ mod tests {
     #[test]
     fn search_never_installs_or_accepts_agreements() {
         let options = Options::default();
+        assert!(
+            !options
+                .store_preview(false)
+                .contains(&"--accept-source-agreements")
+        );
+        let agreed = options.store_preview(true);
+        assert!(
+            agreed.contains(&"--accept-source-agreements")
+                && agreed.contains(&"msstore")
+                && !agreed.contains(&"--all")
+        );
         let fallback = options.community_preview();
         assert!(fallback.ends_with(&["--source", "winget"]));
         assert!(
@@ -619,7 +721,7 @@ mod tests {
                 .any(|arg| arg.starts_with("--accept") || *arg == "--all")
         );
         assert_eq!(
-            options.args(false),
+            options.preview(),
             [
                 "upgrade",
                 "--include-unknown",
@@ -627,30 +729,18 @@ mod tests {
                 "--disable-interactivity"
             ]
         );
-        assert_eq!(
-            options.args(true),
-            [
-                "upgrade",
-                "--all",
-                "--include-unknown",
-                "--include-pinned",
-                "--accept-source-agreements",
-                "--accept-package-agreements",
-                "--silent",
-                "--disable-interactivity"
-            ]
-        );
-        let args = Options {
+        let none = Options {
             unknown: false,
             pinned: false,
-        }
-        .args(true);
-        assert!(args.contains(&"--all") && !args.iter().any(|s| s.contains("include-")));
-        for switch in ["--force", "--allow-reboot", "--ignore-security-hash"] {
-            assert!(!options.args(true).contains(&switch));
+        };
+        for args in [none.preview(), none.community_preview(), none.details()] {
+            assert!(
+                args.iter().all(|s| !s.contains("include-")
+                    && !s.starts_with("--accept")
+                    && *s != "--all")
+            );
         }
     }
-
     #[test]
     fn missing_agreements_are_reported_but_unidentified_failures_are_distinct() {
         for code in [0x8A150041u32, 0x8A150046] {

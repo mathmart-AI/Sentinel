@@ -853,6 +853,12 @@ fn updates(app: &App) -> View<'_> {
         }
     }
     if app.offers.is_none() && app.applications.is_none() && app.software.is_empty() {
+        if app.restart {
+            return body.push(card(column![
+                label("Redémarrage nécessaire pour continuer"),
+                note("Enregistrez votre travail, redémarrez Windows puis rouvrez Sentinel. Le catalogue sera revérifié, sans relancer d’installation à votre place."),
+            ].spacing(10))).into();
+        }
         return body.push(card(column![
             label("Pilotes, système et applications"),
             note("Actualisez le catalogue pour comparer les versions et préparer une installation."),
@@ -1660,11 +1666,8 @@ fn history(app: &App) -> View<'_> {
 }
 
 fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
-    let body = column![
-        heading("Confirmation", job.title()),
-        light("Retour", Message::Cancel)
-    ]
-    .spacing(16);
+    let body = column![heading(job.title(), "Confirmation")].spacing(12);
+    let mut agreement = None;
     let mut details = column![].spacing(12);
     match job {
         Job::InstallRelease(release) => {
@@ -1731,7 +1734,7 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                     .count();
                 details = details.push(label(format!("Pilotes : {drivers} · Windows : {}",keys.len()-drivers)))
                     .push(note(AdminTask::InstallAll(Vec::new()).explanation()))
-                    .push(note("Les pilotes sans point de restauration seront différés. En cas d’échec ou de redémarrage demandé, contrôlez le bilan avant de reprendre."));
+                    .push(note("Pilotes différés sans point de restauration. Un second passage peut installer les nouvelles mises à jour système sans licence supplémentaire."));
                 if app.can_upgrade_apps() {
                     details = details.push(
                         checkbox(apps.is_some())
@@ -1743,7 +1746,7 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
             }
             if let Some(options) = apps {
                 details = details.push(label("Applications · WinGet"))
-                    .push(note("Mises à jour identifiées et revérifiées, y compris les nouvelles offres trouvées en cours de lot. Fermez vos logiciels avant de lancer le lot."))
+                    .push(note("Offres WinGet et Microsoft Store, y compris celles trouvées en cours de lot. Le Store peut recevoir le code pays de Windows. Fermez les logiciels concernés."))
                     .push(note(format!("Versions inconnues : {} · Épinglages non bloquants : {} · Options dans Profils.",if options.unknown {"incluses"} else {"exclues"}, if options.pinned {"inclus"} else {"exclus"})));
             }
         }
@@ -1780,12 +1783,16 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
         job,
         Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. } | Job::UpdateSelected { .. }
     ) {
+        let mut displayed = std::collections::HashSet::new();
+        let mut items = column![].spacing(8);
         for o in app.selection() {
-            details = details.push(label(&*o.title));
+            items = items.push(note(&*o.title));
             if o.older_than_installed(app.devices.as_deref().unwrap_or_default()) {
-                details = details.push(badge("Pilote plus ancien que la version locale", WARM));
+                items = items.push(badge("Pilote plus ancien que la version locale", WARM));
             }
-            if let Some(license) = &o.license {
+            if let Some(license) = &o.license
+                && displayed.insert(license)
+            {
                 details = match o.supplement.map(|f| f.component().bundle) {
                     Some(crate::drivers::Bundle::IntelWifi) => details.push(light(
                         "Lire les conditions Intel · Wi-Fi",
@@ -1799,6 +1806,9 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                 };
             }
         }
+        if !app.selection().is_empty() {
+            details = details.push(container(scrollable(items)).max_height(105));
+        }
         if app.needs_license() {
             let consent = if matches!(job, Job::UpdateAll { apps: Some(_), .. })
                 || matches!(job,Job::UpdateSelected{packages,..} if !packages.is_empty())
@@ -1807,22 +1817,18 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
             } else {
                 "J’accepte les licences affichées pour cette sélection."
             };
-            details = details.push(
-                checkbox(app.consent)
-                    .label(consent)
-                    .text_size(14)
-                    .on_toggle(Message::Consent),
-            );
+            agreement = Some(consent);
         }
     }
-    let enabled = !app.needs_license() || app.consent;
-    body.push(card(details))
-        .push(
-            row![
-                action("Confirmer", enabled.then_some(Message::Confirm), true),
-                light("Annuler", Message::Cancel)
-            ]
-            .spacing(11),
-        )
+    let accept = if app.needs_license() {
+        go("Accepter et installer", Message::AcceptAndInstall)
+    } else {
+        go("Confirmer", Message::Confirm)
+    };
+    let mut body = body.push(container(scrollable(card(details))).max_height(280));
+    if let Some(text) = agreement {
+        body = body.push(label(text));
+    }
+    body.push(row![accept, light("Annuler", Message::Cancel)].spacing(11))
         .into()
 }

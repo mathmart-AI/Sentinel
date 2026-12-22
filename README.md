@@ -9,25 +9,25 @@ Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AM
 1. Téléchargez **Sentinel-Setup-5.3.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v5.3.0](https://github.com/mathmart-AI/maintenance-AI/releases/tag/v5.3.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
 2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-5.3.0-x64.exe -Algorithm SHA256` aux empreintes publiées. La [provenance signée sur GitHub](https://github.com/mathmart-AI/maintenance-AI/attestations/85302936) se vérifie également avec `gh attestation verify .\Sentinel-Setup-5.3.0-x64.exe -R mathmart-AI/maintenance-AI --source-digest 8d3fcd8a0ad687a33bc4d87bf35df1044575501d --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Différences entre les signatures Windows](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options).
 3. Fermez toute version de Sentinel déjà ouverte. Double-cliquez sur le Setup et autorisez l’installation pour le PC. Ouvrez ensuite **Sentinel Maintenance** depuis le menu Démarrer ou le Bureau. L’installation ne lance aucun nettoyage, aucune mise à jour ni optimisation.
-4. Commencez par **Diagnostics → Diagnostic complet**. Autorisez la lecture administrateur si vous souhaitez continuer. Le rapport est enregistré localement, sans modification des réglages. **Lancer le bilan** sur l’accueil donne un résumé plus rapide avec l’inventaire et les indices.
-5. Pour rechercher des virus, ouvrez **Sécurité → Lancer l’analyse rapide**. Dans **Mises à jour**, choisissez **Tout mettre à jour** pour le lot global, ou cochez uniquement les pilotes, paquets Windows et applications souhaités puis cliquez sur **Installer la sélection**. Vérifiez le récapitulatif et les accords avant de confirmer.
+4. Ouvrez Sentinel normalement, puis acceptez la demande Windows pour cette session. **Lancer le bilan** donne un résumé rapide. **Diagnostics → Diagnostic complet** enregistre un rapport local, sans modifier les réglages.
+5. Pour rechercher des virus, ouvrez **Sécurité → Analyse rapide**. Dans **Mises à jour**, choisissez **Tout mettre à jour** pour le lot global, ou cochez uniquement les pilotes, paquets Windows et applications souhaités puis cliquez sur **Installer la sélection**. Vérifiez le récapitulatif et les accords avant de confirmer.
 6. Pour jouer, ouvrez **Profils**, comparez les colonnes *Actuel* et *Après*, puis validez le profil voulu. Pour revenir en arrière, utilisez **Restaurer** avec le même compte.
 
-L’application démarre avec les droits du compte courant. Les opérations sensibles présentent une confirmation puis une demande Windows si nécessaire. Une opération à la fois. Attendez la fin des écritures avant de fermer ou de redémarrer. Sur une machine de travail, respectez les stratégies et les règles de votre organisation.
+L’interface reste sur votre compte. Une autorisation Windows à l’ouverture ouvre une session administrateur pour les opérations prévues, jusqu’à la fermeture de Sentinel. Si vous refusez, la consultation reste possible et **Activer les droits** permet de réessayer. L’analyse rapide et les diagnostics réutilisent cette session. Si vous fournissez un autre compte administrateur, les applications restent sur le compte initial. Un installateur tiers, le Setup ou une stratégie Windows peuvent encore demander une autorisation. Ne désactivez pas l’UAC.
 
 > Les essais sur VM Windows Server 2025 x64 couvrent notamment les fournisseurs Windows, l’installation, l’ouverture et la désinstallation. Ils ne remplacent pas un essai du matériel, des pilotes ou des profils sur votre Windows 10 ou 11. Voir [la procédure de validation](docs/validation-windows.md).
 
 ## Tout corriger
 
-Sur l’accueil, dans **Entretien** ou après un diagnostic, **Tout corriger** prépare un lot. Le récapitulatif présente les préférences réversibles proposées (extensions visibles, lecture automatique désactivée), que vous pouvez décocher. Une préférence déjà sauvegardée n’est jamais restaurée par ce bouton. L’analyse rapide Defender est facultative et peut mettre des éléments en quarantaine.
+Sur l’accueil, dans **Entretien** ou après un diagnostic, **Tout corriger** prépare un lot. L’analyse rapide Defender est incluse par défaut et peut mettre des éléments en quarantaine. Modifiez ce choix dans **Profils → Options de maintenance**.
 
-Après confirmation, Sentinel contrôle le redémarrage et le stockage, actualise les signatures si Defender est actif puis exécute DISM RestoreHealth et SFC Scannow si possible. Les préférences sont appliquées depuis le compte d’origine après sauvegarde, sans continuer en cas d’erreur bloquante ou de redémarrage. Vérifiez le rapport et relancez un bilan. Ce bouton ne répare pas les pannes matérielles, ne règle pas les stratégies de sécurité, ne vide ni caches ni journaux et ne remplace pas **Tout mettre à jour**.
+Après confirmation, Sentinel contrôle le redémarrage et le stockage, actualise les signatures si Defender est actif puis exécute DISM RestoreHealth et SFC Scannow si possible. Vérifiez le rapport et relancez un bilan. Ce bouton ne répare pas les pannes matérielles, ne règle pas les stratégies de sécurité, ne vide ni caches ni journaux et ne remplace pas **Tout mettre à jour**.
 
 ## Diagnostics avancés
 
 Le **diagnostic complet** réunit l’audit de sécurité avancé, le registre, les performances, les événements récents et l’état des volumes. Les quatre contrôles ciblés restent disponibles séparément. Le diagnostic ne lance ni mise à jour, ni antivirus, ni réparation.
 
-- **Registre** : 53 valeurs de sécurité et 12 de performance. Les stratégies absentes, illisibles et hors format sont distinguées. Aucune suppression générale de clés. Le volet **Préférences du compte** permet d’afficher les extensions et de désactiver la lecture automatique, avec sauvegarde et restauration séparées.
+- **Registre** : 53 valeurs de sécurité et 12 de performance. Les stratégies absentes, illisibles et hors format sont distinguées. Aucune suppression générale de clés. Le volet **Profils → Options de maintenance** permet d’afficher les extensions et de désactiver la lecture automatique, avec sauvegarde et restauration séparées.
 - **Sécurité** : contrôles de Defender, des trois profils de pare-feu, du TPM, du chiffrement et des protections Windows. Une ancienne détection n’est pas assimilée à une menace active.
 - **Journaux** : cinq journaux sur sept jours, occurrences regroupées par source et numéro, conseils et raccourcis vers les outils Windows. Aucun effacement.
 - **Performances et disques** : charge CPU, mémoire, fichier d’échange, démarrage, réglages de jeu, alimentation, volumes, fragmentation et compteurs matériels disponibles.
@@ -56,36 +56,36 @@ Le filtre accepte aussi un état ou un code, par exemple `code 43`. Sentinel don
 
 - **Installer la sélection** : filtrez par nom ou version, cochez les lignes voulues dans **Pilotes**, **Windows** et **Applications**. Les cases restent cochées entre les onglets. **Tout sélectionner** cible les résultats admissibles du filtre courant, **Recommandés** les offres non facultatives. La case de groupe sélectionne par exemple l’audio ou le réseau.
 - **Tout mettre à jour** ignore les cases et propose le lot complet admissible. **Toutes les applis** ne vise que WinGet. Annuler l’aperçu conserve les cases manuelles. Pour exclure une application, utilisez **Tout sélectionner**, décochez-la et utilisez **Installer la sélection**.
-- Acceptez les licences applicables et confirmez. Sentinel ne lance pas la page des paramètres Windows Update. Les opérations sont demandées en mode silencieux, y compris les offres Windows qui *peuvent* réclamer une interaction ([ForceQuiet](https://learn.microsoft.com/en-us/windows/win32/api/wuapi/nf-wuapi-iupdateinstaller2-put_forcequiet)). Windows peut toujours demander l’UAC et un installateur tiers peut refuser le mode silencieux. Le refus de l’élévation Sentinel arrête le lot.
-- Une offre non installée est signalée. Les éléments indépendants continuent si possible. Un redémarrage nécessaire suspend la suite ; aucun redémarrage n’est demandé automatiquement par Sentinel. Sans redémarrage, une nouvelle recherche suit le lot. Avec redémarrage, revenez dans **Mises à jour** après avoir redémarré.
+- **Accepter et installer** valide les accords présentés pour le lot. Pas de redirection vers les paramètres Windows Update. Sentinel utilise le [mode silencieux de Windows Update](https://learn.microsoft.com/en-us/windows/win32/api/wuapi/nf-wuapi-iupdateinstaller2-put_forcequiet) ; un éditeur peut refuser une installation silencieuse.
+- Les applications passent avant Windows et les pilotes. Le lot global inclut les offres facultatives compatibles par défaut. Après une installation système confirmée, un second passage peut prendre les nouvelles offres Windows sans nouvelle licence, jamais un nouveau pilote. Les mises à jour non confirmées sont signalées. Si un redémarrage bloque la suite, enregistrez votre travail, redémarrez Windows puis rouvrez Sentinel : la recherche reprend à partir de l’historique local, sans installer à votre place.
 
 ### D’où viennent les pilotes ?
 
-[L’agent Windows Update](https://learn.microsoft.com/en-us/windows/win32/api/wuapi/nf-wuapi-iupdatesearcher-search) utilise la source configurée sur le PC. Sentinel cherche aussi les pilotes facultatifs et compare les versions locales. Un [index complémentaire limité et vérifié](docs/pilotes.md) apporte des pilotes Intel et NVIDIA pour des références précises. Une absence d’offre ne prouve pas qu’un appareil est à jour. Il n’y a pas de promesse de couverture identique à un catalogue commercial.
+[L’agent Windows Update](https://learn.microsoft.com/en-us/windows/win32/api/wuapi/nf-wuapi-iupdatesearcher-search) utilise la source configurée sur le PC. Sentinel cherche aussi les offres facultatives du système et des pilotes et compare les versions locales. Un [index complémentaire limité et vérifié](docs/pilotes.md) apporte des pilotes Intel et NVIDIA pour des références précises. Une absence d’offre ne prouve pas qu’un appareil est à jour. Il n’y a pas de promesse de couverture identique à un catalogue commercial.
 
-Sentinel revalide les identifiants, les révisions, les licences et les conflits avant installation. Une sélection Windows devenue ambiguë est refusée. Limite de 64 paquets Windows et pilotes par lot. Les doublons, préversions, firmwares, BIOS, UEFI, changements majeurs identifiés, métadonnées insuffisantes et pilotes de date ou de version antérieure sont exclus du lot global. Vérifiez tout avertissement avant une sélection manuelle.
+Sentinel revalide les identifiants, les révisions, les licences et les conflits avant installation. Les offres disparues ou modifiées ne sont pas remplacées par une autre version sans votre accord. Limite de 64 paquets Windows et pilotes par lot. Les doublons, préversions, firmwares, BIOS, UEFI, changements majeurs identifiés, métadonnées insuffisantes et pilotes de date ou de version antérieure sont exclus du lot global. Vérifiez tout avertissement avant une sélection manuelle.
 
 Avant un pilote, Sentinel demande un [point de restauration Windows](https://learn.microsoft.com/en-us/windows/win32/sr/createrestorepoint-systemrestore) vérifiable de moins de 24 heures. S’il manque, seuls les pilotes sont différés. Vérifiez la **Protection du système** dans Windows. Un point ne remplace pas une sauvegarde. L’écran et la connexion réseau peuvent être momentanément interrompus.
 
 ### Applications avec WinGet
 
-**Applications** compare la version locale à celle proposée par [WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/). Sentinel utilise le programme Microsoft App Installer x64 signé du compte. Il essaie aussi la source `winget` séparément si un accord manque et, sur les versions compatibles, l’affichage détaillé pour récupérer les identifiants tronqués. Une ligne ambiguë n’est pas sélectionnable. La limite d’affichage de 50 lignes de la 5.2 est supprimée.
+**Mises à jour → Applications** distingue deux nombres :
 
-**Installer la sélection** relit le catalogue puis cible chaque identifiant exact et sa source, avec la version proposée pour la source `winget`. Aucun passage implicite à `--all`. Une offre modifiée ou disparue est ignorée avec un message. En l’absence de WinGet, les paquets Windows restent accessibles et inversement.
+- **Inventaire Windows** : logiciels de bureau déclarés sur le PC et le compte courant, y compris les logiciels sans offre connue. Cet inventaire reste local. Une entrée n’équivaut pas à une mise à jour.
+- **Offres WinGet** : mises à jour détectées via le programme Microsoft App Installer x64 signé. Sentinel croise la recherche globale, les catalogues `winget` et Microsoft Store disponibles et, si possible, la [liste détaillée](https://learn.microsoft.com/en-us/windows/package-manager/winget/list) pour retrouver les identifiants tronqués. Un autre catalogue peut connaître des produits et des versions différents. Une offre ambiguë reste hors sélection.
 
-Après accord explicite sur les sources configurées et les paquets du lot, Sentinel exécute [la mise à jour groupée](https://learn.microsoft.com/en-us/windows/package-manager/winget/upgrade) sans terminal. Options par défaut :
+Après votre accord, chaque [mise à jour WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/upgrade) est demandée par identifiant exact et par source, en mode silencieux, sans `--force` ni `--allow-reboot`. Pour la source `winget`, la version proposée est aussi imposée. L’assistant administrateur revérifie la source Microsoft et les offres. Les applications du Store et les installations qui interdisent l’élévation passent par le compte d’origine. Le Store peut recevoir le code pays de Windows lors de l’acceptation de ses conditions.
 
-```powershell
-winget upgrade --all --include-unknown --include-pinned --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-```
+**Installer la sélection** ne complète jamais vos cases. **Toutes les applis** et **Tout mettre à jour** autorisent jusqu’à trois passages pour les nouvelles offres et une reprise par erreur temporaire éligible. Un contrôle final distingue les logiciels ciblés, ceux encore proposés et un éventuel catalogue partiel. Un succès de WinGet ne prouve pas à lui seul un changement de version.
 
-Le lot est recalculé par WinGet à l’exécution. Décochez les versions inconnues pour éviter des réinstallations et les applications épinglées si vous voulez les conserver. Les épinglages bloquants sont respectés. Aucun `--force` ni `--allow-reboot`. Un retour global réussi ne prouve pas que chaque version a changé : actualisez et vérifiez les résultats.
+**Profils → Options de maintenance** enregistre pour ce compte les choix de lots : offres facultatives compatibles, versions inconnues (réinstallation possible), applications épinglées sans blocage strict et analyse rapide dans **Tout corriger**. Les quatre choix sont activés par défaut. La sélection manuelle reste indépendante.
 
 ### Mettre Sentinel à jour
 
-Depuis la 5.3, **Actualiser** interroge aussi la dernière publication stable du [dépôt officiel](https://github.com/mathmart-AI/maintenance-AI/releases/latest). Aucune liste de matériels ou d’applications n’est transmise à GitHub. Si une version plus récente est disponible, **Télécharger le Setup** vérifie de nouveau le nom, l’URL, la taille et l’empreinte SHA-256 fournie par GitHub. Le téléchargement est conservé dans **Téléchargements**, sans écrasement ni exécution automatique. Fermez Sentinel puis lancez ce Setup. Ce contrôle d’intégrité ne remplace pas une signature Authenticode.
+- **Depuis la 5.3** : ouvrez **Mises à jour → Actualiser → Télécharger le Setup**. Fermez Sentinel puis lancez le fichier dans **Téléchargements**. Depuis la 5.2 ou une version antérieure, utilisez le Setup de la [dernière version stable](https://github.com/mathmart-AI/maintenance-AI/releases/latest).
+- **À partir de la 5.4** : **Vérifier la version de Sentinel** consulte uniquement la dernière publication stable. **Actualiser** le fait aussi pendant la recherche générale. Lorsqu’une version plus récente existe, choisissez **Mettre à jour Sentinel** puis confirmez pour lancer l’assistant, ou **Télécharger** pour conserver le fichier sans l’ouvrir. La mise à niveau de Sentinel est séparée de **Tout mettre à jour**.
 
-Pour passer de la 5.2 à la 5.3, téléchargez le Setup depuis GitHub et installez-le par-dessus la version fermée. Il n’est pas nécessaire de désinstaller ni d’effacer les rapports.
+Aucun inventaire n’est envoyé à GitHub. Sentinel vérifie à nouveau la publication, l’URL, le nom, la taille et l’empreinte SHA-256 avant de proposer le Setup. Il n’écrase pas un fichier existant et ne ferme l’application qu’après lancement confirmé de l’assistant. Ce contrôle ne remplace pas une signature Authenticode. Il n’est pas nécessaire de désinstaller ni d’effacer les rapports.
 
 ## Sécurité
 
@@ -97,7 +97,7 @@ Un résultat sans menace active nécessite à la fois un retour réussi, une nou
 
 ## Optimisation et entretien
 
-Dans **Profils**, **Relire les réglages** actualise aussi la charge mémoire, les cinq premiers groupes de processus par nom et les entrées de démarrage. La mémoire partagée peut apparaître plusieurs fois. Sentinel ne ferme pas ces programmes et ne désactive pas automatiquement leur lancement.
+Dans **Profils**, **Actualiser les profils** actualise aussi la charge mémoire, les cinq premiers groupes de processus par nom et les entrées de démarrage. La mémoire partagée peut apparaître plusieurs fois. Sentinel ne ferme pas ces programmes et ne désactive pas automatiquement leur lancement.
 
 | Profil | Changements demandés |
 | --- | --- |
@@ -121,11 +121,11 @@ Dans **Entretien**, estimez d’abord l’espace récupérable et décochez les 
 
 ## Historique et désinstallation
 
-**Historique → Ouvrir le dossier** ou **Win + R** puis `%LOCALAPPDATA%\SentinelMaintenance`. Le dossier conserve jusqu’à 30 bilans `bilan-*.json` et 30 traces `operation-*.log`. La trace commence au lancement de l’opération et note les étapes ; sans ligne de fin, la fin n’est pas confirmée. L’estimation de nettoyage, la préparation des corrections et la lecture de profil ne sont pas archivées. Les rapports 5.1 restent lisibles.
+**Historique → Ouvrir le dossier** ou **Win + R** puis `%LOCALAPPDATA%\SentinelMaintenance`. Le dossier conserve jusqu’à 30 bilans `bilan-*.json` et 30 traces `operation-*.log`. La trace commence au lancement de l’opération et note les étapes ; sans ligne de fin, la fin n’est pas confirmée. L’estimation de nettoyage et la lecture de profil ne sont pas archivées. Les rapports 5.1 restent lisibles.
 
-Le bilan de recherche détaille jusqu’à 100 offres, les motifs d’exclusion, les échecs récents de Windows Update et jusqu’à 32 périphériques à vérifier. Les rapports peuvent contenir des noms de logiciels, de matériels et de menaces. Ils n’incluent ni les identifiants Plug-and-Play bruts ni la sortie brute de WinGet. Relisez-les avant partage. Les [journaux détaillés de WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/troubleshooting) restent dans `%LOCALAPPDATA%\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir`.
+Le bilan de recherche détaille jusqu’à 100 offres Windows et pilotes, 200 identifiants WinGet exploitables, les motifs d’exclusion, les échecs récents de Windows Update et jusqu’à 32 périphériques à vérifier. Les rapports peuvent contenir des noms de logiciels, de matériels et de menaces. Ils n’incluent ni les identifiants Plug-and-Play bruts ni la sortie brute de WinGet. Relisez-les avant partage. Les [journaux détaillés de WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/troubleshooting) restent dans `%LOCALAPPDATA%\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir`.
 
-Pour annuler les réglages, restaurez d’abord les **Profils** et les **Préférences du compte** depuis l’audit du registre, avec chaque compte concerné. Fermez Sentinel puis retirez-le dans **Paramètres → Applications**. Les données de chaque compte et les modifications de Windows restent en place. La désinstallation ne retire pas les pilotes ou mises à jour déjà installés.
+Pour annuler les réglages, restaurez d’abord vos réglages de jeu et vos préférences de compte depuis **Profils**, avec chaque compte concerné. Fermez Sentinel puis retirez-le dans **Paramètres → Applications**. Les données de chaque compte et les modifications de Windows restent en place. La désinstallation ne retire pas les pilotes ou mises à jour déjà installés.
 
 ## Compiler et tester
 

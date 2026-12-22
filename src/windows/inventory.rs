@@ -650,6 +650,7 @@ fn performance(cim: &WMIConnection, out: &mut ResultSet) {
 }
 
 pub(super) fn profile_overview(out: &mut ResultSet) {
+    let first = out.findings.len();
     ram(out);
     match WMIConnection::new() {
         Ok(cim) => {
@@ -657,6 +658,15 @@ pub(super) fn profile_overview(out: &mut ResultSet) {
             startup(&cim, out);
         }
         Err(e) => out.push(Level::Warning, "Charge du PC non vérifiée", err(e)),
+    }
+    // Load and startup counts are context, not verification failures of
+    // the profile just applied. The health report still flags them.
+    for item in &mut out.findings[first..] {
+        if item.level == Level::Warning
+            && (item.title.starts_with("Démarrage ·") || item.title == "Mémoire vive")
+        {
+            item.level = Level::Info;
+        }
     }
 }
 

@@ -130,22 +130,59 @@ fn current_version() -> Result<String, String> {
     ))
 }
 
-fn preview(options: Options, community_only: bool, progress: &Progress) -> Result<Preview, String> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Query {
+    Search,
+    ApprovedBatch,
+    Worker,
+}
+
+fn store_verified() -> bool {
+    matches!(invoke(&["source","export","msstore","--disable-interactivity"],true),
+        Ok((Some(0),text)) if winget::official_store(&text))
+}
+
+fn preview(options: Options, query: Query, progress: &Progress) -> Result<Preview, String> {
+    let community_only = query == Query::Worker;
     let version = current_version()?;
     progress(format!("Applications · recherche WinGet {version}"));
     let args = if community_only {
         options.community_preview()
     } else {
-        options.args(false)
+        options.preview()
     };
     let (code, text) = invoke(&args, true)?;
     let (mut status, _) = winget::outcome(code, false);
-    let mut packages = winget::rows(&text, community_only.then_some("winget"));
+    let mut packages = if code == Some(0) {
+        winget::rows(&text, community_only.then_some("winget"))
+    } else {
+        Vec::new()
+    };
     let mut can_upgrade = code == Some(0);
+    let mut store_pending = false;
     if !community_only {
+        let store = store_verified();
+        store_pending = store && winget::needs_agreement(code) && query == Query::Search;
+        if !store {
+            packages.retain(|p| p.source != "msstore");
+        } else if query == Query::ApprovedBatch || code == Some(0) {
+            progress("Applications · vérification du catalogue Microsoft Store".into());
+            let args = options.store_preview(query == Query::ApprovedBatch);
+            if let Ok((Some(0), text)) = invoke(&args, true) {
+                let extra = winget::rows(&text, Some("msstore"))
+                    .into_iter()
+                    .filter(|p| p.source == "msstore")
+                    .collect();
+                winget::complete(&mut packages, extra);
+                can_upgrade = true;
+            }
+        }
         progress("Vérification séparée du catalogue winget".into());
         if let Ok((Some(0), text)) = invoke(&options.community_preview(), true) {
-            let extra = winget::rows(&text, Some("winget"));
+            let extra: Vec<_> = winget::rows(&text, Some("winget"))
+                .into_iter()
+                .filter(|p| p.source == "winget")
+                .collect();
             if !extra.is_empty() {
                 packages.retain(|p| !p.source.is_empty());
                 winget::complete(&mut packages, extra);
@@ -183,7 +220,7 @@ fn preview(options: Options, community_only: bool, progress: &Progress) -> Resul
         can_upgrade,
     };
     let exact = view.packages.iter().filter(|p| view.selectable(p)).count();
-    view.can_upgrade = exact > 0;
+    view.can_upgrade = exact > 0 || store_pending;
     view.status.detail.push_str(&format!(
         " {count} offre(s) détectée(s) · {exact} ciblable(s)."
     ));
@@ -199,7 +236,7 @@ fn preview(options: Options, community_only: bool, progress: &Progress) -> Resul
 }
 
 pub(super) fn search(out: &mut ResultSet, progress: &Progress) -> Result<(), String> {
-    let view = preview(Options::default(), false, progress)?;
+    let view = preview(Options::default(), Query::Search, progress)?;
     out.push(
         Level::Info,
         "WinGet",
@@ -222,6 +259,7 @@ fn run_package(
     options: Options,
     elevated: bool,
     out: &mut ResultSet,
+    progress: &Progress,
 ) -> Result<(), String> {
     let args = p
         .command(options)
@@ -230,10 +268,16 @@ fn run_package(
     let code = match invoke(&args, false) {
         Ok((code, _)) => code,
         Err(e) => {
+            progress(format!("{} · échec du lancement de WinGet", p.id));
             out.error(label, e);
             return Ok(());
         }
     };
+    let display = code.map_or_else(|| "interrompu".into(), |n| format!("0x{n:08X}"));
+    progress(format!(
+        "{} · {} → {} · WinGet {display}",
+        p.id, p.current, p.available
+    ));
     if elevated && code.map(|n| n as u32) == Some(0x8a150056) {
         // Only this explicit "prohibits elevation" result permits a second
         // attempt under the original user. No new runas prompt is launched.
@@ -289,7 +333,7 @@ pub(super) fn elevated(
         return Err("Session administrateur requise.".into());
     }
     verify_source()?;
-    let fresh = preview(options, true, progress)?;
+    let fresh = preview(options, Query::Worker, progress)?;
     for (i, key) in keys.iter().enumerate() {
         if !ready(out)? {
             break;
@@ -315,7 +359,7 @@ pub(super) fn elevated(
             keys.len(),
             p.id
         ));
-        run_package(p, options, true, out)?;
+        run_package(p, options, true, out, progress)?;
     }
     ready(out)?;
     Ok(())
@@ -357,7 +401,7 @@ fn install_pass(
     }
     if !standard.is_empty() && ready(out)? {
         progress("Vérification des installations en mode utilisateur".into());
-        let fresh = preview(options, false, progress)?;
+        let fresh = preview(options, Query::Search, progress)?;
         let _guard = super::lock(w!("Global\\SentinelMaintenance5-Operation"))?;
         for p in standard {
             if !ready(out)? {
@@ -373,7 +417,7 @@ fn install_pass(
                 out.push(Level::Warning,&p.id,"Cette application nécessite l’ouverture normale de Sentinel, sans « Exécuter en tant qu’administrateur ».");
             } else {
                 progress(format!("Mode utilisateur · {}", p.id));
-                run_package(p, options, false, out)?;
+                run_package(p, options, false, out, progress)?;
             }
         }
         ready(out)?;
@@ -392,7 +436,12 @@ pub(super) fn install(
     if !ready(out)? {
         return Err("Redémarrez avant d’installer les applications.".into());
     }
-    let initial = preview(options, false, progress)?;
+    let query = if selected.is_none() {
+        Query::ApprovedBatch
+    } else {
+        Query::Search
+    };
+    let initial = preview(options, query, progress)?;
     let mut passes = winget::Passes::default();
     let mut batch = if let Some(selected) = selected {
         let mut batch = Vec::new();
@@ -436,7 +485,7 @@ pub(super) fn install(
             progress("Reprise des erreurs temporaires après vérification".into());
             std::thread::sleep(std::time::Duration::from_secs(4));
         }
-        let next = preview(options, false, progress)?;
+        let next = preview(options, query, progress)?;
         if next.status.level >= Level::Warning && next.packages.is_empty() {
             out.findings.push(next.status);
             break;

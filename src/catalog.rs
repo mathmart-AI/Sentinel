@@ -403,9 +403,22 @@ pub fn resolve(offers: &[Offer], keys: &[String]) -> Result<Vec<usize>, String> 
     resolve_for_devices(offers, keys, &[])
 }
 
-/// A disappeared offer should not discard the rest of the batch. Keep the
-/// single, unchanged fingerprints; still reject duplicate or conflicting
-/// survivors through the normal resolver.
+/// Only used for a single retry of a read or a download, never an install.
+pub fn temporary_network(detail: &str) -> bool {
+    let detail = detail.to_ascii_lowercase();
+    [
+        "0x80072ee7",
+        "0x8024402c",
+        "0x80072efd",
+        "0x80072ee2",
+        "0x8024401c",
+    ]
+    .iter()
+    .any(|code| detail.contains(code))
+}
+
+/// A disappeared offer should not discard the rest of the batch. Still
+/// reject duplicate or conflicting survivors through the normal resolver.
 pub fn remaining_keys(offers: &[Offer], keys: &[String]) -> Result<Vec<String>, String> {
     validate_keys(keys)?;
     let catalogue: HashSet<_> = offers.iter().map(Offer::key).collect();
@@ -487,9 +500,39 @@ pub fn exclusions(offers: &[Offer], devices: &[Device]) -> Vec<Option<String>> {
     reasons
 }
 
-pub fn report(offers: &[Offer], devices: &[Device], out: &mut crate::model::ResultSet) {
+/// Only additional, previously unseen Windows software is covered by a
+/// global batch. Do not consent to another licence or change device scope.
+pub fn followup(offers: &[Offer], seen: &HashSet<String>, optional: bool) -> Vec<String> {
+    let reasons = exclusions(offers, &[]);
+    offers
+        .iter()
+        .zip(reasons)
+        .filter(|(o, r)| {
+            r.is_none()
+                && o.driver.is_none()
+                && o.license.is_none()
+                && (optional || !o.optional)
+                && !seen.contains(&o.id.to_lowercase())
+        })
+        .map(|(o, _)| o.key())
+        .collect()
+}
+
+pub fn report(
+    offers: &[Offer],
+    devices: &[Device],
+    optional: bool,
+    out: &mut crate::model::ResultSet,
+) {
     use crate::model::Level;
-    let reasons = exclusions(offers, devices);
+    let mut reasons = exclusions(offers, devices);
+    if !optional {
+        for (offer, reason) in offers.iter().zip(&mut reasons) {
+            if offer.optional && reason.is_none() {
+                *reason = Some("mises à jour facultatives désactivées dans Profils".into());
+            }
+        }
+    }
     let included = reasons.iter().filter(|reason| reason.is_none()).count();
     let drivers = offers.iter().filter(|o| o.driver.is_some()).count();
     let extra = offers.iter().filter(|o| o.supplement.is_some()).count();
@@ -559,6 +602,56 @@ mod tests {
             }),
             ..Offer::default()
         }
+    }
+
+    #[test]
+    fn windows_followup_requires_a_new_id_and_no_new_consent() {
+        let windows = |id: &str| Offer {
+            id: id.into(),
+            title: "Mise à jour de sécurité".into(),
+            ..Default::default()
+        };
+        let offers = [
+            windows("A"),
+            windows("B"),
+            Offer {
+                optional: true,
+                ..windows("C")
+            },
+            Offer {
+                license: Some("Contrat".into()),
+                ..windows("D")
+            },
+            driver(),
+            Offer {
+                beta: true,
+                ..windows("E")
+            },
+        ];
+        let seen = HashSet::from(["a".into()]);
+        assert_eq!(followup(&offers, &seen, false), vec![offers[1].key()]);
+        assert_eq!(
+            followup(&offers, &seen, true),
+            vec![offers[1].key(), offers[2].key()]
+        );
+    }
+
+    #[test]
+    fn network_last_and_stale_offers_do_not_invalidate_unrelated_updates() {
+        let display = driver();
+        let mut network = driver();
+        network.id = "lan".into();
+        network.driver.as_mut().unwrap().class = "Net".into();
+        network.supplement = Some(crate::drivers::Family::Ethernet);
+        assert!(network.install_order() > display.install_order());
+        let keys = [network.key(), display.key()];
+        let remaining = remaining_keys(std::slice::from_ref(&display), &keys).unwrap();
+        assert_eq!(remaining, vec![display.key()]);
+        assert!(remaining_keys(&[], &[display.key(), display.key()]).is_err());
+        assert!(resolve(&[display.clone(), display], &remaining).is_err());
+        assert!(temporary_network("DNS · 0x80072EE7"));
+        assert!(temporary_network("0x8024402C"));
+        assert!(!temporary_network("Signature invalide"));
     }
 
     #[test]

@@ -40,7 +40,7 @@ pub enum Message {
     Request(Job),
     Confirm,
     Cancel,
-    Consent(bool),
+    AcceptAndInstall,
     Close,
     CleanupTarget(usize, bool),
     RequestCleanup,
@@ -87,7 +87,6 @@ pub struct App {
     pub previous_steps: Vec<String>,
     started: Option<std::time::Instant>,
     pub confirmation: Option<Job>,
-    pub consent: bool,
     pub selected: HashSet<String>,
     pub selected_apps: HashSet<String>,
     pub update_query: String,
@@ -115,6 +114,7 @@ pub struct App {
     pub last: HashMap<Page, Entry>,
     pub notice: Option<Finding>,
     pub restart: bool,
+    review_on_open: bool,
     pub advice: std::collections::BTreeSet<crate::model::Advice>,
     archive: Option<PathBuf>,
 }
@@ -170,7 +170,12 @@ fn archive() -> Result<PathBuf, String> {
 }
 
 #[cfg(windows)]
-fn work(job: &Job, progress: &crate::model::Progress) -> Result<ResultSet, String> {
+fn work(
+    job: &Job,
+    seen: HashSet<String>,
+    optional: bool,
+    progress: &crate::model::Progress,
+) -> Result<ResultSet, String> {
     let mut result = crate::windows::execute(job, progress)?;
     if matches!(job, Job::Admin(AdminTask::Diagnostics)) {
         // HKCU must be read by the interactive account, even when UAC accepted
@@ -189,7 +194,35 @@ fn work(job: &Job, progress: &crate::model::Progress) -> Result<ResultSet, Strin
     {
         progress("Nouvelle recherche après installation".into());
         match crate::windows::execute(&Job::Search, progress) {
-            Ok(after) => {
+            Ok(mut after) => {
+                if matches!(job, Job::UpdateAll {keys,..} if !keys.is_empty())
+                    && result.system_installed
+                    && !after.restart
+                    && after.level() < Level::Error
+                    && result.level() < Level::Error
+                {
+                    let offers = after.offers.as_deref().unwrap_or_default();
+                    let extra = catalog::followup(offers, &seen, optional);
+                    if !extra.is_empty() {
+                        progress(format!(
+                            "Windows · {} nouvelle(s) mise(s) à jour sans licence supplémentaire",
+                            extra.len()
+                        ));
+                        let followup = Job::Admin(AdminTask::InstallAll(extra));
+                        match crate::windows::execute(&followup, progress) {
+                            Ok(mut more) => {
+                                result.restart |= more.restart;
+                                result.findings.append(&mut more.findings);
+                            }
+                            Err(e) => result.error("Second passage Windows", e),
+                        }
+                        if result.restart {
+                            return Ok(result);
+                        }
+                        after = crate::windows::execute(&Job::Search, progress)
+                            .unwrap_or_else(|e| ResultSet::failure("Vérification finale", e));
+                    }
+                }
                 if !result.app_targets.is_empty() {
                     let summary = after
                         .applications
@@ -225,26 +258,16 @@ fn work(job: &Job, progress: &crate::model::Progress) -> Result<ResultSet, Strin
 }
 
 #[cfg(not(windows))]
-fn work(_: &Job, _: &crate::model::Progress) -> Result<ResultSet, String> {
+fn work(
+    _: &Job,
+    _: HashSet<String>,
+    _: bool,
+    _: &crate::model::Progress,
+) -> Result<ResultSet, String> {
     Err("Cette opération nécessite Windows 10 ou 11.".into())
 }
 
 impl App {
-    fn pending_review(&self) -> bool {
-        self.entries
-            .iter()
-            .find(|e| {
-                matches!(
-                    e.task.as_str(),
-                    "Tout mettre à jour"
-                        | "Installer la sélection"
-                        | "Installation des mises à jour"
-                        | "Recherche des mises à jour"
-                )
-            })
-            .is_some_and(|e| e.restart && e.task != Job::Search.title())
-    }
-
     fn boot() -> (Self, Task<Message>) {
         let mut app = Self::new();
         let task = if cfg!(all(windows, not(test))) {
@@ -266,7 +289,16 @@ impl App {
                 app.archive = Some(dir.clone());
                 history::read(&dir).map_err(|e| e.to_string())
             }) {
-                Ok(items) => app.entries = items,
+                Ok(items) => {
+                    // Closing just the application does not satisfy a driver
+                    // reboot request. No task is scheduled outside Sentinel.
+                    let uptime =
+                        unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };
+                    let now = crate::dates::local_now();
+                    let boot = now - std::time::Duration::from_millis(uptime);
+                    (app.restart, app.review_on_open) = history::reboot_review(&items, boot, now);
+                    app.entries = items;
+                }
                 Err(e) => app.notice = Some(Finding::error("Historique indisponible", e)),
             }
             app
@@ -367,18 +399,22 @@ impl App {
     }
 
     pub fn automatic_keys(&self) -> Vec<String> {
+        self.eligible_keys(self.options.optional)
+    }
+
+    fn eligible_keys(&self, include_optional: bool) -> Vec<String> {
         let offers = self.offers.as_deref().unwrap_or_default();
         let reasons = catalog::exclusions(offers, self.devices.as_deref().unwrap_or_default());
         offers
             .iter()
             .zip(reasons)
-            .filter(|(o, reason)| reason.is_none() && (self.options.optional || !o.optional))
+            .filter(|(o, reason)| reason.is_none() && (include_optional || !o.optional))
             .map(|(offer, _)| offer.key())
             .collect()
     }
 
     fn select_candidates(&mut self, candidates: Vec<String>) -> Task<Message> {
-        let eligible: HashSet<_> = self.automatic_keys().into_iter().collect();
+        let eligible: HashSet<_> = self.eligible_keys(true).into_iter().collect();
         let mut keys = self.keys();
         let mut skipped = false;
         for key in candidates {
@@ -422,7 +458,7 @@ impl App {
 
     fn validate(&self, job: &Job) -> Result<(), String> {
         if cfg!(all(windows, not(test))) && self.admin.is_none() && job.needs_admin() {
-            return Err("Session en lecture seule. Cliquez sur « Activer les droits » dans la barre latérale pour autoriser la maintenance.".into());
+            return Err("Session standard. Cliquez sur « Activer les droits » dans la barre latérale pour autoriser la maintenance.".into());
         }
         if let Job::Admin(admin) = job {
             admin.validate()?;
@@ -541,6 +577,13 @@ impl App {
             return self.reject(e);
         }
         self.busy = Some(job.clone());
+        let seen = self
+            .offers
+            .iter()
+            .flatten()
+            .map(|o| o.id.to_lowercase())
+            .collect();
+        let optional = self.options.optional;
         self.step = "Préparation…".into();
         self.started = Some(std::time::Instant::now());
         self.previous_steps.clear();
@@ -613,7 +656,7 @@ impl App {
                     archive.map(|dir| history::Trace::start(&dir, job.title())),
                 );
                 let mut result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    work(&job, &|s| {
+                    work(&job, seen, optional, &|s| {
                         let mut log = trace.borrow_mut();
                         if let Some(Ok(file)) = &mut *log
                             && let Err(e) = file.step(&s)
@@ -786,7 +829,6 @@ impl App {
                     .reject("Attendez la fin de l’opération en cours avant de fermer Sentinel.");
             }
             if self.confirmation.take().is_some() {
-                self.consent = false;
                 return top();
             }
             return iced::exit();
@@ -826,7 +868,8 @@ impl App {
                 Completed(result) => {
                     let quit =
                         matches!(self.busy, Some(Job::InstallRelease(_))) && result.setup_launched;
-                    let review = self.busy == Some(Job::Connect) && self.pending_review();
+                    let review =
+                        self.busy == Some(Job::Connect) && std::mem::take(&mut self.review_on_open);
                     if self.background_update() && self.page == Page::History {
                         self.detail = None;
                     }
@@ -854,25 +897,23 @@ impl App {
                     #[cfg(not(windows))]
                     let _ = dest;
                 }
-                Consent(value) => self.consent = value,
                 IncludeApps(enabled) => {
                     if let Some(Job::UpdateAll { keys, apps }) = &mut self.confirmation
                         && !keys.is_empty()
                         && self.applications.as_ref().is_some_and(|p| p.can_upgrade)
                     {
                         *apps = enabled.then_some(self.options.apps);
-                        self.consent = false;
                     }
                 }
                 Cancel => {
                     self.confirmation = None;
-                    self.consent = false;
                     self.notice = None;
                     return top();
                 }
-                Confirm if self.consent || !self.needs_license() => {
+                Confirm | AcceptAndInstall
+                    if matches!(msg, AcceptAndInstall) == self.needs_license() =>
+                {
                     let job = self.confirmation.take().unwrap();
-                    self.consent = false;
                     return self.start(job);
                 }
                 _ => (),
@@ -916,7 +957,6 @@ impl App {
                 }
                 if job.confirm() && !(self.admin.is_some() && job.direct()) {
                     self.confirmation = Some(job);
-                    self.consent = false;
                     self.notice = None;
                     return top();
                 }
@@ -1111,7 +1151,7 @@ impl App {
                     return self.reject("Lien accessible uniquement sous Windows.");
                 }
             }
-            Tick | Confirm | Cancel | Consent(_) | Progress(_) | Completed(_) | Close
+            Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close
             | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
         }
         Task::none()

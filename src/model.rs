@@ -340,6 +340,8 @@ pub struct ResultSet {
     pub store: Option<crate::components::Store>,
     pub findings: Vec<Finding>,
     pub restart: bool,
+    #[serde(default)]
+    pub system_installed: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub user_installs: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

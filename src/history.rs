@@ -132,6 +132,33 @@ pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
         .collect())
 }
 
+/// Newest reports first. A search before reboot does not settle a driver
+/// reboot request, even if Windows Update itself already reports "ready".
+#[cfg(any(windows, test))]
+pub fn reboot_review(
+    items: &[Entry],
+    boot: time::OffsetDateTime,
+    now: time::OffsetDateTime,
+) -> (bool, bool) {
+    let mut checked_since_boot = false;
+    for entry in items.iter().filter(|e| e.when <= now) {
+        match entry.task.as_str() {
+            "Recherche des mises à jour" => {
+                checked_since_boot |= entry.when >= boot && entry.status < Level::Error;
+            }
+            "Tout mettre à jour" | "Installer la sélection" | "Installation des mises à jour" => {
+                if entry.restart {
+                    let pending = entry.when >= boot;
+                    return (pending, !pending && !checked_since_boot);
+                }
+                break;
+            }
+            _ => {}
+        }
+    }
+    (false, false)
+}
+
 pub fn record(dir: &Path, entry: &Entry) -> io::Result<()> {
     safe_directory(dir)?;
     let buf = serde_json::to_vec_pretty(entry)?;
@@ -233,4 +260,27 @@ impl Trace {
         self.file.sync_all()?;
         Ok(self.name)
     }
+}
+
+#[test]
+fn closing_sentinel_is_not_a_reboot_and_a_preboot_search_is_not_a_review() {
+    let now = dates::local_now();
+    let mut install = Entry::from_result("Tout mettre à jour", &ResultSet::default());
+    install.when = now - time::Duration::minutes(10);
+    install.restart = true;
+    let mut search = Entry::from_result("Recherche des mises à jour", &ResultSet::default());
+    search.when = now - time::Duration::minutes(8);
+    let mut log = [search, install];
+    assert_eq!(
+        reboot_review(&log, now - time::Duration::hours(2), now),
+        (true, false)
+    );
+    let boot = now - time::Duration::minutes(5);
+    assert_eq!(reboot_review(&log, boot, now), (false, true));
+    log[0].when = now;
+    assert_eq!(reboot_review(&log, boot, now), (false, false));
+    log[0].status = Level::Error;
+    assert_eq!(reboot_review(&log, boot, now), (false, true));
+    log[1].when = now + time::Duration::days(1);
+    assert_eq!(reboot_review(&log, boot, now), (false, false));
 }

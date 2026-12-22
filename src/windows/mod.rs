@@ -357,6 +357,7 @@ fn install_system(
     match elevation::run(&task, progress) {
         Ok(mut result) => {
             out.restart |= result.restart;
+            out.system_installed = result.system_installed;
             out.findings.append(&mut result.findings);
         }
         Err(e) => out.error(task.title(), e),

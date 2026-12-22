@@ -153,10 +153,20 @@ impl Cache {
             .supplement
             .ok_or("Composant manquant.")?
             .component();
-        let package = self
-            .0
-            .entry(c.bundle)
-            .or_insert_with(|| download(c.bundle, progress));
+        let package = self.0.entry(c.bundle).or_insert_with(|| {
+            let result = download(c.bundle, progress);
+            if result
+                .as_ref()
+                .is_err_and(|e| crate::catalog::temporary_network(e))
+            {
+                progress(
+                    "Connexion momentanément indisponible · nouvel essai du téléchargement".into(),
+                );
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                return download(c.bundle, progress);
+            }
+            result
+        });
         let root = package.as_ref().map_err(Clone::clone)?;
         Ok(root.path().join("drivers").join(c.inf))
     }
@@ -169,6 +179,10 @@ impl Cache {
     ) -> Result<(), String> {
         let inf = self.stage(expected, progress)?;
         let devices = current(progress)?;
+        if expected.active_on(&devices) {
+            progress("Version cible déjà active · aucune réinstallation".into());
+            return Ok(());
+        }
         if !offers(&devices)?.contains(expected)
             || expected.blocked().is_some()
             || expected.older_than_installed(&devices)

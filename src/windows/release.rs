@@ -203,6 +203,31 @@ fn download(
 }
 
 #[test]
+fn installer_must_match_size_digest_and_internet_zone_and_remain_locked() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = b"fixture: never run";
+    let setup = Release {
+        version: "5.4.0".into(),
+        bytes: data.len() as u64,
+        sha256: format!("{:x}", Sha256::digest(data)),
+    };
+    let path = temp.path().join(setup.file());
+    std::fs::write(&path, data).unwrap();
+    assert!(verified_file(&path, &setup).is_err());
+    let zone = temp
+        .path()
+        .join(format!("{}:Zone.Identifier", setup.file()));
+    std::fs::write(&zone, b"[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+    let guard = verified_file(&path, &setup).unwrap();
+    assert!(std::fs::write(&path, b"altered").is_err());
+    drop(guard);
+    std::fs::write(&path, vec![0; data.len()]).unwrap();
+    assert!(verified_file(&path, &setup).is_err());
+    std::fs::write(&path, b"short").unwrap();
+    assert!(verified_file(&path, &setup).is_err());
+}
+
+#[test]
 #[ignore = "CDN publics ; aucune exécution ni installation"]
 fn live_downloads() {
     use crate::{drivers::Family, packages};
@@ -214,6 +239,7 @@ fn live_downloads() {
         sha256: "1c6b726432f4033c6d7c3d824263928afeb10d871c4192b1aa01df3e7dd4c084".into(),
     };
     download(&setup, folder, &|_| {}).unwrap();
+    verified_file(&folder.join(setup.file()), &setup).unwrap();
     assert!(
         std::fs::read_to_string(folder.join(format!("{}:Zone.Identifier", setup.file())))
             .unwrap()

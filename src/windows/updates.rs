@@ -230,6 +230,24 @@ fn new_session() -> Result<IUpdateSession, String> {
 }
 
 fn catalog() -> Result<Catalog, String> {
+    match search_once() {
+        Err(e) if catalog::temporary_network(&e) => {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            search_once().map_err(|detail| {
+                if catalog::temporary_network(&detail) {
+                    format!(
+                        "Connexion ou résolution réseau indisponible après deux essais · {detail}"
+                    )
+                } else {
+                    detail
+                }
+            })
+        }
+        other => other,
+    }
+}
+
+fn search_once() -> Result<Catalog, String> {
     let session = new_session()?;
     let (search, extended) = unsafe {
         let searcher = session.CreateUpdateSearcher().map_err(err)?;
@@ -350,7 +368,12 @@ pub(super) fn search(out: &mut ResultSet) -> Result<(), String> {
             Err(e) => out.push(Level::Info, "Catalogue complémentaire indisponible", e),
         }
     }
-    catalog::report(&offers, devices.as_deref().unwrap_or_default(), out);
+    catalog::report(
+        &offers,
+        devices.as_deref().unwrap_or_default(),
+        super::options().optional,
+        out,
+    );
     out.devices = devices;
     out.offers = Some(offers);
     match pending() {
@@ -646,6 +669,7 @@ pub(super) fn install(
         });
         match result {
             Ok(()) => {
+                out.system_installed |= offer.driver.is_none();
                 out.push(
                     Level::Ok,
                     &offer.title,

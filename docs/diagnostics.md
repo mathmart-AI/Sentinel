@@ -1,6 +1,6 @@
 # Lire un diagnostic Sentinel 5
 
-**Diagnostics → Diagnostic complet** demande une confirmation et, si nécessaire, les droits administrateur. Les mesures peuvent solliciter les disques plusieurs minutes. La lecture des réglages et des sauvegardes du compte reste dans la session de la personne qui a ouvert Sentinel, même si un autre compte valide la demande Windows. Le rapport reste sur ce PC.
+**Diagnostics → Diagnostic complet** réutilise les droits autorisés à l’ouverture. En session standard, cliquez sur **Activer les droits** si vous souhaitez lancer cet audit. Les mesures peuvent solliciter les disques plusieurs minutes. La lecture des réglages et des sauvegardes du compte reste dans la session de la personne qui a ouvert Sentinel, même si un autre compte valide la demande Windows. Le rapport reste sur ce PC.
 
 L’outil n’installe rien et ne change aucun réglage pendant le diagnostic. Il n’exécute pas de recherche de virus, ne vérifie pas chaque fichier système et ne contacte pas le catalogue de mises à jour. Utilisez les pages **Sécurité**, **Entretien** et **Mises à jour** pour ces actions distinctes. Le bilan d’accueil, qui calcule des indices, est lui aussi séparé du diagnostic.
 
@@ -29,11 +29,11 @@ Les [règles du registre](../src/checks.rs) examinent 53 valeurs de sécurité e
 
 ### Corriger une préférence ou l’annuler
 
-1. **Diagnostics → Vérifier le registre → Préférences du compte**. Le volet apparaît lorsqu’un changement ou une restauration peut être proposé.
+1. **Profils → Options de maintenance**. Le volet apparaît lorsqu’un changement ou une restauration peut être proposé.
 2. Choisissez **Afficher les extensions** ou **Désactiver la lecture automatique**. Vérifiez le changement proposé et confirmez une seule action. Les deux écritures sont limitées au compte courant, à `HideFileExt` et à [`DisableAutoplay`](https://learn.microsoft.com/en-us/windows/apps/develop/settings/settings-common).
-3. Pour annuler, refaites l’audit avec le même compte et choisissez **Restaurer…**. Une valeur absente au départ redevient absente. Il peut être nécessaire de rouvrir l’Explorateur ou la session.
+3. Pour annuler, actualisez les profils avec le même compte et choisissez **Restaurer…**. Une valeur absente au départ redevient absente. Il peut être nécessaire de rouvrir l’Explorateur ou la session.
 
-Sentinel écrit et relit la sauvegarde dans `HKCU\Software\SentinelMaintenance\PreferencesV1` avant tout changement. En cas d’interruption ou de valeur inattendue, refaites l’audit. Ne supprimez pas la sauvegarde. Ces deux préférences sont indépendantes des profils de jeu. Aucun nettoyeur général de clés ni modification de stratégie de sécurité.
+Sentinel écrit et relit la sauvegarde dans `HKCU\Software\SentinelMaintenance\PreferencesV1` avant tout changement. En cas d’interruption ou de valeur inattendue, utilisez **Actualiser les profils**. Ne supprimez pas la sauvegarde. Ces deux préférences sont indépendantes des profils de jeu. Aucun nettoyeur général de clés ni modification de stratégie de sécurité.
 
 ## Événements : portée et limites
 

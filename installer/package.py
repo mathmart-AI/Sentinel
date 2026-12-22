@@ -115,7 +115,11 @@ def package(installer):
         f"Sentinel Maintenance {VERSION} · Windows 10 et 11 x64\r\n\r\n"
         f"Extrayez ce ZIP. Vérifiez le SHA-256 de {installer.name} sur la page de publication.\r\n"
         "Fermez Sentinel puis lancez le Setup. Il installe l’application, sans lancer de maintenance.\r\n"
-        "Ouvrez Sentinel depuis Démarrer. Les rapports restent dans %LOCALAPPDATA%\\SentinelMaintenance.\r\n"
+        "Ouvrez Sentinel depuis Démarrer. Une autorisation Windows permet de réutiliser les droits pendant la session.\r\n"
+        "Dans Mises à jour, choisissez Tout mettre à jour ou cochez les éléments puis Installer la sélection.\r\n"
+        "Réglez les options des lots dans Profils. Après un redémarrage demandé, rouvrez Sentinel.\r\n"
+        "Pour Sentinel lui-même : Mises à jour > Vérifier la version de Sentinel.\r\n"
+        "Rapports et traces : %LOCALAPPDATA%\\SentinelMaintenance.\r\n"
         "L’installateur ne possède pas de signature Authenticode. Ne désactivez aucune protection.\r\n"
         f"https://github.com/mathmart-AI/maintenance-AI/releases/tag/v{VERSION}\r\n"
     )
