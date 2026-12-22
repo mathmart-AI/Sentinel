@@ -8,13 +8,20 @@ const json = name => JSON.parse(readFileSync(new URL(name, import.meta.url), "ut
 const apps = json("apps.json");
 const drivers = json("drivers.json");
 const root = readFileSync(new URL("public-key.hex", import.meta.url), "utf8").trim();
+const hardware = readFileSync(new URL("../assets/driver-models.txt",import.meta.url), "utf8")
+    .split(/\r?\n/).filter(line=>line.trim() && !line.startsWith("#"))
+    .map(line=>line.trim().split(/\s+/));
+const reviewed = family => hardware.filter(([name])=>name===family)
+    .flatMap(([,prefix,...suffixes])=>suffixes.map(id=>prefix+id)).sort();
 const byVersion = version => {
     assert.match(version, /^\d{1,9}(\.\d{1,9}){1,4}$/);
     return (version + ".0.0.0.0").split(".").slice(0,5).map(n=>n.padStart(9,"0")).join("");
 };
 const stamp = date => {
     assert.match(date, /^\d\d\/\d\d\/\d{4}$/);
-    return date.split("/").reverse().join("");
+    const iso=date.split("/").reverse().join("-");
+    assert.equal(new Date(iso+"T00:00:00Z").toISOString().slice(0,10),iso);
+    return iso;
 };
 function validate(index) {
     const {schema, issued, expires, apps: offers, drivers: components, ...extra} = index;
@@ -24,6 +31,7 @@ function validate(index) {
     assert.equal(expires, issued + 72*3600);
     assert.ok(offers.length && offers.length<=apps.length);
     assert.ok(components.length && components.length<=drivers.length);
+    assert.ok(Array.isArray(offers) && Array.isArray(components));
     const used = new Set();
     for (const {location, bytes, sha256, version, ...identity} of offers) {
         const expected = apps.find(a=> ["id","scope","arch","language"].every(k => a[k]===identity[k]));
@@ -31,6 +39,9 @@ function validate(index) {
         used.add(expected);
         const {rule, ...fields} = expected;
         assert.deepEqual(identity,fields);
+        assert.ok(["inno","nullsoft","geforce","winrar"].includes(identity.engine));
+        assert.equal(identity.arch,"x64");
+        assert.equal(identity.scope,rule.site==="nvidia"?"user":"machine");
         byVersion(version);
         assert.match(sha256,/^[a-f0-9]{64}$/);
         assert.ok(Number.isSafeInteger(bytes) && bytes>=32768 && bytes<=600000000);
@@ -56,15 +67,22 @@ function validate(index) {
         used.add(base);
         const {family, date, path, sha256, version, bytes, models, ...unknown} = record;
         assert.deepEqual(unknown,{});
+        assert.match(version,/^\d{1,5}(\.\d{1,5}){3}$/);
+        assert.ok(version.split(".").every(n=>Number(n)<=65535));
         assert.match(sha256,/^[a-f0-9]{64}$/);
         assert.ok(Number.isSafeInteger(bytes) && bytes>10000 && bytes<=1500000000);
         assert.ok(byVersion(version)>=byVersion(base.version) && stamp(date)>=stamp(base.date));
-        if(path===base.path) assert.deepEqual({family,date,path,sha256,version,bytes},base);
+        if(path===base.path || sha256===base.sha256) assert.deepEqual({family,date,path,sha256,version,bytes},base);
         const group=["gpu","audio","vad"].includes(family)?"nvidia":["wifi","wifi6"].includes(family)?"intel":family;
         if (shared.has(group)) assert.deepEqual(shared.get(group),{path,bytes,sha256});
         shared.set(group,{path,bytes,sha256});
+        assert.ok(Array.isArray(models) && models.length && models.length<=4096);
+        for(const id of models) {
+            assert.ok(!ids.has(id));
+            ids.add(id);
+        }
         if(group!=="intel"){
-            assert.equal(models,undefined);
+            assert.deepEqual(models, reviewed(family));
             if(group==="nvidia"){
                 assert.match(path,/^\/Windows\/(\d{3}\.\d{2})\/\1-desktop-win10-win11-64bit-international-dch-whql\.exe$/);
             }else{
@@ -74,15 +92,9 @@ function validate(index) {
             continue;
         }
         assert.match(path,/^\/\d+\/WiFi-\d+(\.\d+){1,4}-Driver64-Win10-Win11\.zip$/);
-        if(!models){assert.deepEqual(record,base);continue;}
-        assert.ok(models.length && models.length<=4096);
+        assert.ok(bytes<=180000000);
         for (const id of models) {
             assert.match(id,/^PCI\\VEN_8086&DEV_[0-9A-F]{4}&SUBSYS_[0-9A-F]{8}$/);
-            assert.ok(!ids.has(id));
-            ids.add(id);
-        }
-        if (path===base.path) {
-            assert.deepEqual({family, date, path, sha256, version, bytes},base);
         }
     }
 }

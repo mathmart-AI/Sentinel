@@ -29,6 +29,8 @@ jobs:
         run: |
           python -m unittest discover -s catalog
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node catalog/test_sign.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python catalog/build.py candidate.json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node catalog/sign.mjs candidate.json

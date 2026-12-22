@@ -292,7 +292,10 @@ def build():
         rows = [r for r in others if r["path"] == path]
         drivers.extend(probe(rows[0]["family"], lambda: check_pinned(rows[0]) or rows))
     for row in drivers:
-        print(row["family"], row["version"], len(row.get("models", [])) or "reviewed models")
+        # A reviewed hardware reference can be added without shipping an EXE.
+        # Wi-Fi also accepts new exact Intel subsystem IDs extracted from the INF.
+        row.setdefault("models", sorted(providers.reviewed(row["family"])))
+        print(row["family"], row["version"], len(row["models"]), "model IDs")
     if failed:
         print("::warning::Omitted or kept at reviewed baseline: " + ", ".join(failed))
     if not apps or not drivers:
