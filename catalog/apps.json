@@ -1,0 +1,161 @@
+[
+  {
+    "id": "e2eSoft.iVCam",
+    "name": "iVCam",
+    "publisher": "e2eSoft",
+    "product": "iVCam_is1",
+    "signer": "Shanghai Yitu Information Technology Co., Ltd.",
+    "engine": "inno",
+    "scope": "machine",
+    "arch": "x64",
+    "language": null,
+    "rule": {
+      "site": "github",
+      "repository": 256907860,
+      "asset": "iVCam_x64_v{version}.exe",
+      "format": "ivcam"
+    }
+  },
+  {
+    "id": "Nvidia.GeForceNow",
+    "name": "NVIDIA GeForce NOW",
+    "publisher": "NVIDIA Corporation",
+    "product": "{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}_GeforceNOW",
+    "signer": "NVIDIA Corporation",
+    "engine": "geforce",
+    "scope": "user",
+    "arch": "x64",
+    "language": null,
+    "rule": {
+      "site": "nvidia"
+    }
+  },
+  {
+    "id": "RARLab.WinRAR",
+    "name": "WinRAR",
+    "publisher": "win.rar GmbH",
+    "product": "WinRAR archiver",
+    "signer": "win.rar GmbH",
+    "engine": "winrar",
+    "scope": "machine",
+    "arch": "x64",
+    "language": 1036,
+    "rule": {
+      "site": "rarlab",
+      "suffix": "fr"
+    }
+  },
+  {
+    "id": "RARLab.WinRAR",
+    "name": "WinRAR",
+    "publisher": "win.rar GmbH",
+    "product": "WinRAR archiver",
+    "signer": "win.rar GmbH",
+    "engine": "winrar",
+    "scope": "machine",
+    "arch": "x64",
+    "language": 1033,
+    "rule": {
+      "site": "rarlab",
+      "suffix": ""
+    }
+  },
+  {
+    "id": "RARLab.WinRAR",
+    "name": "WinRAR",
+    "publisher": "win.rar GmbH",
+    "product": "WinRAR archiver",
+    "signer": "win.rar GmbH",
+    "engine": "winrar",
+    "scope": "machine",
+    "arch": "x64",
+    "language": 1031,
+    "rule": {
+      "site": "rarlab",
+      "suffix": "d"
+    }
+  },
+  {
+    "id": "RARLab.WinRAR",
+    "name": "WinRAR",
+    "publisher": "win.rar GmbH",
+    "product": "WinRAR archiver",
+    "signer": "win.rar GmbH",
+    "engine": "winrar",
+    "scope": "machine",
+    "arch": "x64",
+    "language": 1040,
+    "rule": {
+      "site": "rarlab",
+      "suffix": "it"
+    }
+  },
+  {
+    "id": "WinMerge.WinMerge",
+    "name": "WinMerge",
+    "publisher": "Thingamahoochie Software",
+    "product": "WinMerge_is1",
+    "signer": "Takashi Sawanaka",
+    "engine": "inno",
+    "scope": "machine",
+    "arch": "x64",
+    "language": null,
+    "rule": {
+      "site": "github",
+      "repository": 26494018,
+      "asset": "WinMerge-{version}-x64-Setup.exe",
+      "format": "tag"
+    }
+  },
+  {
+    "id": "Notepad++.Notepad++",
+    "name": "Notepad++",
+    "publisher": "Notepad++ Team",
+    "product": "Notepad++",
+    "signer": "NOTEPAD++",
+    "engine": "nullsoft",
+    "scope": "machine",
+    "arch": "x64",
+    "language": null,
+    "rule": {
+      "site": "github",
+      "repository": 33014811,
+      "asset": "npp.{version}.Installer.x64.exe",
+      "format": "tag"
+    }
+  },
+  {
+    "id": "LocalSend.LocalSend",
+    "name": "LocalSend",
+    "publisher": "Tien Do Nam",
+    "product": "{00809252-FEC6-448E-83B4-E7F55AE7E47D}_is1",
+    "signer": "Tien Do Nam",
+    "engine": "inno",
+    "scope": "machine",
+    "arch": "x64",
+    "language": null,
+    "rule": {
+      "site": "github",
+      "repository": 578822531,
+      "asset": "LocalSend-{version}-windows-x86-64.exe",
+      "format": "tag"
+    }
+  },
+  {
+    "id": "Git.Git",
+    "name": "Git",
+    "publisher": "The Git Development Community",
+    "product": "Git_is1",
+    "signer": "Johannes Schindelin",
+    "engine": "inno",
+    "scope": "machine",
+    "arch": "x64",
+    "language": null,
+    "rule": {
+      "site": "github",
+      "repository": 23216272,
+      "asset": "Git-{version}-64-bit.exe",
+      "format": "git"
+    }
+  }
+]

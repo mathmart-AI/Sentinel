@@ -1,0 +1,95 @@
+name: Catalogue signé des applications et pilotes
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinel-public-catalog
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' && github.repository_id == '1309076352' && github.repository_owner_id == '53969379'
+    runs-on: windows-2025
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Vérifier les signatures éditeurs et les offres de pilotes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m unittest discover -s catalog
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python catalog/build.py candidate.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node catalog/sign.mjs candidate.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: catalog-candidate
+          path: candidate.json
+          retention-days: 2
+          if-no-files-found: error
+
+  publish:
+    needs: probe
+    runs-on: ubuntu-latest
+    environment: sentinel-catalog-v1
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: catalog-candidate
+          path: candidate
+      - name: Lire la dernière révision signée, sans exécuter son contenu
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          prior=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/catalog-v1" --jq '.[] | select(.ref=="refs/heads/catalog-v1") | .object.sha')
+          if test -n "$prior"; then
+            gh api "repos/$GITHUB_REPOSITORY/contents/sentinel.v1?ref=$prior" -H "Accept: application/vnd.github.raw+json" > old.v1
+          fi
+          echo "parent=$prior" >> "$GITHUB_OUTPUT"
+      - name: Signer uniquement les fiches conformes à la politique de main
+        env:
+          CATALOG_ED25519_V1: ${{ secrets.CATALOG_ED25519_V1 }}
+        run: |
+          set -euo pipefail
+          if test -f old.v1; then
+            node catalog/sign.mjs candidate/candidate.json sentinel.v1 old.v1
+          else
+            node catalog/sign.mjs candidate/candidate.json sentinel.v1
+          fi
+      - name: Publier le fichier atomiquement sur la branche catalog-v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR: ${{ steps.previous.outputs.parent }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          repo="repos/$GITHUB_REPOSITORY/git"
+          blob=$(base64 -w0 sentinel.v1 | jq -Rs '{encoding:"base64",content:.}' | gh api "$repo/blobs" --input - --jq .sha)
+          tree=$(jq -n --arg sha "$blob" '{tree:[{path:"sentinel.v1",mode:"100644",type:"blob",sha:$sha}]}' | gh api "$repo/trees" --input - --jq .sha)
+          commit=$(jq -n --arg id "$GITHUB_RUN_ID" --arg tree "$tree" --arg prior "$PRIOR" '{message:("Catalogue signé · "+$id),tree:$tree,parents:([$prior]|map(select(length>0)))}' | gh api "$repo/commits" --input - --jq .sha)
+          if test -n "$PRIOR"; then
+            gh api -X PATCH "$repo/refs/heads/catalog-v1" -f "sha=$commit" -F force=false --jq .object.sha
+          else
+            gh api "$repo/refs" -f ref=refs/heads/catalog-v1 -f "sha=$commit" --jq .object.sha
+          fi
