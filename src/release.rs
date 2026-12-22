@@ -26,6 +26,15 @@ pub struct Release {
     pub sha256: String,
 }
 
+/// A failed or skipped catalogue query is not proof that Sentinel is current.
+#[derive(Clone, Debug, Default)]
+pub enum Lookup {
+    #[default]
+    Unverified,
+    Current,
+    Available(Release),
+}
+
 /// One opportunistic check per GUI process. Explicit searches supersede it.
 /// A background reply is never an instruction to download or launch anything.
 #[derive(Debug, Default, PartialEq, Eq)]

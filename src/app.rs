@@ -5,7 +5,7 @@ use crate::{
     history::{self, Entry},
     model::{AdminTask, Finding, Job, Level, ResultSet},
     profiles::{Environment, Profile},
-    release::{Release, Startup},
+    release::{Lookup, Release, Startup},
 };
 use iced::{Element, Subscription, Task, futures::channel::mpsc, widget::operation, window};
 use std::{
@@ -678,7 +678,6 @@ impl App {
                 self.applications = None;
                 self.software.clear();
                 self.show_software = false;
-                self.release = None;
                 self.selected.clear();
                 self.selected_apps.clear();
                 self.update_query.clear();
@@ -738,7 +737,10 @@ impl App {
     }
 
     pub(crate) fn supersede_startup(&mut self, job: &Job) {
-        if job.is_update() {
+        if matches!(
+            job,
+            Job::CheckRelease | Job::FetchRelease(_) | Job::InstallRelease(_)
+        ) {
             // Never replace a newer search or an agreed offer with a late
             // response from the background request.
             self.startup = Startup::Idle;
@@ -825,7 +827,22 @@ impl App {
             self.offers = Some(offers);
         }
         if job.is_update() && !matches!(job, Job::FetchRelease(_) | Job::InstallRelease(_)) {
-            self.release = result.release.take();
+            // A catalogue refresh (including the automatic one after a reboot)
+            // can finish before the startup query. Only a verified response
+            // supersedes it. A deferred offer is never prompted twice.
+            match std::mem::take(&mut result.release) {
+                Lookup::Available(release) => {
+                    if matches!(self.startup, Startup::Checking | Startup::Offered) {
+                        self.startup = Startup::Offered;
+                    }
+                    self.release = Some(release);
+                }
+                Lookup::Current => {
+                    self.startup = Startup::Idle;
+                    self.release = None;
+                }
+                Lookup::Unverified => (),
+            }
         }
         if let Some(applications) = result.applications.take() {
             if matches!(job, Job::Search) && self.offers.as_ref().is_none_or(Vec::is_empty) {

@@ -1,8 +1,8 @@
-# Pilotes complémentaires de Sentinel 5.4
+# Pilotes complémentaires de Sentinel
 
 **Mises à jour → Pilotes** réunit les offres Windows Update et un petit index local de paquets précis. Ce dernier ne remplace ni Windows Update ni la prise en charge du fabricant. L’absence d’offre ne veut pas dire que le matériel possède le dernier pilote disponible. Une case grisée et la mention **Hors lot** ont un motif affiché sur la ligne.
 
-## Sources de la 5.4
+## Sources des versions 5.4 et 5.5
 
 Les paquets restent sur les serveurs d’origine. Sentinel contient des métadonnées, pas les binaires des pilotes. Les versions ci-dessous sont celles des fichiers INF contrôlés, pas nécessairement les plus récentes pour chaque modèle.
 

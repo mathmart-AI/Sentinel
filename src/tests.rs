@@ -1462,9 +1462,62 @@ fn no_startup_offer_when_current_offline_or_superseded_by_manual_lookup() {
     let mut result = ResultSet::default();
     let mut fresh = next_release();
     fresh.version = "5.7.0".into();
-    result.release = Some(fresh.clone());
+    result.release = crate::release::Lookup::Available(fresh.clone());
     let _ = app.update(Message::Completed(result.into()));
     let _ = app.update(Message::StartupChecked(Ok(Some(next_release()))));
     assert_eq!(app.release, Some(fresh));
     assert!(app.startup_offer().is_none());
+}
+
+#[test]
+fn catalogue_refresh_does_not_forget_a_deferred_offer_or_prompt_twice() {
+    use crate::release::{Lookup, Startup};
+    let mut app = App::default();
+    app.startup = Startup::Checking;
+    let v = next_release();
+    let _ = app.update(Message::StartupChecked(Ok(Some(v.clone()))));
+    let _ = app.update(Message::RemindLater);
+    for state in [
+        Lookup::Unverified,
+        Lookup::Available(v.clone()),
+        Lookup::Current,
+    ] {
+        let current = matches!(&state, Lookup::Current);
+        app.supersede_startup(&Job::Search);
+        app.busy = Some(Job::Search);
+        let result = ResultSet {
+            release: state,
+            ..Default::default()
+        };
+        let _ = app.update(Message::Completed(result.into()));
+        assert!(app.startup_offer().is_none());
+        assert_eq!(app.release.as_ref(), (!current).then_some(&v));
+    }
+}
+
+#[test]
+fn startup_and_reboot_review_keep_the_latest_verified_result_in_either_order() {
+    use crate::release::{Lookup, Startup};
+    for early in [true, false] {
+        let mut app = App::default();
+        app.startup = Startup::Checking;
+        app.supersede_startup(&Job::Search);
+        app.busy = Some(Job::Search);
+        let response = Message::StartupChecked(Ok(Some(next_release())));
+        if early {
+            let _ = app.update(response.clone());
+            assert!(app.startup_offer().is_none());
+        }
+        let mut fresh = next_release();
+        fresh.version = "5.7.0".into();
+        let result = ResultSet {
+            release: Lookup::Available(fresh.clone()),
+            ..Default::default()
+        };
+        let _ = app.update(Message::Completed(result.into()));
+        if !early {
+            let _ = app.update(response);
+        }
+        assert_eq!(app.startup_offer(), Some(&fresh));
+    }
 }

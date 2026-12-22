@@ -1704,7 +1704,7 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
         Job::InstallRelease(release) => {
             details = details.push(label(release.file()))
                 .push(note("Sentinel vérifie le Setup officiel de GitHub (taille et SHA-256), se ferme après autorisation puis se rouvre une fois l’installation réussie."))
-                .push(note("Windows peut demander une autorisation distincte pour ce Setup et afficher « Éditeur inconnu ». Aucun redémarrage automatique."));
+                .push(note("Windows peut demander une autorisation distincte pour ce Setup et afficher « Éditeur inconnu ». Le PC ne redémarrera pas."));
         }
         Job::FetchRelease(release) => {
             details=details.push(label(release.file()))

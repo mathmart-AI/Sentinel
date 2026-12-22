@@ -1,7 +1,7 @@
 use super::{err, http, known_folder};
 use crate::{
     model::{Level, Progress, ResultSet},
-    release::{self, Release},
+    release::{self, Lookup, Release},
 };
 use ::windows::Win32::UI::Shell::{FOLDERID_Downloads, IsUserAnAdmin};
 use sha2::{Digest, Sha256};
@@ -28,13 +28,16 @@ pub(super) fn check(out: &mut ResultSet, progress: &Progress) {
                 "Sentinel",
                 format!("Version {} disponible sur GitHub.", update.version),
             );
-            out.release = Some(update);
+            out.release = Lookup::Available(update);
         }
-        Ok(None) => out.push(
-            Level::Info,
-            "Sentinel",
-            "Aucune version stable plus récente sur GitHub.",
-        ),
+        Ok(None) => {
+            out.release = Lookup::Current;
+            out.push(
+                Level::Info,
+                "Sentinel",
+                "Aucune version stable plus récente sur GitHub.",
+            );
+        }
         Err(e) => out.push(Level::Info, "Version Sentinel non vérifiée", e),
     }
 }

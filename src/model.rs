@@ -363,7 +363,7 @@ pub struct ResultSet {
     #[serde(skip)]
     pub software: Vec<crate::winget::Software>,
     #[serde(skip)]
-    pub release: Option<crate::release::Release>,
+    pub release: crate::release::Lookup,
     #[serde(skip)]
     pub setup_launched: bool,
     #[serde(skip)]

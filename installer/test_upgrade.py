@@ -42,6 +42,7 @@ def label(hwnd):
     message(hwnd, 0x000D, len(buf), ctypes.addressof(buf))  # WM_GETTEXT
     return buf.value.replace("&", "").strip()
 
+
 def controls(pid, parent=None):
     found = []
 
@@ -81,6 +82,7 @@ def advance(proc, finish):
             return
         time.sleep(0.25)
     raise RuntimeError(f"NSIS page unavailable: finish={finish}, exit={proc.poll()}")
+
 
 def test_upgrade():
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_OS") != "Windows":
