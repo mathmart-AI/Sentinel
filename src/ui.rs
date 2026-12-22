@@ -548,7 +548,14 @@ fn home(app: &App) -> View<'_> {
         .on_press(Message::Go(dest))
     };
     page = page
-        .push(text("Accès rapide").size(19).font(BOLD))
+        .push(
+            row![
+                text("Accès rapide").size(19).font(BOLD),
+                space::horizontal(),
+                light("Diagnostics avancés", Message::Go(Page::Diagnostics))
+            ]
+            .align_y(Center),
+        )
         .push(
             row![
                 tile(
@@ -996,13 +1003,16 @@ fn profiles(app: &App) -> View<'_> {
 }
 
 fn diagnostics(app: &App) -> View<'_> {
+    if let Some(entry) = app.last.get(&Page::Diagnostics) {
+        return diagnostic_results(app, entry);
+    }
     let panel = |title: &'static str, desc: String, btn: &'static str, job| {
         container(card(
             column![label(title), note(desc), light(btn, Message::Request(job))].spacing(10),
         ))
         .width(Fill)
     };
-    let mut body = column![
+    column![
         heading(
             "Diagnostics",
             "Examiner le PC, comprendre les alertes et choisir la suite."
@@ -1037,7 +1047,10 @@ fn diagnostics(app: &App) -> View<'_> {
         row![
             panel(
                 "Performances",
-                "Charge, mémoire, alimentation, captures et réglages de jeu.".into(),
+                format!(
+                    "Charge, mémoire, alimentation et {} réglages, dont le jeu et les captures.",
+                    crate::checks::TUNING.len()
+                ),
                 "Analyser les performances",
                 Job::Tuning
             ),
@@ -1050,79 +1063,111 @@ fn diagnostics(app: &App) -> View<'_> {
         ]
         .spacing(12),
     ]
-    .spacing(14);
-    if let Some(entry) = app.last.get(&Page::Diagnostics) {
-        let issues = entry
+    .spacing(14)
+    .into()
+}
+
+fn diagnostic_results<'a>(app: &'a App, entry: &'a Entry) -> View<'a> {
+    let count = |level| {
+        entry
             .details
             .iter()
-            .filter(|item| item.level >= Level::Warning)
-            .count();
-        let mut results = column![
-            row![
-                label(&*entry.task),
-                space::horizontal(),
-                note(crate::dates::timestamp(entry.when))
-            ]
-            .align_y(Center),
-            note(format!(
-                "{} résultats   ·   {issues} à examiner ou non vérifiables",
-                entry.details.len()
-            )),
-        ]
-        .spacing(13);
-        if !app.preferences.is_empty() {
-            results = results.push(label("Préférences du compte"))
-                .push(note("Chaque changement demande confirmation. Une valeur absente suit les réglages Windows."));
-            for change in &app.preferences {
-                results = results.push(
-                    row![
-                        note(change.setting.describe(change.before.current)),
-                        space::horizontal(),
-                        light(change.title(), Message::Request(Job::Preference(*change)))
-                    ]
-                    .spacing(8)
-                    .align_y(Center),
-                );
-            }
+            .filter(|item| item.level == level)
+            .count()
+    };
+    let mut summary = row![note(format!("{} résultats", entry.details.len()))]
+        .spacing(8)
+        .align_y(Center);
+    for (level, name) in [
+        (Level::Critical, "Alertes"),
+        (Level::Warning, "À vérifier"),
+        (Level::Error, "Échecs"),
+    ] {
+        if count(level) > 0 {
+            summary = summary.push(badge(
+                format!("{name} · {}", count(level)),
+                color_for(level),
+            ));
         }
-        results = results.push(
-            row![
-                text_input(
-                    "Rechercher un réglage, une source, un numéro…",
-                    &app.diagnostics_filter
-                )
-                .padding(9)
-                .size(14)
-                .on_input(Message::DiagnosticsFilter),
-                checkbox(app.diagnostics_issues)
-                    .label("À examiner")
-                    .text_size(14)
-                    .on_toggle(Message::DiagnosticsIssues)
-            ]
-            .spacing(12)
-            .align_y(Center),
-        );
-        let filter = app.diagnostics_filter.trim().to_lowercase();
-        let mut shown = 0;
-        for item in &entry.details {
-            if app.diagnostics_issues && item.level < Level::Warning {
-                continue;
-            }
-            if !filter.is_empty()
-                && !item.title.to_lowercase().contains(&filter)
-                && !item.detail.to_lowercase().contains(&filter)
-            {
-                continue;
-            }
-            shown += 1;
-            results = results.push(finding(item));
-        }
-        if shown == 0 {
-            results = results.push(note("Aucun résultat pour ce filtre."));
-        }
-        body = body.push(card(results));
     }
-    body.into()
+    let mut actions = row![light("Nouveau diagnostic", Message::DiagnosticsMenu)].spacing(10);
+    if !app.preferences.is_empty() {
+        actions = actions.push(light(
+            if app.show_preferences {
+                "Masquer les préférences".into()
+            } else {
+                format!("Préférences du compte · {}", app.preferences.len())
+            },
+            Message::TogglePreferences,
+        ));
+    }
+    let mut body = column![
+        row![
+            text(&*entry.task).font(BOLD).size(25).color(INK),
+            space::horizontal(),
+            note(crate::dates::timestamp(entry.when))
+        ]
+        .align_y(Center),
+        summary,
+        actions,
+    ]
+    .spacing(13);
+    if app.show_preferences && !app.preferences.is_empty() {
+        let mut prefs = column![label("Préférences du compte"),
+                note("Chaque changement demande confirmation. Une valeur absente suit les réglages Windows.")].spacing(10);
+        for change in &app.preferences {
+            prefs = prefs.push(
+                row![
+                    container(note(change.setting.describe(change.before.current))).width(Fill),
+                    light(change.title(), Message::Request(Job::Preference(*change)))
+                ]
+                .spacing(8)
+                .align_y(Center),
+            );
+        }
+        body = body.push(card(prefs));
+    }
+    let mut results = column![
+        row![
+            text_input(
+                "Rechercher un réglage, une source, un numéro…",
+                &app.diagnostics_filter
+            )
+            .padding(9)
+            .size(14)
+            .on_input(Message::DiagnosticsFilter),
+            checkbox(app.diagnostics_issues)
+                .label("À examiner")
+                .text_size(14)
+                .on_toggle(Message::DiagnosticsIssues)
+        ]
+        .spacing(12)
+        .align_y(Center),
+    ]
+    .spacing(14);
+    let filter = app.diagnostics_filter.trim().to_lowercase();
+    let mut shown = 0;
+    for item in &entry.details {
+        if app.diagnostics_issues && item.level < Level::Warning {
+            continue;
+        }
+        if !filter.is_empty()
+            && !item.title.to_lowercase().contains(&filter)
+            && !item.detail.to_lowercase().contains(&filter)
+        {
+            continue;
+        }
+        shown += 1;
+        results = results.push(finding(item));
+    }
+    if shown == 0 {
+        results = results.push(note(if app.diagnostics_issues {
+                "Aucun point à examiner pour ce filtre. Décochez « À examiner » pour voir les autres résultats."
+            } else {
+                "Aucun résultat pour ce filtre."
+            }));
+    }
+    body.push(card(results)).into()
 }
 
 fn maintenance(app: &App) -> View<'_> {

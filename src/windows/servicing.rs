@@ -139,11 +139,10 @@ fn volumes(out: &mut ResultSet) -> Result<Vec<Volume>, String> {
     Ok(items)
 }
 
+const COUNTERS: &str = "SELECT DeviceId,Temperature,TemperatureMax,ReadErrorsUncorrected,WriteErrorsUncorrected,PowerOnHours,Wear FROM MSFT_StorageReliabilityCounter";
+
 fn reliability(out: &mut ResultSet) {
-    let rows = storage(
-        "SELECT DeviceId,Temperature,TemperatureMax,ReadErrorsUncorrected,WriteErrorsUncorrected,PowerOnHours,Wear FROM MSFT_StorageReliabilityCounter",
-    );
-    match rows {
+    match storage(COUNTERS) {
         Ok(rows) if !rows.is_empty() => {
             for (i, row) in rows.iter().enumerate().take(32) {
                 out.findings.push(disks::reliability(row, i + 1));
@@ -157,6 +156,16 @@ fn reliability(out: &mut ResultSet) {
             "Compteurs non disponibles sur cette configuration. Ne présumez pas de l’état du disque.",
         ),
     }
+}
+
+// Don't guess which disk backs a volume (RAID, Storage Spaces, partitions).
+pub(super) fn storage_clearance() -> Result<(), String> {
+    super::events::storage_clearance()?;
+    let physical = storage("SELECT HealthStatus FROM MSFT_PhysicalDisk")
+        .map_err(|e| format!("État physique des disques non vérifiable · {e}"))?;
+    // Not all controllers implement optional reliability counters.
+    let counters = storage(COUNTERS).unwrap_or_default();
+    disks::physical_clearance(&physical, &counters).map_err(err)
 }
 
 // Prefer the language-independent provider. FilePercentFragmentation measures
@@ -205,12 +214,6 @@ fn fragmentation(drive: &str) -> Result<Option<String>, String> {
         ));
     }
     let output = decode(&result.stdout);
-    #[cfg(test)]
-    for line in output.lines().filter(|s| s.contains('%') && s.len() < 110) {
-        if line.to_ascii_lowercase().contains("frag") {
-            println!("Indicateur defrag : {}", line.trim());
-        }
-    }
     Ok(disks::fragmented(&output).map(|n| {
         format!(
             "Espace fragmenté total · {} %",
@@ -328,6 +331,8 @@ pub(super) fn run(
         }
         AdminTask::OptimizeDisk => {
             let drive = system_drive()?;
+            progress("Vérification des disques et du journal Système".into());
+            storage_clearance()?;
             if updates::pending()? {
                 out.restart = true;
                 return Err("Redémarrez avant d’optimiser le disque.".into());

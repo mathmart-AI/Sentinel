@@ -187,6 +187,23 @@ pub fn reliability(row: &Value, index: usize) -> Finding {
     Finding::new(level, title, parts.join(" · "))
 }
 
+pub fn physical_clearance(states: &[Value], counters: &[Value]) -> Result<(), &'static str> {
+    if states.is_empty() || states.iter().any(|d| d["HealthStatus"].as_u64() != Some(0)) {
+        return Err(
+            "État physique dégradé ou non vérifiable sur un disque. Sauvegardez vos fichiers puis consultez le bilan.",
+        );
+    }
+    if counters
+        .iter()
+        .any(|row| reliability(row, 1).level >= Level::Warning)
+    {
+        return Err(
+            "Un compteur de fiabilité signale un risque. Vérifiez les disques avant toute optimisation.",
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,6 +264,22 @@ mod tests {
         ] {
             assert!(fragmented(text).is_none());
         }
+    }
+    #[test]
+    fn a_failing_physical_disk_cannot_be_overridden_by_a_healthy_volume() {
+        let healthy = [json!({"HealthStatus":0})];
+        assert!(physical_clearance(&healthy, &[]).is_ok());
+        assert!(physical_clearance(&[], &[]).is_err());
+        for disk in [
+            json!({}),
+            json!({"HealthStatus":1}),
+            json!({"HealthStatus":2}),
+            json!({"HealthStatus":5}),
+        ] {
+            assert!(physical_clearance(&[healthy[0].clone(), disk], &[]).is_err());
+        }
+        assert!(physical_clearance(&healthy, &[json!({"ReadErrorsUncorrected":2})]).is_err());
+        assert!(physical_clearance(&healthy, &[json!({"Wear":90})]).is_err());
     }
     #[test]
     fn hardware_counters_are_optional_and_not_a_health_guarantee() {

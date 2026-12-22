@@ -74,7 +74,13 @@ fn live_profiles() {
 #[ignore = "Online WUA search only. The Windows Update service must be available."]
 fn live_catalog() {
     let result = execute(&Job::Search, &|_| {}).expect("recherche Windows Update");
-    let offers = result.offers.expect("recherche indisponible");
+    let offers = result.offers.unwrap_or_else(|| {
+        let error = result
+            .findings
+            .iter()
+            .find(|f| f.title == "Windows Update" && f.level == Level::Error);
+        panic!("Recherche indisponible : {error:?}");
+    });
     let eligible = offers.iter().filter(|o| o.blocked().is_none()).count();
     println!(
         "Catalogue · {} propositions, {eligible} sélectionnables",
@@ -174,6 +180,7 @@ fn live_diagnostics() {
 #[ignore = "Read-only defrag analysis and volume state. Requires a disposable elevated Windows VM."]
 fn live_volume_analysis() {
     let _com = Apartment::new(COINIT_MULTITHREADED).unwrap();
+    servicing::storage_clearance().expect("contrôles préalables de la VM");
     let mut out = ResultSet::default();
     servicing::run(&AdminTask::DiskAnalysis, &mut out, &|_| {}).unwrap();
     for item in &out.findings {

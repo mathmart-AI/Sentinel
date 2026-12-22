@@ -70,6 +70,28 @@ struct Group {
 
 pub const LIMIT: usize = 256;
 
+// Query these IDs separately: a busy System log could otherwise push a
+// serious disk warning out of the general 256-event sample.
+pub const STORAGE_FILTER: &str = "EventID=7 or EventID=55 or EventID=98 or EventID=140";
+
+pub fn storage_clearance(events: &[Record]) -> Result<(), String> {
+    for event in events {
+        if matches!(
+            advice(Channel::System, &event.provider, event.id, 1),
+            Some((Level::Critical, _, FollowUp::Maintenance))
+        ) {
+            return Err(format!(
+                "Alerte de stockage récente · {} #{}. Volume concerné non identifié. Sauvegardez vos fichiers et vérifiez cet événement avant d’optimiser.",
+                event.provider, event.id
+            ));
+        }
+    }
+    if events.len() > LIMIT {
+        return Err("Historique des erreurs de stockage trop chargé pour être vérifié. Consultez le journal Système.".into());
+    }
+    Ok(())
+}
+
 #[rustfmt::skip]
 fn advice(channel:Channel, source:&str, id:u16, n:usize) -> Option<(Level, &'static str, FollowUp)> {
     use FollowUp::*;
@@ -183,6 +205,22 @@ mod tests {
             id,
             critical: false,
             when: OffsetDateTime::UNIX_EPOCH,
+        }
+    }
+    #[test]
+    fn storage_gate_filters_by_provider_and_refuses_incomplete_evidence() {
+        let unrelated = record("Application", 7);
+        assert!(storage_clearance(&[]).is_ok());
+        assert!(storage_clearance(std::slice::from_ref(&unrelated)).is_ok());
+        assert!(storage_clearance(&vec![unrelated; LIMIT + 1]).is_err());
+        for (source, id) in [
+            ("Disk", 7),
+            ("NTFS", 55),
+            ("Microsoft-Windows-Ntfs", 98),
+            ("Ntfs", 140),
+        ] {
+            assert!(STORAGE_FILTER.contains(&format!("EventID={id}")));
+            assert!(storage_clearance(&[record(source, id)]).is_err());
         }
     }
     #[test]

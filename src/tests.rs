@@ -701,6 +701,50 @@ fn rendering_important_operation_states() {
     let _ = app.update(Message::Request(Job::Admin(AdminTask::Install(app.keys()))));
     render("Consent", &app);
     let _ = app.update(Message::Cancel);
+    app.page = Page::Diagnostics;
+    app.busy = Some(Job::Admin(AdminTask::Diagnostics));
+    let mut result = ResultSet::default();
+    crate::checks::registry(&mut result, |rule| {
+        if rule.name == "HideFileExt" {
+            crate::checks::Reading::Value(1)
+        } else {
+            crate::checks::Reading::Missing
+        }
+    });
+    result.push(
+        Level::Warning,
+        "Journal système · 7 jours",
+        "Trois événements à examiner dans Windows.",
+    );
+    result.push(
+        Level::Info,
+        "Fragmentation · C:",
+        "Fichiers fragmentés · 2 %.",
+    );
+    result.error(
+        "Lecture des compteurs",
+        "État non vérifiable sur ce matériel.",
+    );
+    for setting in crate::preferences::Setting::ALL {
+        result.preferences.push(
+            crate::preferences::State {
+                current: Some(1 - setting.target()),
+                backup: None,
+            }
+            .plan(setting)
+            .unwrap()
+            .unwrap(),
+        );
+    }
+    let _ = app.update(Message::Completed(result.into()));
+    assert!(app.diagnostics_issues);
+    render("DiagnosticReport", &app);
+    let _ = app.update(Message::TogglePreferences);
+    render("Preferences", &app);
+    let _ = app.update(Message::Request(Job::Preference(app.preferences[0])));
+    render("RegistryConfirm", &app);
+    let _ = app.update(Message::Cancel);
+    app.page = Page::Maintenance;
     app.busy = Some(Job::Admin(AdminTask::CheckSystem));
     let _ = app.update(Message::Progress("Autorisation Windows en attente".into()));
     let _ = app.update(Message::Progress(
@@ -796,6 +840,18 @@ fn diagnostic_findings_cannot_launch_repairs_after_reload() {
     let _ = app.update(Message::DiagnosticsIssues(true));
     assert!(app.diagnostics_issues);
     assert!(app.busy.is_none());
+    let mut ui = iced_test::simulator(app.view());
+    ui.click("Nouveau diagnostic").unwrap();
+    for message in ui.into_messages().collect::<Vec<_>>() {
+        let _ = app.update(message);
+    }
+    assert!(!app.diagnostics_issues);
+    assert!(app.diagnostics_filter.is_empty());
+    assert!(!app.last.contains_key(&Page::Diagnostics));
+    assert!(app.preferences.is_empty());
+    assert_eq!(app.entries.len(), 1);
+    let _ = app.update(Message::Request(Job::Preference(change)));
+    assert!(app.confirmation.is_none());
 }
 
 #[test]

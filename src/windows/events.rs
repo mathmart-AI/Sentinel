@@ -96,6 +96,16 @@ fn read(channel: Channel, filter: &str, limit: usize) -> Result<Vec<Record>, Str
     Ok(results)
 }
 
+pub(super) fn storage_clearance() -> Result<(), String> {
+    let rows = read(
+        Channel::System,
+        diagnostics::STORAGE_FILTER,
+        diagnostics::LIMIT + 1,
+    )
+    .map_err(|e| format!("Journal de stockage non vérifiable · {e}"))?;
+    diagnostics::storage_clearance(&rows)
+}
+
 pub(super) fn audit(out: &mut ResultSet, progress: &Progress) -> Result<(), String> {
     for channel in Channel::ALL {
         progress(format!("Lecture du journal {} · 7 jours", channel.label()));

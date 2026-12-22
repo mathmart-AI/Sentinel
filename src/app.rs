@@ -49,6 +49,8 @@ pub enum Message {
     OnlyIssues(bool),
     DiagnosticsFilter(String),
     DiagnosticsIssues(bool),
+    DiagnosticsMenu,
+    TogglePreferences,
     Category(Category),
     Select(String, bool),
     SelectRecommended,
@@ -75,6 +77,7 @@ pub struct App {
     pub issues_only: bool,
     pub diagnostics_filter: String,
     pub diagnostics_issues: bool,
+    pub show_preferences: bool,
     pub preferences: Vec<crate::preferences::Change>,
     pub device_page: usize,
     pub category: Category,
@@ -303,6 +306,7 @@ impl App {
         if self.page == Page::Diagnostics {
             self.diagnostics_filter.clear();
             self.diagnostics_issues = false;
+            self.show_preferences = false;
             self.preferences.clear();
         }
         if matches!(
@@ -358,6 +362,13 @@ impl App {
         };
         if self.page == Page::Diagnostics {
             self.preferences = std::mem::take(&mut result.preferences);
+            self.diagnostics_issues = matches!(job, Job::Admin(AdminTask::Diagnostics))
+                && result.level() >= Level::Warning;
+            if !matches!(job, Job::Preference(_)) {
+                result
+                    .findings
+                    .sort_by_key(|item| std::cmp::Reverse(item.level));
+            }
         }
         if matches!(job, Job::Admin(AdminTask::InspectStore)) && result.level() < Level::Warning {
             self.store = result.store.filter(|s| s.can_clean());
@@ -516,6 +527,15 @@ impl App {
             }
             DiagnosticsFilter(text) => self.diagnostics_filter = text.chars().take(100).collect(),
             DiagnosticsIssues(flag) => self.diagnostics_issues = flag,
+            DiagnosticsMenu => {
+                self.last.remove(&Page::Diagnostics);
+                self.preferences.clear();
+                self.show_preferences = false;
+                self.diagnostics_issues = false;
+                self.diagnostics_filter.clear();
+                return top();
+            }
+            TogglePreferences => self.show_preferences = !self.show_preferences,
             OnlyIssues(flag) => {
                 self.issues_only = flag;
                 self.device_page = 0;

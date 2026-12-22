@@ -160,7 +160,7 @@ impl AdminTask {
                 "DISM peut télécharger des fichiers via Windows Update. SFC peut ensuite remplacer les fichiers système endommagés. Gardez le PC branché jusqu’à la fin."
             }
             Self::OptimizeDisk => {
-                "Windows choisit l’opération adaptée au support du volume système (optimisation ou TRIM). Le disque reste occupé pendant cette étape."
+                "Après contrôle des volumes, des disques et du journal Système, Windows choisit l’opération adaptée au volume système (optimisation ou TRIM). Le disque reste occupé pendant cette étape."
             }
         }
     }
