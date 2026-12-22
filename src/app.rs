@@ -53,6 +53,10 @@ pub enum Message {
     DiagnosticsMenu,
     TogglePreferences,
     Category(Category),
+    SearchUpdates(String),
+    SelectPackage(String, bool),
+    InstallSelected,
+    SelectGroup(&'static str, bool),
     Select(String, bool),
     SelectRecommended,
     SelectAll,
@@ -82,6 +86,8 @@ pub struct App {
     pub confirmation: Option<Job>,
     pub consent: bool,
     pub selected: HashSet<String>,
+    pub selected_apps: HashSet<String>,
+    pub update_query: String,
     pub filter: String,
     pub issues_only: bool,
     pub diagnostics_filter: String,
@@ -93,6 +99,7 @@ pub struct App {
     pub devices: Option<Vec<Device>>,
     pub offers: Option<Vec<Offer>>,
     pub applications: Option<crate::winget::Preview>,
+    pub release: Option<crate::release::Release>,
     pub repair_options: Vec<crate::preferences::Change>,
     pub environment: Option<Environment>,
     pub profile: Option<Profile>,
@@ -173,15 +180,26 @@ fn work(job: &Job, progress: &crate::model::Progress) -> Result<ResultSet, Strin
     }
     if matches!(
         job,
-        Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. }
+        Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. } | Job::UpdateSelected { .. }
     ) && !result.restart
     {
-        match crate::windows::execute(&Job::Inventory, progress) {
-            Ok(devices) => {
-                result.devices = devices.devices;
-                result.findings.extend(devices.findings);
+        progress("Nouvelle recherche après installation".into());
+        match crate::windows::execute(&Job::Search, progress) {
+            Ok(after) => {
+                result.restart |= after.restart;
+                result.devices = after.devices;
+                result.offers = after.offers;
+                result.applications = after.applications;
+                result.release = after.release;
+                result
+                    .findings
+                    .extend(after.findings.into_iter().filter(|f| {
+                        f.level >= Level::Warning
+                            || f.title == "Windows et pilotes"
+                            || f.title == "Applications · WinGet"
+                    }));
             }
-            Err(e) => result.error("Inventaire après installation", e),
+            Err(e) => result.error("Recherche après installation", e),
         }
     }
     Ok(result)
@@ -229,17 +247,65 @@ impl App {
         )
     }
 
+    pub fn background_update(&self) -> bool {
+        self.busy.as_ref().is_some_and(Job::is_update)
+    }
+
     pub fn selection(&self) -> Vec<&Offer> {
+        // The global preview is independent of the user's checkboxes. Closing
+        // it must leave the exact selection, including other tabs, intact.
         self.offers
             .iter()
             .flatten()
-            .filter(|o| self.selected.contains(&o.key()))
+            .filter(|o| match &self.confirmation {
+                Some(Job::UpdateAll { keys, .. }) => keys.contains(&o.key()),
+                _ => self.selected.contains(&o.key()),
+            })
             .collect()
     }
     pub fn keys(&self) -> Vec<String> {
         self.selection().iter().map(|o| o.key()).collect()
     }
+
+    pub fn packages(&self) -> Vec<crate::winget::Package> {
+        self.applications
+            .iter()
+            .flat_map(|p| &p.packages)
+            .filter(|p| self.selected_apps.contains(&p.key()))
+            .cloned()
+            .collect()
+    }
+
+    pub fn matches_package(&self, p: &crate::winget::Package) -> bool {
+        let query = self.update_query.trim().to_lowercase();
+        [&p.name, &p.id, &p.current, &p.available, &p.source]
+            .iter()
+            .any(|s| s.to_lowercase().contains(&query))
+    }
+
+    pub fn matches_offer(&self, o: &Offer) -> bool {
+        let query = self.update_query.trim().to_lowercase();
+        query.is_empty()
+            || o.title.to_lowercase().contains(&query)
+            || o.source().to_lowercase().contains(&query)
+            || o.driver.as_ref().is_some_and(|d| {
+                [
+                    d.model.as_str(),
+                    &d.class,
+                    &d.vendor,
+                    crate::drivers::group(&d.class),
+                ]
+                .iter()
+                .any(|s| s.to_lowercase().contains(&query))
+            })
+            || o.related(self.devices.as_deref().unwrap_or_default())
+                .any(|dev| dev.matches(&query))
+    }
+
     pub fn needs_license(&self) -> bool {
+        if let Some(Job::UpdateSelected { packages, .. }) = &self.confirmation {
+            return !packages.is_empty() || self.selection().iter().any(|o| o.license.is_some());
+        }
         matches!(
             self.confirmation,
             Some(Job::UpdateAll { apps: Some(_), .. })
@@ -263,6 +329,41 @@ impl App {
             .map(|(offer, _)| offer.key())
             .collect()
     }
+
+    fn select_candidates(&mut self, candidates: Vec<String>) -> Task<Message> {
+        let eligible: HashSet<_> = self.automatic_keys().into_iter().collect();
+        let mut keys = self.keys();
+        let mut skipped = false;
+        for key in candidates {
+            if self.selected.contains(&key) {
+                continue;
+            }
+            keys.push(key.clone());
+            if eligible.contains(&key)
+                && catalog::resolve_for_devices(
+                    self.offers.as_deref().unwrap_or_default(),
+                    &keys,
+                    self.devices.as_deref().unwrap_or_default(),
+                )
+                .is_ok()
+            {
+                self.selected.insert(key);
+            } else {
+                skipped = true;
+                keys.pop();
+            }
+        }
+        if skipped {
+            self.notice = Some(Finding::new(
+                Level::Warning,
+                "Sélection limitée",
+                "Les offres incompatibles, en double, antérieures ou au-delà de la limite de 64 ont été écartées.",
+            ));
+            return top();
+        }
+        Task::none()
+    }
+
     pub fn selected_profile(&self) -> Profile {
         self.profile.unwrap_or(Profile::Gaming)
     }
@@ -277,6 +378,11 @@ impl App {
             admin.validate()?;
         }
         match job {
+            Job::FetchRelease(v)
+                if self.page != Page::Updates || self.release.as_ref() != Some(v) =>
+            {
+                return Err("Actualisez les versions de Sentinel.".into());
+            }
             Job::Admin(AdminTask::InstallAll(_) | AdminTask::RepairAll { .. }) => {
                 return Err("Passez par l’aperçu du lot.".into());
             }
@@ -301,13 +407,40 @@ impl App {
                 if self.page != Page::Updates
                     || (keys.is_empty() && apps.is_none())
                     || (apps.is_some() && !self.can_upgrade_apps())
-                    || keys != &self.keys()
                     || (!keys.is_empty() && keys != &self.automatic_keys())
                 {
                     return Err("Le lot a changé ou est vide. Actualisez les mises à jour.".into());
                 }
                 if !keys.is_empty() {
-                    catalog::resolve(self.offers.as_deref().unwrap_or_default(), keys)?;
+                    catalog::resolve_for_devices(
+                        self.offers.as_deref().unwrap_or_default(),
+                        keys,
+                        self.devices.as_deref().unwrap_or_default(),
+                    )?;
+                }
+            }
+            Job::UpdateSelected { keys, packages } => {
+                if self.restart
+                    || self.page != Page::Updates
+                    || (keys.is_empty() && packages.is_empty())
+                    || keys != &self.keys()
+                    || packages != &self.packages()
+                    || packages.len() != self.selected_apps.len()
+                    || packages
+                        .iter()
+                        .any(|p| self.applications.as_ref().is_none_or(|a| !a.contains(p)))
+                {
+                    return Err(
+                        "Sélection vide, modifiée ou indisponible. Actualisez les mises à jour."
+                            .into(),
+                    );
+                }
+                if !keys.is_empty() {
+                    catalog::resolve_for_devices(
+                        self.offers.as_deref().unwrap_or_default(),
+                        keys,
+                        self.devices.as_deref().unwrap_or_default(),
+                    )?;
                 }
             }
             Job::Admin(AdminTask::CleanStore(store))
@@ -331,7 +464,11 @@ impl App {
                 if keys != &self.keys() {
                     return Err("La sélection a changé.".into());
                 }
-                catalog::resolve(self.offers.as_deref().unwrap_or_default(), keys)?;
+                catalog::resolve_for_devices(
+                    self.offers.as_deref().unwrap_or_default(),
+                    keys,
+                    self.devices.as_deref().unwrap_or_default(),
+                )?;
             }
             Job::Apply(plan) => {
                 let env = self
@@ -373,7 +510,10 @@ impl App {
         if self.page == Page::Maintenance
             || matches!(
                 job,
-                Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. } | Job::RepairAll { .. }
+                Job::Admin(AdminTask::Install(_))
+                    | Job::UpdateAll { .. }
+                    | Job::UpdateSelected { .. }
+                    | Job::RepairAll { .. }
             )
         {
             self.store = None;
@@ -386,7 +526,11 @@ impl App {
         }
         if matches!(
             job,
-            Job::Overview | Job::Search | Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. }
+            Job::Overview
+                | Job::Search
+                | Job::Admin(AdminTask::Install(_))
+                | Job::UpdateAll { .. }
+                | Job::UpdateSelected { .. }
         ) {
             self.last.remove(&Page::Devices);
         }
@@ -396,10 +540,16 @@ impl App {
                 self.advice.clear();
                 self.selected.clear();
             }
-            Job::Search | Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. } => {
+            Job::Search
+            | Job::Admin(AdminTask::Install(_))
+            | Job::UpdateAll { .. }
+            | Job::UpdateSelected { .. } => {
                 self.offers = None;
                 self.applications = None;
+                self.release = None;
                 self.selected.clear();
+                self.selected_apps.clear();
+                self.update_query.clear();
                 self.devices = None;
             }
             Job::Inventory => {
@@ -495,7 +645,7 @@ impl App {
             self.last.remove(&Page::Protection);
             self.page = Page::Maintenance;
         }
-        if self.page == Page::Diagnostics {
+        if self.page == Page::Diagnostics && !job.is_update() {
             self.preferences = std::mem::take(&mut result.preferences);
             self.diagnostics_issues = matches!(job, Job::Admin(AdminTask::Diagnostics))
                 && result.level() >= Level::Warning;
@@ -525,15 +675,20 @@ impl App {
             self.devices = Some(devices);
         }
         if let Some(offers) = result.offers.take() {
-            self.category = if !offers.is_empty() && offers.iter().all(|o| o.driver.is_none()) {
-                Category::Windows
-            } else {
-                Category::Drivers
-            };
+            if matches!(job, Job::Search) {
+                self.category = if !offers.is_empty() && offers.iter().all(|o| o.driver.is_none()) {
+                    Category::Windows
+                } else {
+                    Category::Drivers
+                };
+            }
             self.offers = Some(offers);
         }
+        if job.is_update() {
+            self.release = result.release.take();
+        }
         if let Some(applications) = result.applications.take() {
-            if self.offers.as_ref().is_none_or(Vec::is_empty) {
+            if matches!(job, Job::Search) && self.offers.as_ref().is_none_or(Vec::is_empty) {
                 self.category = Category::Apps;
             }
             self.applications = Some(applications);
@@ -564,7 +719,19 @@ impl App {
             self.entries.insert(0, entry.clone());
             self.entries.truncate(30);
         }
-        self.last.insert(self.page, entry);
+        let destination = if job.is_update() {
+            Page::Updates
+        } else {
+            self.page
+        };
+        if destination != self.page && self.notice.is_none() {
+            self.notice = Some(Finding::new(
+                entry.status,
+                "Mises à jour · opération terminée",
+                "Consultez le détail dans Mises à jour ou Historique.",
+            ));
+        }
+        self.last.insert(destination, entry);
     }
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
@@ -582,6 +749,29 @@ impl App {
         }
         if self.busy.is_some() {
             match msg {
+                Go(page) if self.background_update() => {
+                    self.page = page;
+                    self.notice = None;
+                    self.detail = None;
+                    return top();
+                }
+                Detail(index) if self.background_update() && self.page == Page::History => {
+                    self.detail = index;
+                    return top();
+                }
+                Filter(q) if self.background_update() => {
+                    self.filter = q;
+                    self.device_page = 0;
+                }
+                OnlyIssues(v) if self.background_update() => {
+                    self.issues_only = v;
+                    self.device_page = 0;
+                }
+                DevicePage(v) if self.background_update() => self.device_page = v,
+                SetProfile(p) if self.background_update() => self.profile = Some(p),
+                Request(_) | RequestCleanup if self.background_update() => {
+                    return self.reject("Une mise à jour est en cours. Attendez la fin avant de lancer une autre opération.");
+                }
                 Progress(step) if step != self.step => {
                     if self.previous_steps.len() >= 4 {
                         self.previous_steps.remove(0);
@@ -590,6 +780,9 @@ impl App {
                         .push(std::mem::replace(&mut self.step, step));
                 }
                 Completed(result) => {
+                    if self.background_update() && self.page == Page::History {
+                        self.detail = None;
+                    }
                     self.finish(Arc::unwrap_or_clone(result));
                     return top();
                 }
@@ -599,6 +792,14 @@ impl App {
         }
         if self.confirmation.is_some() {
             match msg {
+                Open(dest @ (Destination::IntelLicense | Destination::NvidiaLicense)) => {
+                    #[cfg(windows)]
+                    if let Err(e) = crate::windows::open(dest) {
+                        return self.reject(e);
+                    }
+                    #[cfg(not(windows))]
+                    let _ = dest;
+                }
                 Consent(value) => self.consent = value,
                 IncludeApps(enabled) => {
                     if let Some(Job::UpdateAll { keys, apps }) = &mut self.confirmation
@@ -732,7 +933,45 @@ impl App {
             }
             Category(tab) => {
                 self.category = tab;
+                self.update_query.clear();
                 return top();
+            }
+            SearchUpdates(value) => self.update_query = value.chars().take(100).collect(),
+            SelectPackage(key, enabled) => {
+                if !enabled {
+                    self.selected_apps.remove(&key);
+                } else if self
+                    .applications
+                    .as_ref()
+                    .is_some_and(|a| a.packages.iter().any(|p| p.key() == key && a.selectable(p)))
+                {
+                    self.selected_apps.insert(key);
+                }
+            }
+            InstallSelected => {
+                return self.update(Request(Job::UpdateSelected {
+                    keys: self.keys(),
+                    packages: self.packages(),
+                }));
+            }
+            SelectGroup(name, enabled) => {
+                let keys: Vec<_> = self
+                    .offers
+                    .iter()
+                    .flatten()
+                    .filter(|o| {
+                        o.driver
+                            .as_ref()
+                            .is_some_and(|d| crate::drivers::group(&d.class) == name)
+                            && self.matches_offer(o)
+                    })
+                    .map(Offer::key)
+                    .collect();
+                if enabled {
+                    return self.select_candidates(keys);
+                } else {
+                    self.selected.retain(|key| !keys.contains(key));
+                }
             }
             Select(key, checked) => {
                 if checked {
@@ -751,7 +990,10 @@ impl App {
                     self.selected.remove(&key);
                 }
             }
-            Clear => self.selected.clear(),
+            Clear => {
+                self.selected.clear();
+                self.selected_apps.clear();
+            }
             UpdateAll | AppsOnly => {
                 let keys = if matches!(msg, AppsOnly) {
                     Vec::new()
@@ -766,53 +1008,35 @@ impl App {
                         "Aucune offre disponible pour ce lot. Actualisez les mises à jour.",
                     );
                 }
-                self.selected = keys.iter().cloned().collect();
                 return self.update(Request(Job::UpdateAll { keys, apps }));
             }
             SelectRecommended | SelectAll => {
                 let all = matches!(msg, SelectAll);
                 if self.category == crate::app::Category::Apps {
+                    if let Some(apps) = &self.applications {
+                        let rows: Vec<_> = apps
+                            .packages
+                            .iter()
+                            .filter(|p| apps.selectable(p) && self.matches_package(p))
+                            .map(|p| p.key())
+                            .collect();
+                        self.selected_apps.extend(rows);
+                    }
                     return Task::none();
                 }
                 let drivers = self.category == crate::app::Category::Drivers;
-                let devices = self.devices.as_deref().unwrap_or_default();
-                let mut skipped = false;
-                let mut candidates: Vec<_> = self
+                let candidates = self
                     .offers
                     .iter()
                     .flatten()
                     .filter(|o| {
                         (o.recommended() || (all && o.blocked().is_none()))
                             && o.driver.is_some() == drivers
-                            && !o.older_than_installed(devices)
+                            && self.matches_offer(o)
                     })
+                    .map(Offer::key)
                     .collect();
-                candidates.sort_by_key(|o| o.optional);
-                for o in candidates {
-                    let mut keys = self.keys();
-                    let key = o.key();
-                    if self.selected.contains(&key) {
-                        continue;
-                    }
-                    if keys.len() >= catalog::MAX_BATCH {
-                        skipped = true;
-                        break;
-                    }
-                    keys.push(key.clone());
-                    if catalog::resolve(self.offers.as_deref().unwrap_or_default(), &keys).is_ok() {
-                        self.selected.insert(key);
-                    } else {
-                        skipped = true;
-                    }
-                }
-                if skipped {
-                    self.notice = Some(Finding::new(
-                        Level::Warning,
-                        "Sélection limitée",
-                        "Certains paquets sont incompatibles entre eux, en double ou au-delà de la limite de 64. Vérifiez la liste.",
-                    ));
-                    return top();
-                }
+                return self.select_candidates(candidates);
             }
             SetProfile(p) => self.profile = Some(p),
             Detail(index) => {

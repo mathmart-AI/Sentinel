@@ -12,7 +12,7 @@ use std::io::{self, ErrorKind};
 use winreg::{RegKey, enums::*};
 use wmi::WMIConnection;
 
-const FLAGS: [(&str, &str); 4] = [
+const FLAGS: [(&str, &str); crate::profiles::LABELS.len()] = [
     (r"Software\Microsoft\GameBar", "AutoGameModeEnabled"),
     (
         r"Software\Microsoft\Windows\CurrentVersion\GameDVR",
@@ -22,6 +22,14 @@ const FLAGS: [(&str, &str); 4] = [
     (
         r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
         "EnableTransparency",
+    ),
+    (
+        r"Software\Microsoft\Windows\CurrentVersion\GameDVR",
+        "HistoricalCaptureEnabled",
+    ),
+    (
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+        "TaskbarAnimations",
     ),
 ];
 const JOURNAL: &str = r"Software\SentinelMaintenance";
@@ -54,15 +62,14 @@ fn current_flag(path: &str, name: &str) -> Result<Option<u32>, String> {
     )))
 }
 
-fn journal() -> Result<Option<Backup>, String> {
+fn journal(flags: &[Option<u32>; FLAGS.len()]) -> Result<Option<Backup>, String> {
     let Some(key) = optional(RegKey::predef(HKEY_CURRENT_USER).open_subkey(JOURNAL))? else {
         return Ok(None);
     };
     let Some(data) = optional(key.get_value::<String, _>(VALUE))? else {
         return Ok(None);
     };
-    let backup: Backup = serde_json::from_str(&data)
-        .map_err(|_| "Sauvegarde de profil illisible. Aucun changement.")?;
+    let backup = crate::profiles::decode_backup(&data, flags)?;
     for settings in [
         Some(&backup.original),
         Some(&backup.applied),
@@ -77,7 +84,7 @@ fn journal() -> Result<Option<Backup>, String> {
     Ok(Some(backup))
 }
 
-fn desktop_ac() -> bool {
+pub(super) fn desktop_ac() -> bool {
     #[derive(Deserialize)]
     struct Kind {
         #[serde(rename = "PCSystemType")]
@@ -144,7 +151,7 @@ impl Backend for WindowsProfile {
             .open_subkey(r"SOFTWARE\Microsoft\Cryptography")
             .and_then(|key| key.get_value::<String, _>("MachineGuid"))
             .map_err(err)?;
-        let mut flags = [None; 4];
+        let mut flags = [None; FLAGS.len()];
         for (i, (path, name)) in FLAGS.iter().enumerate() {
             flags[i] = current_flag(path, name)?;
         }
@@ -156,7 +163,7 @@ impl Backend for WindowsProfile {
             },
             schemes: installed_schemes()?,
             desktop_ac: desktop_ac(),
-            backup: journal()?,
+            backup: journal(&flags)?,
         })
     }
 
@@ -172,7 +179,7 @@ impl Backend for WindowsProfile {
                 optional(key.delete_value(VALUE))?;
             }
         }
-        if journal()?.as_ref() != backup {
+        if journal(&[None; FLAGS.len()])?.as_ref() != backup {
             return Err("Sauvegarde non confirmée.".into());
         }
         Ok(())

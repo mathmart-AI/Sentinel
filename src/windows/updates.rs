@@ -1,5 +1,5 @@
 //! Windows Update Agent COM. The default service honours the local Windows
-//! Update / managed WSUS configuration. No third-party driver downloads.
+//! Update / managed WSUS configuration. Supplemental INFs are kept separate.
 use super::err;
 use crate::{
     catalog::{self, Driver, Offer},
@@ -205,6 +205,7 @@ fn describe(item: &IUpdate) -> WinResult<Offer> {
                 .InstallationBehavior()?
                 .CanRequestUserInput()?
                 .as_bool(),
+            supplement: None,
             driver,
             license: if item.EulaAccepted()?.as_bool() {
                 None
@@ -216,14 +217,21 @@ fn describe(item: &IUpdate) -> WinResult<Offer> {
     }
 }
 
-fn catalog() -> Result<Catalog, String> {
+fn new_session() -> Result<IUpdateSession, String> {
     // All interfaces are created, used and dropped in this worker's apartment.
     let session: IUpdateSession =
         unsafe { CoCreateInstance(&UpdateSession, None, CLSCTX_INPROC_SERVER) }.map_err(err)?;
-    let (search, extended) = unsafe {
+    unsafe {
         session
             .SetClientApplicationID(&BSTR::from("Sentinel Maintenance"))
             .map_err(err)?;
+    }
+    Ok(session)
+}
+
+fn catalog() -> Result<Catalog, String> {
+    let session = new_session()?;
+    let (search, extended) = unsafe {
         let searcher = session.CreateUpdateSearcher().map_err(err)?;
         searcher.SetOnline(true.into()).map_err(err)?;
         searcher
@@ -319,14 +327,32 @@ pub(super) fn history(out: &mut ResultSet) -> WinResult<()> {
 }
 
 pub(super) fn search(out: &mut ResultSet) -> Result<(), String> {
-    let catalog = catalog()?;
-    if !catalog.extended {
-        out.push(Level::Warning,"Recherche limitée","Cette version de Windows n’accepte pas la recherche étendue. Consultez aussi les pilotes facultatifs dans Windows Update.");
-    }
     let devices = out.devices.take();
-    catalog::report(&catalog.offers, devices.as_deref().unwrap_or_default(), out);
+    let mut offers = match catalog() {
+        Ok(items) => {
+            if !items.extended {
+                out.push(
+                    Level::Warning,
+                    "Recherche limitée",
+                    "La source Windows ne prend pas en charge les offres supplémentaires.",
+                );
+            }
+            items.offers
+        }
+        Err(e) => {
+            out.error("Windows Update", e);
+            vec![]
+        }
+    };
+    if let Some(devices) = &devices {
+        match super::drivers::offers(devices) {
+            Ok(extra) => offers.extend(extra),
+            Err(e) => out.push(Level::Info, "Catalogue complémentaire indisponible", e),
+        }
+    }
+    catalog::report(&offers, devices.as_deref().unwrap_or_default(), out);
     out.devices = devices;
-    out.offers = Some(catalog.offers);
+    out.offers = Some(offers);
     match pending() {
         Ok(state) => out.restart = state,
         Err(e) => out.error("État du redémarrage inconnu", e),
@@ -461,7 +487,7 @@ fn install_one(
             }
         }
         ready(session, out)?;
-        progress(format!("Installation · {}", expected.title));
+        progress(format!("Installation silencieuse · {}", expected.title));
         let installer = session.CreateUpdateInstaller().map_err(err)?;
         installer.SetAllowSourcePrompts(false.into()).map_err(err)?;
         installer
@@ -480,7 +506,7 @@ fn install_one(
         let code = installed.ResultCode().map_err(err)?;
         if overall != orcSucceeded || code != orcSucceeded || hr < 0 {
             return Err(format!(
-                "Installation non confirmée (états {}/{}, 0x{hr:08X}). Vérifiez Windows Update.",
+                "Installation silencieuse non confirmée (états {}/{}, 0x{hr:08X}).",
                 overall.0, code.0
             ));
         }
@@ -495,15 +521,31 @@ pub(super) fn install(
     progress: &Progress,
 ) -> Result<(), String> {
     progress("Nouvelle vérification du catalogue Windows Update".into());
-    let data = catalog()?;
-    let mut selected = catalog::resolve(&data.offers, keys)?;
+    let mut data = match catalog() {
+        Ok(data) => data,
+        Err(e) => {
+            // A failed online search need not prevent a vendor-only selection.
+            // All keys must still resolve from fresh, eligible offers below.
+            out.push(Level::Warning, "Recherche Windows Update indisponible", e);
+            Catalog {
+                session: new_session()?,
+                items: vec![],
+                offers: vec![],
+                extended: false,
+            }
+        }
+    };
+    let mut inventory = ResultSet::default();
+    let inspected = super::inventory::devices(&mut inventory, progress).is_ok()
+        && inventory.level() < Level::Error
+        && inventory.devices.is_some();
+    let devices = inventory.devices.as_deref().unwrap_or_default();
+    if inspected && let Ok(extra) = super::drivers::offers(devices) {
+        data.offers.extend(extra);
+    }
+    let mut selected = catalog::resolve_for_devices(&data.offers, keys, devices)?;
     ready(&data.session, out)?;
-    if automatic && selected.iter().any(|i| data.offers[*i].driver.is_some()) {
-        let mut inventory = ResultSet::default();
-        let inspected = super::inventory::devices(&mut inventory, progress).is_ok()
-            && inventory.level() < Level::Error
-            && inventory.devices.is_some();
-        let devices = inventory.devices.as_deref().unwrap_or_default();
+    if automatic {
         selected.retain(|i| {
             let offer = &data.offers[*i];
             if offer.driver.is_none() || (inspected && !offer.older_than_installed(devices)) {
@@ -528,7 +570,7 @@ pub(super) fn install(
                 );
                 Some(point)
             }
-            Err(e) if automatic => {
+            Err(e) => {
                 out.push(Level::Warning, "Pilotes différés", format!("Point de restauration non confirmé ({e}). Vérifiez la protection du système. Les autres mises à jour restent possibles."));
                 selected.retain(|i| {
                     let offer = &data.offers[*i];
@@ -544,36 +586,41 @@ pub(super) fn install(
                 });
                 None
             }
-            Err(e) => {
-                return Err(format!(
-                    "Point de restauration non confirmé ({e}). Aucune installation. Vérifiez la protection du système."
-                ));
-            }
         }
     } else {
         None
     };
+    let mut cache = super::drivers::Cache::default();
     for (pos, i) in selected.iter().enumerate() {
         let offer = &data.offers[*i];
         progress(format!("{}/{} · {}", pos + 1, selected.len(), offer.title));
-        let result = install_one(&data.session, &data.items[*i], offer, progress, out);
-        let failed = result.is_err();
+        let result = ready(&data.session, out).and_then(|_| {
+            if offer.supplement.is_some() {
+                cache.install(offer, out, progress)
+            } else {
+                install_one(&data.session, &data.items[*i], offer, progress, out)
+            }
+        });
         match result {
             Ok(()) => {
                 out.push(
                     Level::Ok,
                     &offer.title,
-                    "Installation confirmée par Windows Update.",
+                    if offer.supplement.is_some() {
+                        "Version active et signature du pilote confirmées."
+                    } else {
+                        "Installation confirmée par Windows Update."
+                    },
                 );
             }
-            Err(e) => out.error(&offer.title, e),
+            Err(e) => out.push(Level::Warning, &offer.title, format!("Non confirmé · {e}")),
         }
         let state = pending();
         if let Err(e) = &state {
             out.error("État du redémarrage", e);
         }
         out.restart |= matches!(state, Ok(true));
-        if failed || state.is_err() || out.restart {
+        if state.is_err() || out.restart {
             for j in &selected[pos + 1..] {
                 out.push(
                     Level::Warning,

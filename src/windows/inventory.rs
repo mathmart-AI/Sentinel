@@ -646,29 +646,43 @@ fn performance(cim: &WMIConnection, out: &mut ResultSet) {
             }
         }
     }
+    memory_consumers(cim, out);
+}
+
+pub(super) fn profile_overview(out: &mut ResultSet) {
+    ram(out);
+    match WMIConnection::new() {
+        Ok(cim) => {
+            memory_consumers(&cim, out);
+            startup(&cim, out);
+        }
+        Err(e) => out.push(Level::Warning, "Charge du PC non vérifiée", err(e)),
+    }
+}
+
+fn memory_consumers(cim: &WMIConnection, out: &mut ResultSet) {
     match query(cim, "SELECT Name,WorkingSetSize FROM Win32_Process") {
-        Err(e) => out.error("Processus en mémoire", e),
+        Err(e) => out.push(Level::Warning, "Processus en mémoire", e),
         Ok(rows) => {
-            let mut processes = rows
-                .iter()
-                .filter_map(|row| {
-                    let name = field(row, "Name");
-                    let size = row["WorkingSetSize"].as_u64()?;
-                    (!name.is_empty() && size > 0).then_some((size, name))
-                })
-                .collect::<Vec<_>>();
-            processes.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
-            let top = processes
-                .into_iter()
-                .take(5)
-                .map(|(size, name)| format!("{name} · {}", bytes(size)))
-                .collect::<Vec<_>>();
+            let top = crate::profiles::memory_usage(rows.iter().filter_map(|row| {
+                let raw = &row["WorkingSetSize"];
+                let size = raw.as_u64().or_else(|| raw.as_str()?.parse().ok())?;
+                Some((field(row, "Name"), size))
+            }));
             if !top.is_empty() {
-                out.push(
-                    Level::Info,
-                    "Processus les plus présents en mémoire",
-                    top.join("     "),
-                );
+                let details = top
+                    .into_iter()
+                    .map(|(name, size, count)| {
+                        if count > 1 {
+                            format!("{name} (×{count}) · {}", bytes(size))
+                        } else {
+                            format!("{name} · {}", bytes(size))
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                out.push(Level::Info, "Processus les plus présents en mémoire",
+                    format!("{details}\nEstimation par nom de processus ; la mémoire partagée peut être comptée plusieurs fois."));
             }
         }
     }

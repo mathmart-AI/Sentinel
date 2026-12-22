@@ -8,6 +8,8 @@ pub const PERFORMANCE: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Profile {
     Gaming,
+    Competitive,
+    Lightweight,
     Recording,
     Balanced,
     Battery,
@@ -18,6 +20,8 @@ impl Profile {
     pub fn name(self) -> &'static str {
         match self {
             Self::Gaming => "Jeu",
+            Self::Competitive => "Jeu compétitif",
+            Self::Lightweight => "Bureau léger",
             Self::Recording => "Jeu + capture",
             Self::Balanced => "Équilibré",
             Self::Battery => "Autonomie",
@@ -29,6 +33,12 @@ impl Profile {
         match self {
             Self::Gaming => {
                 "Active le mode Jeu et coupe la capture Xbox. Haute performance uniquement sur PC fixe alimenté et compatible."
+            }
+            Self::Competitive => {
+                "Mode Jeu, capture et enregistrement en arrière-plan coupés, transparence et animations de la barre des tâches réduites. Haute performance sur PC fixe compatible."
+            }
+            Self::Lightweight => {
+                "Plan équilibré, effets de transparence, animations de la barre des tâches et capture en arrière-plan désactivés. Conserve la capture manuelle d’origine."
             }
             Self::Recording => {
                 "Active le mode Jeu et conserve les réglages de capture Xbox d’origine. Haute performance uniquement sur PC fixe alimenté et compatible."
@@ -46,18 +56,20 @@ impl Profile {
     }
 }
 
-pub const LABELS: [&str; 4] = [
+pub const LABELS: [&str; 6] = [
     "Mode Jeu",
     "Capture Xbox",
     "Enregistrement Game DVR",
     "Effets de transparence",
+    "Capture en arrière-plan",
+    "Animations de la barre des tâches",
 ];
 
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub scheme: String,
-    pub flags: [Option<u32>; 4],
+    pub flags: [Option<u32>; LABELS.len()],
 }
 
 impl Settings {
@@ -94,6 +106,29 @@ pub struct Backup {
     pub original: Settings,
     pub applied: Settings,
     pub pending: Option<Settings>,
+}
+
+// V5.2 knew four flags. For a legacy backup only, snapshot the two
+// untouched settings as they are right now, including missing values.
+pub fn decode_backup(text: &str, current: &[Option<u32>; LABELS.len()]) -> Result<Backup, String> {
+    const INVALID: &str = "Sauvegarde de profil illisible. Aucun changement.";
+    let mut raw: serde_json::Value = serde_json::from_str(text).map_err(|_| INVALID)?;
+    let legacy = raw["original"]["flags"]
+        .as_array()
+        .is_some_and(|a| a.len() == 4);
+    if legacy {
+        for field in ["original", "applied", "pending"] {
+            if field == "pending" && raw[field].is_null() {
+                continue;
+            }
+            let flags = raw[field]["flags"]
+                .as_array_mut()
+                .filter(|a| a.len() == 4)
+                .ok_or(INVALID)?;
+            flags.extend(current[4..].iter().map(|v| serde_json::json!(v)));
+        }
+    }
+    serde_json::from_value(raw).map_err(|_| INVALID.into())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,9 +188,11 @@ impl Environment {
         let mut target = original.clone();
         let mut note = None;
         let desired = match profile {
-            Profile::Gaming | Profile::Recording => {
+            Profile::Gaming | Profile::Recording | Profile::Competitive => {
                 target.flags[0] = Some(1);
-                if profile == Profile::Gaming {
+                if profile == Profile::Competitive {
+                    target.flags[1..].fill(Some(0));
+                } else if profile == Profile::Gaming {
                     target.flags[1..3].fill(Some(0));
                 }
                 if self.desktop_ac && self.schemes.iter().any(|s| s == PERFORMANCE) {
@@ -168,8 +205,12 @@ impl Environment {
                     &original.scheme
                 }
             }
+            Profile::Lightweight => {
+                target.flags[3..].fill(Some(0));
+                BALANCED
+            }
             Profile::Battery => {
-                target.flags[1..4].fill(Some(0));
+                target.flags[1..].fill(Some(0));
                 if self.schemes.iter().any(|s| s == SAVER) {
                     SAVER
                 } else {
@@ -332,4 +373,42 @@ pub fn apply(backend: &mut impl Backend, plan: &Plan) -> Result<(), String> {
         });
     }
     Ok(())
+}
+
+pub fn memory_usage(rows: impl IntoIterator<Item = (String, u64)>) -> Vec<(String, u64, usize)> {
+    let mut groups = std::collections::BTreeMap::new();
+    for (name, size) in rows {
+        if size == 0 || name.trim().is_empty() {
+            continue;
+        }
+        let item = groups
+            .entry(name.to_lowercase())
+            .or_insert((name, 0u64, 0usize));
+        item.1 = item.1.saturating_add(size);
+        item.2 += 1;
+    }
+    let mut top: Vec<_> = groups.into_values().collect();
+    top.sort_by_key(|(_, total, _)| std::cmp::Reverse(*total));
+    top.truncate(5);
+    top
+}
+
+#[test]
+fn memory_sums_instances_and_ranks_groups_not_processes() {
+    let rows = [
+        ("app", 4),
+        ("game", 8),
+        ("APP", 6),
+        ("foo", 1),
+        ("bar", 2),
+        ("idle", 0),
+        ("", 100),
+        ("z", 3),
+        ("another", 5),
+    ];
+    let top = memory_usage(rows.map(|(n, b)| (n.into(), b)));
+    assert_eq!(top.len(), 5);
+    assert_eq!(top[0], ("app".into(), 10, 2));
+    assert_eq!(top[1], ("game".into(), 8, 1));
+    assert_eq!(top[4], ("bar".into(), 2, 1));
 }

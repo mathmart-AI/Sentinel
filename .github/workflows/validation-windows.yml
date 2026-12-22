@@ -75,6 +75,9 @@ jobs:
       - name: Recherche du catalogue Windows Update sans installation
         timeout-minutes: 8
         run: cargo test --locked windows::tests::live_catalog -- --exact --ignored --nocapture
+      - name: Vérifier un Setup publié et un pilote Microsoft sans les exécuter
+        timeout-minutes: 4
+        run: cargo test --locked windows::release::live_downloads -- --exact --ignored --nocapture
       - name: Compiler, extraire et comparer le contenu de l’installateur
         run: python installer/package.py --verify
       - name: Installation, fenêtre native et désinstallation sur machine jetable
@@ -101,6 +104,12 @@ jobs:
           if ($setup.ExitCode -ne 0) { throw 'Installation failed' }
           $app = Join-Path $root 'Sentinel.exe'
           if ((Get-ItemProperty $key).InstallLocation -ne $root) { throw 'Incorrect installation path' }
+          $expected = $file.Name -replace '^Sentinel-Setup-|-x64\.exe$',''
+          if ((Get-ItemProperty $key).DisplayVersion -ne $expected) { throw 'Incorrect installed version' }
+          $again = Start-Process $file.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($again.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne $expected) {
+            throw 'Reinstallation failed'
+          }
           if ((Get-FileHash $app).Hash -ne (Get-FileHash 'target/x86_64-pc-windows-msvc/release/Sentinel.exe').Hash) {
             throw 'Invalid installed executable'
           }

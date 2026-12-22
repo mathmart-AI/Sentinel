@@ -1,10 +1,13 @@
 //! Windows APIs live here. Each operation runs on a dedicated worker thread.
+mod drivers;
 mod elevation;
 mod events;
+mod http;
 mod inventory;
 mod optimization;
 mod protection;
 mod registry;
+mod release;
 mod servicing;
 #[cfg(test)]
 mod tests;
@@ -133,6 +136,11 @@ pub fn open(target: crate::Destination) -> Result<(), String> {
         }
         Defender => "windowsdefender://threat".to_string(),
         Startup => "ms-settings:startupapps".into(),
+        NvidiaLicense => crate::drivers::NVIDIA_LICENSE.into(),
+        IntelLicense => crate::drivers::INTEL_LICENSE.into(),
+        Downloads => known_folder(&::windows::Win32::UI::Shell::FOLDERID_Downloads)?
+            .to_string_lossy()
+            .into_owned(),
         Reports => crate::history::directory(&local()?)
             .map_err(err)?
             .to_string_lossy()
@@ -164,7 +172,10 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
     let _com = Apartment::new(
         if matches!(
             job,
-            Job::Admin(_) | Job::UpdateAll { .. } | Job::RepairAll { .. }
+            Job::Admin(_)
+                | Job::UpdateAll { .. }
+                | Job::UpdateSelected { .. }
+                | Job::RepairAll { .. }
         ) {
             COINIT_APARTMENTTHREADED
         } else {
@@ -209,20 +220,38 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
             if let Err(e) = winget::search(&mut out, progress) {
                 out.push(Level::Warning, "Applications · WinGet", e);
             }
+            release::check(&mut out, progress);
         }
+        Job::FetchRelease(expected) => release::fetch(expected, &mut out, progress)?,
         Job::UpdateAll { keys, apps } => {
             if !keys.is_empty() {
                 // Cancellation or a failed handshake must stop the entire batch.
                 out = elevation::run(&AdminTask::InstallAll(keys.clone()), progress)?;
             }
             if let Some(options) = apps {
-                if out.restart || out.level() >= Level::Error {
+                if out.restart {
                     out.push(
                         Level::Warning,
                         "Applications différées",
                         "Vérifiez Windows et relancez une recherche avant de poursuivre.",
                     );
                 } else if let Err(e) = winget::upgrade(*options, &mut out, progress) {
+                    out.error("Applications · WinGet", e);
+                }
+            }
+        }
+        Job::UpdateSelected { keys, packages } => {
+            if !keys.is_empty() {
+                out = elevation::run(&AdminTask::Install(keys.clone()), progress)?;
+            }
+            if !packages.is_empty() {
+                if out.restart {
+                    out.push(
+                        Level::Warning,
+                        "Applications différées",
+                        "Contrôlez l’état de Windows avant de reprendre.",
+                    );
+                } else if let Err(e) = winget::selected(packages, &mut out, progress) {
                     out.error("Applications · WinGet", e);
                 }
             }
@@ -275,12 +304,14 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
                 env.current.describe(profiles::LABELS.len()),
             );
             out.environment = Some(env);
+            inventory::profile_overview(&mut out);
         }
         Job::Apply(plan) => {
             let mut backend = optimization::WindowsProfile;
             profiles::apply(&mut backend, plan)?;
             out.push(Level::Ok,plan.profile.name(), "Les réglages ont été relus et vérifiés. Relancez vos jeux pour prendre en compte les changements.");
             out.environment = Some(backend.inspect()?);
+            inventory::profile_overview(&mut out);
         }
         Job::Admin(task) => return elevation::run(task, progress),
         Job::PreviewCleanup => {

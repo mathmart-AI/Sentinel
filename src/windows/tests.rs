@@ -55,12 +55,27 @@ fn live_overview() {
 #[ignore = "Requires a real Windows client. Reads the current account and power schemes."]
 fn live_profiles() {
     let result = execute(&Job::ReadProfiles, &|_| {}).expect("lecture profil");
+    for metric in [
+        "Mémoire vive",
+        "Processus les plus présents en mémoire",
+        "Démarrage ·",
+    ] {
+        assert!(
+            result
+                .findings
+                .iter()
+                .any(|f| f.title.starts_with(metric) && f.level < Level::Error),
+            "{metric}"
+        );
+    }
     let env = result.environment.unwrap();
     assert!(env.schemes.contains(&env.current.scheme));
     if env.backup.is_none() {
         for p in [
             Profile::Gaming,
             Profile::Recording,
+            Profile::Competitive,
+            Profile::Lightweight,
             Profile::Battery,
             Profile::Balanced,
         ] {
@@ -90,13 +105,19 @@ fn live_catalog() {
             .expect("état WinGet manquant");
         println!("WinGet · {}", status.detail);
     }
-    let offers = result.offers.unwrap_or_else(|| {
-        let error = result
-            .findings
-            .iter()
-            .find(|f| f.title == "Windows Update" && f.level == Level::Error);
-        panic!("Recherche indisponible : {error:?}");
-    });
+    let error = result
+        .findings
+        .iter()
+        .find(|f| f.title == "Windows Update" && f.level == Level::Error);
+    assert!(error.is_none(), "Recherche indisponible : {error:?}");
+    let offers = result.offers.expect("Résultat du catalogue absent");
+    if let Some(info) = result
+        .findings
+        .iter()
+        .find(|f| f.title.starts_with("Sentinel") || f.title.starts_with("Version Sentinel"))
+    {
+        println!("{} · {}", info.title, info.detail);
+    }
     let eligible = offers.iter().filter(|o| o.blocked().is_none()).count();
     println!(
         "Catalogue · {} propositions, {eligible} sélectionnables",

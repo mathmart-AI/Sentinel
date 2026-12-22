@@ -127,7 +127,7 @@ impl AdminTask {
     pub fn explanation(&self) -> &'static str {
         match self {
             Self::Install(_) | Self::InstallAll(_) => {
-                "Sentinel vérifie la sélection dans Windows Update et demande un point de restauration avant tout pilote. Branchez le PC et enregistrez votre travail. Le réseau ou l’écran peuvent être coupés brièvement. Aucun redémarrage automatique."
+                "Sentinel revérifie les offres et le point de restauration avant tout pilote. L’écran ou le réseau peuvent être coupés. Enregistrez votre travail. Les installations sont demandées en mode silencieux, sans redémarrage automatique."
             }
             Self::RepairAll { .. } => {
                 "Contrôle du stockage, actualisation des signatures Defender, réparation des composants (DISM) et des fichiers Windows (SFC). Des fichiers peuvent être téléchargés ou remplacés. Branchez le PC et enregistrez votre travail."
@@ -177,9 +177,14 @@ pub enum Job {
     Overview,
     Inventory,
     Search,
+    FetchRelease(crate::release::Release),
     UpdateAll {
         keys: Vec<String>,
         apps: Option<crate::winget::Options>,
+    },
+    UpdateSelected {
+        keys: Vec<String>,
+        packages: Vec<crate::winget::Package>,
     },
     PlanRepairs,
     RepairAll {
@@ -198,12 +203,25 @@ pub enum Job {
 }
 
 impl Job {
+    pub fn is_update(&self) -> bool {
+        matches!(
+            self,
+            Self::Search
+                | Self::FetchRelease(_)
+                | Self::UpdateSelected { .. }
+                | Self::UpdateAll { .. }
+                | Self::Admin(AdminTask::Install(_))
+        )
+    }
+
     pub fn title(&self) -> &'static str {
         match self {
             Self::Overview => "Bilan du PC",
             Self::Inventory => "Inventaire des périphériques",
             Self::Search => "Recherche des mises à jour",
+            Self::FetchRelease(_) => "Télécharger Sentinel",
             Self::UpdateAll { .. } => "Tout mettre à jour",
+            Self::UpdateSelected { .. } => "Installer la sélection",
             Self::PlanRepairs => "Préparation des corrections",
             Self::RepairAll { .. } => "Tout corriger",
             Self::Protection => "État de la protection",
@@ -226,6 +244,8 @@ impl Job {
                 | Self::Preference(_)
                 | Self::Cleanup(_)
                 | Self::UpdateAll { .. }
+                | Self::FetchRelease(_)
+                | Self::UpdateSelected { .. }
                 | Self::RepairAll { .. }
         )
     }
@@ -290,6 +310,8 @@ pub struct ResultSet {
     pub offers: Option<Vec<Offer>>,
     #[serde(skip)]
     pub applications: Option<crate::winget::Preview>,
+    #[serde(skip)]
+    pub release: Option<crate::release::Release>,
     #[serde(skip)]
     pub environment: Option<Environment>,
     #[serde(skip)]

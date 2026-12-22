@@ -129,6 +129,7 @@ pub struct Offer {
     pub optional: bool,
     pub beta: bool,
     pub interactive: bool,
+    pub supplement: Option<crate::drivers::Family>,
     pub driver: Option<Driver>,
     pub license: Option<String>,
     pub caution: Option<String>,
@@ -202,9 +203,6 @@ impl Offer {
         {
             return Some("Version de test ou préversion");
         }
-        if self.interactive {
-            return Some("Installation interactive via Windows Update");
-        }
         if driver.is_some_and(|d| {
             d.targets()
                 .any(|(class, _, id)| class.trim().is_empty() || id.trim().is_empty())
@@ -225,7 +223,27 @@ impl Offer {
         !self.optional && self.blocked().is_none()
     }
 
+    pub fn target_version(&self) -> Option<&str> {
+        self.driver.as_ref()?;
+        self.supplement.map(|f| f.component().version).or_else(|| {
+            let token = self.title.split_whitespace().next_back()?;
+            crate::drivers::version(token).map(|_| token)
+        })
+    }
+
+    pub fn source(&self) -> &'static str {
+        self.supplement
+            .map_or("Windows Update", |f| f.component().bundle.publisher())
+    }
+
     pub fn older_than_installed(&self, devices: &[Device]) -> bool {
+        if let Some(target) = self.target_version().and_then(crate::drivers::version)
+            && self
+                .related(devices)
+                .any(|local| crate::drivers::version(&local.version).is_some_and(|v| v > target))
+        {
+            return true;
+        }
         let parse = |value: &str| {
             time::Date::parse(
                 value,
@@ -251,6 +269,16 @@ impl Offer {
         part(&self.id);
         part(&self.revision.to_string());
         part(&self.title);
+        part(if self.interactive {
+            "quiet-required"
+        } else {
+            "regular"
+        });
+        if let Some(f) = self.supplement {
+            let component = f.component();
+            part(component.key);
+            part(component.bundle.source().sha256);
+        }
         part(if self.optional {
             "optional"
         } else {
@@ -301,11 +329,12 @@ pub fn validate_keys(keys: &[String]) -> Result<(), String> {
 #[derive(Default)]
 struct Conflicts {
     devices: HashSet<(String, String)>,
+    instances: HashSet<usize>,
     updates: HashSet<String>,
 }
 
 impl Conflicts {
-    fn accept(&mut self, item: &Offer) -> Result<(), &'static str> {
+    fn accept(&mut self, item: &Offer, devices: &[Device]) -> Result<(), &'static str> {
         let id = item.id.to_ascii_lowercase();
         if self.updates.contains(&id) {
             return Err("Plusieurs révisions du même paquet.");
@@ -320,17 +349,38 @@ impl Conflicts {
                     )
                 })
                 .collect::<HashSet<_>>();
-            if !self.devices.is_disjoint(&ids) {
+            let instances = devices
+                .iter()
+                .enumerate()
+                .filter(|(_, device)| {
+                    d.targets().any(|(class, _, hw)| {
+                        class.eq_ignore_ascii_case(&device.class)
+                            && device.hardware.iter().any(|id| id.eq_ignore_ascii_case(hw))
+                    })
+                })
+                .map(|(i, _)| i)
+                .collect::<HashSet<_>>();
+            if !self.devices.is_disjoint(&ids) || !self.instances.is_disjoint(&instances) {
                 return Err("Un autre pilote est retenu pour la même classe et le même matériel.");
             }
             self.devices.extend(ids);
+            self.instances.extend(instances);
         }
         self.updates.insert(id);
         Ok(())
     }
 }
 
+#[cfg(test)]
 pub fn resolve(offers: &[Offer], keys: &[String]) -> Result<Vec<usize>, String> {
+    resolve_for_devices(offers, keys, &[])
+}
+
+pub fn resolve_for_devices(
+    offers: &[Offer],
+    keys: &[String],
+    devices: &[Device],
+) -> Result<Vec<usize>, String> {
     validate_keys(keys)?;
     let mut by_key = std::collections::HashMap::new();
     for (index, offer) in offers.iter().enumerate() {
@@ -349,7 +399,7 @@ pub fn resolve(offers: &[Offer], keys: &[String]) -> Result<Vec<usize>, String> 
         if let Some(reason) = item.blocked() {
             return Err(format!("{} · {reason}", item.title));
         }
-        conflicts.accept(item)?;
+        conflicts.accept(item, devices)?;
         selected.push(index);
     }
     Ok(selected)
@@ -366,7 +416,16 @@ pub fn exclusions(offers: &[Offer], devices: &[Device]) -> Vec<Option<String>> {
         *keys.entry(offer.key()).or_insert(0usize) += 1;
     }
     let mut order: Vec<_> = (0..offers.len()).collect();
-    order.sort_by_key(|i| offers[*i].optional);
+    order.sort_by_key(|i| {
+        (
+            offers[*i].optional,
+            std::cmp::Reverse(
+                offers[*i]
+                    .target_version()
+                    .and_then(crate::drivers::version),
+            ),
+        )
+    });
     for i in order {
         let offer = &offers[i];
         let reason = if let Some(reason) = offer.blocked() {
@@ -374,10 +433,10 @@ pub fn exclusions(offers: &[Offer], devices: &[Device]) -> Vec<Option<String>> {
         } else if keys[&offer.key()] != 1 {
             "Offre dupliquée dans le catalogue"
         } else if offer.older_than_installed(devices) {
-            "Date antérieure au pilote local · sélection manuelle"
+            "Version ou date antérieure au pilote local · hors lot"
         } else if count == MAX_BATCH {
             "Limite de 64 atteinte · actualisez après ce lot"
-        } else if let Err(reason) = conflicts.accept(offer) {
+        } else if let Err(reason) = conflicts.accept(offer, devices) {
             reason
         } else {
             count += 1;
@@ -393,11 +452,12 @@ pub fn report(offers: &[Offer], devices: &[Device], out: &mut crate::model::Resu
     let reasons = exclusions(offers, devices);
     let included = reasons.iter().filter(|reason| reason.is_none()).count();
     let drivers = offers.iter().filter(|o| o.driver.is_some()).count();
+    let extra = offers.iter().filter(|o| o.supplement.is_some()).count();
     out.push(
         Level::Info,
-        "Windows Update",
+        "Windows et pilotes",
         format!(
-            "{} propositions · {drivers} pilotes · {included} dans le lot automatique.",
+            "{} propositions · {drivers} pilotes dont {extra} via le catalogue complémentaire · {included} dans le lot automatique.",
             offers.len()
         ),
     );
@@ -420,7 +480,19 @@ pub fn report(offers: &[Offer], devices: &[Device], out: &mut crate::model::Resu
         out.push(
             Level::Info,
             format!("{kind} · {title}"),
-            format!("Offre {priority} · {action}"),
+            format!(
+                "{} · offre {priority} · {action}{}{}",
+                offer.source(),
+                if offer.interactive {
+                    " · essai silencieux"
+                } else {
+                    ""
+                },
+                offer
+                    .related(devices)
+                    .next()
+                    .map_or_else(String::new, |d| format!(" · installé : {}", d.version))
+            ),
         );
     }
     if offers.len() > 100 {

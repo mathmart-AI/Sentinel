@@ -1,5 +1,7 @@
-//! Fixed WinGet commands. Text from packages is never reused as arguments.
+//! Fixed WinGet operations. Exact upgrades only accept a rechecked, complete
+//! package identity. Never interpret a localized name or a path as a command.
 use crate::model::{Finding, Level};
+use unicode_width::UnicodeWidthStr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Options {
@@ -49,9 +51,70 @@ impl Options {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preview {
     pub version: String,
-    pub packages: Vec<String>,
+    pub packages: Vec<Package>,
     pub status: Finding,
     pub can_upgrade: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Package {
+    pub name: String,
+    pub id: String,
+    pub current: String,
+    pub available: String,
+    pub source: String,
+}
+
+impl Package {
+    pub fn is_exact(&self) -> bool {
+        let valid = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 150
+                && s.as_bytes()[0].is_ascii_alphanumeric()
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".-_+".contains(&b))
+                && !s.contains("..")
+        };
+        valid(&self.id)
+            && valid(&self.available)
+            && match self.source.as_str() {
+                "winget" => self.id.contains('.'),
+                "msstore" => {
+                    self.id.len() >= 9 && self.id.bytes().all(|b| b.is_ascii_alphanumeric())
+                }
+                _ => false,
+            }
+    }
+
+    pub fn key(&self) -> String {
+        format!("{}:{}", self.source, self.id.to_ascii_lowercase())
+    }
+
+    pub fn args(&self) -> Option<Vec<&str>> {
+        if !self.is_exact() {
+            return None;
+        }
+        let mut args = vec![
+            "upgrade",
+            "--id",
+            &self.id,
+            "--exact",
+            "--source",
+            &self.source,
+        ];
+        if self.source == "winget" {
+            args.extend(["--version", &self.available]);
+        }
+        args.extend([
+            "--include-unknown",
+            "--include-pinned",
+            "--accept-source-agreements",
+            "--accept-package-agreements",
+            "--silent",
+            "--disable-interactivity",
+        ]);
+        Some(args)
+    }
 }
 
 pub fn needs_agreement(code: Option<i32>) -> bool {
@@ -75,35 +138,159 @@ pub fn version(text: &str) -> Option<String> {
     .then(|| format!("v{v}"))
 }
 
-// Only display rows below a table divider. No reliance on translated headings,
-// free-form error messages, ANSI terminal codes or localized package counts.
-pub fn rows(text: &str) -> Vec<String> {
-    let mut table = false;
-    let mut rows = Vec::new();
-    for line in text.split(['\n', '\r']).map(str::trim) {
+// WinGet reports a table in console *columns*, not UTF-8 bytes. Infer the
+// column boundaries from its header and verify each separator in the row.
+// Don't guess IDs from free text (names, localized status lines, errors).
+fn cells<'a>(header: &str, line: &'a str) -> Option<Vec<&'a str>> {
+    let offsets: Vec<_> = header
+        .match_indices(|c: char| !c.is_whitespace())
+        .filter(|(i, _)| *i == 0 || header[..*i].ends_with(char::is_whitespace))
+        .map(|(i, _)| header[..i].width())
+        .collect();
+    if !(4..=5).contains(&offsets.len()) || offsets[0] != 0 {
+        return None;
+    }
+    let mut fields = Vec::new();
+    let mut start = 0;
+    for offset in &offsets[1..] {
+        let end = line
+            .char_indices()
+            .find(|(i, _)| line[..*i].width() == *offset)?
+            .0;
+        if !line[..end].ends_with(' ') || end <= start {
+            return None;
+        }
+        fields.push(line[start..end].trim());
+        start = end;
+    }
+    fields.push(line[start..].trim());
+    Some(fields)
+}
+
+pub fn rows(text: &str, source: Option<&str>) -> Vec<Package> {
+    let mut previous = "";
+    let mut header = None;
+    let mut packages = Vec::new();
+    for line in text
+        .split(['\n', '\r'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         if line.len() >= 10 && line.bytes().all(|c| c == b'-') {
-            table = true;
-        } else if table && !line.is_empty() {
-            let fields: Vec<_> = line.split_whitespace().collect();
-            if fields.len() < 4 || !line.contains("  ") {
-                table = false;
-                continue;
-            }
-            if line.chars().any(|c| {
-                c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-            }) || line.contains("://")
-                || line.contains('\\')
-                || line.contains('@')
+            header = Some(previous);
+        } else if let Some(head) = header
+            && line.len() <= 1024
+            && head.len() <= 512
+            && !line.chars().any(|c| {
+                c.is_control()
+                    || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{fffd}')
+            })
+            && !line.contains(['\\', '@', '/'])
+            && let Some(parts) = cells(head, line)
+        {
+            let from = parts.get(4).copied().or(source).unwrap_or_default();
+            if parts[..4].iter().all(|s| !s.is_empty())
+                && !parts[1].contains(' ')
+                && (parts[1].contains('.') || from == "msstore" || parts[1].ends_with('…'))
             {
-                continue;
-            }
-            rows.push(fields.join(" ").chars().take(180).collect());
-            if rows.len() == 50 {
-                break;
+                packages.push(Package {
+                    name: parts[0].into(),
+                    id: parts[1].into(),
+                    current: parts[2].into(),
+                    available: parts[3].into(),
+                    source: from.into(),
+                });
             }
         }
+        previous = line;
     }
-    rows
+    packages
+}
+
+impl Preview {
+    pub fn selectable(&self, p: &Package) -> bool {
+        self.can_upgrade
+            && p.is_exact()
+            && self
+                .packages
+                .iter()
+                .filter(|q| q.id.eq_ignore_ascii_case(&p.id) && q.source == p.source)
+                .count()
+                == 1
+    }
+    pub fn contains(&self, p: &Package) -> bool {
+        self.selectable(p) && self.packages.contains(p)
+    }
+}
+
+// Newer clients expose untruncated identities through "list --details".
+// Ignore all other metadata (URLs, install locations, uninstall strings).
+pub fn detailed(text: &str) -> Vec<Package> {
+    let mut list = Vec::new();
+    let mut identity = None;
+    let mut current = None;
+    for line in text.lines().map(str::trim) {
+        if line.len() > 640
+            || line.contains(['\u{fffd}', '\\', '/']) && !line.starts_with('(')
+            || line.chars().any(|c| {
+                c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+            })
+        {
+            continue;
+        }
+        if let Some((label, v)) = line.split_once(':')
+            && label.trim().eq_ignore_ascii_case("version")
+        {
+            current = Some(v.trim());
+            continue;
+        }
+        let Some((head, value)) = line.strip_suffix(']').and_then(|s| s.rsplit_once(" [")) else {
+            continue;
+        };
+        if matches!(head, "winget" | "msstore") {
+            if let (Some((name, id)), Some(version)) = (identity, current) {
+                let p = Package {
+                    name: String::from(name),
+                    id: String::from(id),
+                    current: version.into(),
+                    available: value.into(),
+                    source: head.into(),
+                };
+                if p.is_exact() && !version.is_empty() {
+                    list.push(p);
+                }
+            }
+        } else {
+            let name = head
+                .strip_prefix('(')
+                .and_then(|s| s.split_once(") "))
+                .filter(|(index, _)| {
+                    index.contains('/') && index.bytes().all(|b| b.is_ascii_digit() || b == b'/')
+                })
+                .map_or(head, |(_, n)| n);
+            current = None;
+            identity =
+                (!name.is_empty() && !name.contains(['/', ':', '@'])).then_some((name, value));
+        }
+    }
+    list
+}
+
+pub fn complete(packages: &mut Vec<Package>, detailed: Vec<Package>) {
+    for p in detailed {
+        if let Some(previous) = packages.iter_mut().find(|q| {
+            q.id.ends_with('…')
+                && p.id.starts_with(q.id.trim_end_matches('…'))
+                && p.name.starts_with(q.name.trim_end_matches('…'))
+                && p.current == q.current
+                && p.available == q.available
+                && (q.source.is_empty() || q.source == p.source)
+        }) {
+            *previous = p;
+        } else if !packages.iter().any(|q| q.key() == p.key()) {
+            packages.push(p);
+        }
+    }
 }
 
 pub fn outcome(code: Option<i32>, install: bool) -> (Finding, bool) {
@@ -160,6 +347,58 @@ pub fn outcome(code: Option<i32>, install: bool) -> (Finding, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn french_tables_large_lists_and_precise_targets() {
+        let line = |name: &str, id: &str, before: &str, after: &str| {
+            format!("{name:<24} {id:<30} {before:<14} {after:<14} Source\n")
+        };
+        let mut table = line("Nom", "ID", "Version", "Disponible")
+            + "--------------------------------------------------------\n";
+        for i in 0..87 {
+            table.push_str(
+                &line(
+                    "Éditeur multimédia",
+                    &format!("Example.App{i}"),
+                    "1.0",
+                    "2.1",
+                )
+                .replace(" Source", " winget"),
+            );
+        }
+        let mut packages = rows(&table, None);
+        assert_eq!(packages.len(), 87);
+        let p = &mut packages[0];
+        let args = p.args().unwrap();
+        assert!(args.starts_with(&[
+            "upgrade",
+            "--id",
+            "Example.App0",
+            "--exact",
+            "--source",
+            "winget",
+            "--version",
+            "2.1"
+        ]));
+        assert!(args.contains(&"--silent") && !args.contains(&"--all"));
+        for bad in [
+            "-exec",
+            "bad id",
+            "app.id…",
+            "App.Exe --force",
+            "../file",
+            "https://example.com",
+            "App.$(test)",
+        ] {
+            p.id = bad.into();
+            assert!(p.args().is_none());
+        }
+        let extra = detailed(
+            "(1/2) Lecteur [VideoLAN.VLC]\n  Version\u{a0}: 3.0.21\n   winget [3.0.24]\n(2/2) Other [Invalid]\n Version: 1.0\n winget [--help]\n",
+        );
+        assert_eq!(extra.len(), 1);
+        assert_eq!(extra[0].name, "Lecteur");
+        assert_eq!(extra[0].available, "3.0.24");
+    }
     #[test]
     fn search_never_installs_or_accepts_agreements() {
         let options = Options::default();
@@ -226,9 +465,11 @@ mod tests {
     fn untrusted_output_is_not_logged_as_a_command_or_error() {
         assert_eq!(version("v1.13.4\r\n").as_deref(), Some("v1.13.4"));
         assert!(version("v1.2\nanother line").is_none());
-        let output = "loading\rName   ID     Old New\r\n------------------------\r\nEditeur    Test.Editor  1  2 winget\r\nurl    https://site/?x=y   1  2\r\n1 mise à jour disponible.\r\n";
-        assert_eq!(rows(output), ["Editeur Test.Editor 1 2 winget"]);
-        assert!(rows("Secret error, no result table").is_empty());
+        let output = "loading\rName       ID           Old New Source\r\n--------------------------------------\r\nEditeur    Test.Editor  1   2   winget\r\nurl    https://site/?x=y   1  2\r\n1 mise à jour disponible.\r\n";
+        let list = rows(output, None);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "Test.Editor");
+        assert!(rows("Secret error, no result table", None).is_empty());
         assert_eq!(
             outcome(Some(0x8A15002Bu32 as i32), true).0.level,
             Level::Info

@@ -222,7 +222,8 @@ fn sidebar(app: &App) -> View<'_> {
             ..Default::default()
         })
         .on_press_maybe(
-            (app.busy.is_none() && app.confirmation.is_none()).then_some(Message::Go(page)),
+            ((app.busy.is_none() || app.background_update()) && app.confirmation.is_none())
+                .then_some(Message::Go(page)),
         );
         list = list.push(nav);
     }
@@ -363,7 +364,9 @@ pub fn view(app: &App) -> View<'_> {
     }
     if let Some(job) = &app.confirmation {
         body = body.push(confirm(app, job));
-    } else if let Some(job) = &app.busy {
+    } else if let Some(job) = &app.busy
+        && (!job.is_update() || app.page == Page::Updates)
+    {
         let mut progress = column![
             row![icon(Icon::Clock, TEAL, 29), label(app.elapsed())]
                 .spacing(11)
@@ -388,6 +391,21 @@ pub fn view(app: &App) -> View<'_> {
             .push(heading(job.title(), "Opération en cours"))
             .push(card(progress));
     } else {
+        if app.background_update() {
+            body = body.push(card(
+                row![
+                    column![
+                        label(format!("Mises à jour en cours  ·  {}", app.elapsed())),
+                        note(&*app.step)
+                    ]
+                    .spacing(4)
+                    .width(Fill),
+                    light("Voir le suivi", Message::Go(Page::Updates))
+                ]
+                .align_y(Center)
+                .spacing(10),
+            ));
+        }
         let page = match app.page {
             Page::Home => home(app),
             Page::Devices => devices(app),
@@ -712,30 +730,58 @@ fn devices(app: &App) -> View<'_> {
 
 fn updates(app: &App) -> View<'_> {
     let offers = app.offers.as_deref().unwrap_or_default();
+    let devices = app.devices.as_deref().unwrap_or_default();
     let n = offers.iter().filter(|o| o.driver.is_some()).count();
-    let automatic = app.automatic_keys().len();
-    let ready = !app.restart && (automatic > 0 || app.can_upgrade_apps());
+    let apps = app.applications.as_ref().map_or(0, |p| p.packages.len());
+    let automatic = app.automatic_keys();
+    let count = app.selected.len() + app.selected_apps.len();
+    let ready = !app.restart && (!automatic.is_empty() || app.can_upgrade_apps());
     let mut body = column![
-        heading(
-            "Mises à jour",
-            "Pilotes et Windows via Windows Update · applications via WinGet."
-        ),
         row![
-            light("Actualiser", Message::Request(Job::Search)),
+            text("Mises à jour").size(28).font(BOLD),
             space::horizontal(),
+            light("Actualiser", Message::Request(Job::Search)),
             action(
                 "Tout mettre à jour",
                 ready.then_some(Message::UpdateAll),
                 true
             )
         ]
+        .align_y(Center)
         .spacing(10)
-        .align_y(Center),
     ]
-    .spacing(14);
+    .spacing(13);
+    if let Some(release) = &app.release {
+        body = body.push(card(
+            row![
+                column![
+                    label(format!("Sentinel {} disponible", release.version)),
+                    note(format!("Setup Windows x64 · {}", bytes(release.bytes)))
+                ]
+                .spacing(5)
+                .width(Fill),
+                go(
+                    "Télécharger le Setup",
+                    Message::Request(Job::FetchRelease(release.clone()))
+                )
+            ]
+            .align_y(Center)
+            .spacing(10),
+        ));
+    }
     if let Some(entry) = app.last.get(&Page::Updates) {
         if entry.task != Job::Search.title() {
-            body = body.push(report(entry));
+            body = body.push(container(scrollable(report(entry))).max_height(190));
+            if entry
+                .details
+                .iter()
+                .any(|f| f.title == "Setup vérifié" && f.level == Level::Ok)
+            {
+                body = body.push(light(
+                    "Ouvrir Téléchargements",
+                    Message::Open(Destination::Downloads),
+                ));
+            }
         } else {
             for item in entry.details.iter().filter(|f| {
                 f.level >= Level::Warning
@@ -749,174 +795,261 @@ fn updates(app: &App) -> View<'_> {
     if app.offers.is_none() && app.applications.is_none() {
         return body.push(card(column![
             label("Pilotes, système et applications"),
-            note("Actualisez la liste, puis utilisez « Tout mettre à jour ». Vous pourrez vérifier le lot avant l’installation."),
+            note("Actualisez le catalogue pour comparer les versions et préparer une installation."),
             light("Voir mon matériel",Message::Go(Page::Devices))
         ].spacing(12))).into();
     }
-    let apps_summary = match &app.applications {
-        Some(p) if p.can_upgrade && !p.packages.is_empty() => {
-            format!("WinGet · aperçu : {}", p.packages.len())
-        }
-        Some(p) if p.can_upgrade => "WinGet · à vérifier".into(),
-        Some(_) => "WinGet · hors lot".into(),
-        None => "WinGet indisponible".into(),
+    let tab = |title: &str, number: usize, cat| {
+        action(
+            format!("{title}  ·  {number}"),
+            Some(Message::Category(cat)),
+            app.category == cat,
+        )
     };
-    body = body.push(note(format!(
-        "Lot automatique : {automatic} sur {} offres Windows et pilotes · {apps_summary}",
-        offers.len()
-    )));
-    let drivers = app.category == Category::Drivers;
     body = body.push(
         row![
-            action(
-                format!("Pilotes  ·  {n}"),
-                Some(Message::Category(Category::Drivers)),
-                drivers
-            ),
-            action(
-                format!("Windows  ·  {}", offers.len() - n),
-                Some(Message::Category(Category::Windows)),
-                app.category == Category::Windows
-            ),
-            action(
-                "Applications",
-                Some(Message::Category(Category::Apps)),
-                app.category == Category::Apps
-            ),
+            tab("Pilotes", n, Category::Drivers),
+            tab("Windows", offers.len() - n, Category::Windows),
+            tab("Applications", apps, Category::Apps)
         ]
         .spacing(8),
     );
-    if app.category == Category::Apps {
-        let Some(preview) = &app.applications else {
-            return body.push(note("WinGet indisponible. Vérifiez le programme d’installation d’application de Microsoft dans le Store.")).into();
-        };
-        let mut pane = column![row![
-            label(format!("WinGet · {}",preview.version)), space::horizontal(),
-            action("Mettre à jour les applications", (!app.restart && preview.can_upgrade).then_some(Message::AppsOnly),true)
-        ].align_y(Center), finding(&preview.status),
-        note("Aperçu de 50 lignes maximum. Le lot est recalculé par WinGet au démarrage et peut inclure d’autres applications.")].spacing(12);
-        for package in &preview.packages {
-            pane = pane.push(note(package.as_str()));
-        }
-        return body.push(card(pane)).into();
-    }
-    if app.offers.is_none() {
-        return body
-            .push(note(
-                "Windows Update n’a pas pu être interrogé. Les applications restent indépendantes.",
-            ))
-            .into();
-    }
-    let keys = app.keys();
-    let selected_drivers = app
+    let is_apps = app.category == Category::Apps;
+    let drivers = app.category == Category::Drivers;
+    let selected = app
         .selection()
         .iter()
         .filter(|o| o.driver.is_some())
         .count();
-    let count = if drivers { n } else { offers.len() - n };
-    if count > 0 || !keys.is_empty() {
-        body = body.push(card(
-            column![
-                row![
-                    light(
-                        if drivers {
-                            "Tous les pilotes"
-                        } else {
-                            "Tout sélectionner"
-                        },
-                        Message::SelectAll
-                    ),
-                    light("Recommandés", Message::SelectRecommended),
-                    light("Effacer", Message::Clear)
-                ]
-                .spacing(8),
-                row![
-                    note(format!(
-                        "Sélection · Pilotes : {selected_drivers} · Windows : {}",
-                        keys.len() - selected_drivers
-                    )),
-                    space::horizontal(),
-                    action(
-                        "Installer la sélection",
-                        (!keys.is_empty() && !app.restart)
-                            .then_some(Message::Request(Job::Admin(AdminTask::Install(keys)))),
-                        true
-                    )
-                ]
-                .spacing(8)
-                .align_y(Center)
-            ]
-            .spacing(12),
+    let mut tools = row![
+        text_input("Filtrer par nom ou version", &app.update_query)
+            .on_input(Message::SearchUpdates)
+            .padding(10)
+            .size(14),
+        light(
+            if app.update_query.trim().is_empty() {
+                "Tout sélectionner"
+            } else {
+                "Sélectionner le filtre"
+            },
+            Message::SelectAll
+        )
+    ]
+    .spacing(8)
+    .align_y(Center);
+    if !is_apps {
+        tools = tools.push(light("Recommandés", Message::SelectRecommended));
+    } else {
+        tools = tools.push(action(
+            "Toutes les applis",
+            (!app.restart && app.can_upgrade_apps()).then_some(Message::AppsOnly),
+            false,
         ));
     }
-    let mut empty = true;
-    let reasons = crate::catalog::exclusions(offers, app.devices.as_deref().unwrap_or_default());
-    for (offer, reason) in offers
+    body = body.push(tools).push(
+        container(
+            row![
+                column![
+                    label(format!("Sélection · {count}")),
+                    note(format!(
+                        "{selected} pilotes  ·  {} Windows  ·  {} applis",
+                        app.selected.len() - selected,
+                        app.selected_apps.len()
+                    ))
+                ]
+                .width(Fill)
+                .spacing(4),
+                action("Effacer", (count > 0).then_some(Message::Clear), false),
+                action(
+                    "Installer la sélection",
+                    (count > 0 && !app.restart).then_some(Message::InstallSelected),
+                    true
+                )
+            ]
+            .spacing(9)
+            .align_y(Center),
+        )
+        .padding([11, 14])
+        .style(|_| surface(color!(0xe3f4f1), color!(0xbfe2db), 11.)),
+    );
+
+    if is_apps {
+        let Some(preview) = &app.applications else {
+            return body
+                .push(note(
+                    "WinGet indisponible sur ce compte. Les autres sources restent accessibles.",
+                ))
+                .into();
+        };
+        let filtered: Vec<_> = preview
+            .packages
+            .iter()
+            .filter(|p| app.matches_package(p))
+            .collect();
+        if preview.status.level >= Level::Warning || filtered.is_empty() {
+            body = body.push(finding(&preview.status));
+        }
+        let mut table = column![
+            row![
+                container(note(format!(
+                    "{} applications · WinGet {}",
+                    filtered.len(),
+                    preview.version
+                )))
+                .width(Length::FillPortion(5)),
+                container(note("Actuelle")).width(Length::FillPortion(2)),
+                container(note("Disponible")).width(Length::FillPortion(2))
+            ]
+            .spacing(10)
+        ]
+        .spacing(12);
+        for p in filtered {
+            let key = p.key();
+            let checked = app.selected_apps.contains(&key);
+            let available = preview.selectable(p);
+            let toggle = checkbox(checked).size(19).on_toggle_maybe(
+                available.then_some(move |on| Message::SelectPackage(key.clone(), on)),
+            );
+            let sub = if available {
+                format!("{}  ·  {}", p.id, p.source)
+            } else {
+                format!("{}  ·  identité à vérifier", p.id)
+            };
+            table = table.push(
+                row![
+                    row![
+                        toggle,
+                        column![
+                            label(p.name.as_str()),
+                            text(sub)
+                                .size(12)
+                                .color(if available { MUTED } else { WARM })
+                        ]
+                        .spacing(3)
+                        .width(Fill)
+                    ]
+                    .align_y(Center)
+                    .spacing(10)
+                    .width(Length::FillPortion(5)),
+                    container(note(p.current.as_str())).width(Length::FillPortion(2)),
+                    text(&p.available)
+                        .size(14)
+                        .font(MEDIUM)
+                        .color(TEAL)
+                        .width(Length::FillPortion(2))
+                ]
+                .spacing(10)
+                .align_y(Center),
+            );
+        }
+        if apps > 0 {
+            body = body.push(container(scrollable(card(table))).max_height(500));
+        }
+        return body.push(note("WinGet ne couvre pas tous les logiciels. Les lignes ambiguës ne sont pas sélectionnables. Le lot complet est recalculé par WinGet.")).into();
+    }
+    let reasons = crate::catalog::exclusions(offers, devices);
+    let mut groups = std::collections::BTreeMap::new();
+    for (o, reason) in offers
         .iter()
         .zip(reasons)
-        .filter(|(o, _)| o.driver.is_some() == drivers)
+        .filter(|(o, _)| o.driver.is_some() == drivers && app.matches_offer(o))
     {
-        empty = false;
-        let key = offer.key();
-        let checked = app.selected.contains(&key);
-        let tag = match reason {
-            Some(reason) => badge(reason, WARM),
-            None if offer.optional => badge("Facultative", BLUE),
-            _ => badge("Recommandée", TEAL),
-        };
-        let mut details = column![label(&*offer.title), tag].spacing(7).width(Fill);
-        if let Some(d) = &offer.driver {
-            let model = [&d.class, &d.vendor, &d.model, &d.date]
-                .iter()
-                .map(|s| s.as_str())
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
-            if !model.is_empty() {
-                details = details.push(note(model));
-            }
-            let devices = app.devices.as_deref().unwrap_or_default();
-            let current = offer
-                .related(devices)
-                .take(3)
-                .map(|dev| {
-                    [
-                        dev.name.as_str(),
-                        if dev.version.is_empty() {
-                            "version inconnue"
-                        } else {
-                            &dev.version
-                        },
-                        &dev.date,
-                    ]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-                })
-                .collect::<Vec<_>>();
-            details = details.push(note(if current.is_empty() {
-                "Version locale non associée avec certitude.".into()
-            } else {
-                format!("Actuellement · {}", current.join(", "))
-            }));
-        }
-        let toggle = checkbox(checked).size(21).on_toggle_maybe(
-            offer
-                .blocked()
-                .is_none()
-                .then_some(move |value| Message::Select(key.clone(), value)),
-        );
-        body = body.push(card(row![toggle, details].spacing(14).align_y(Center)));
+        let name = o
+            .driver
+            .as_ref()
+            .map_or("Système Windows", |d| crate::drivers::group(&d.class));
+        groups
+            .entry(name)
+            .or_insert_with(Vec::new)
+            .push((o, reason));
     }
-    if empty {
-        body = body.push(note(
-            "Aucune proposition dans cette catégorie pour cette recherche.",
-        ));
+    if drivers {
+        let supplemental = offers.iter().filter(|o| o.supplement.is_some()).count();
+        body=body.push(note(format!("{} périphériques inventoriés · {} offres Windows Update · {supplemental} complémentaires",devices.len(),n-supplemental)));
     }
-    body.into()
-}
+    if groups.is_empty() {
+        body = body.push(note(if app.update_query.trim().is_empty() {
+            "Aucune offre détectée dans cette catégorie. Tous les fabricants ne sont pas couverts."
+        } else {
+            "Aucun résultat pour ce filtre."
+        }));
+    }
 
+    let mut list = column![].spacing(10);
+    for (name, items) in groups {
+        let mut group = column![].spacing(13);
+        if drivers {
+            let eligible: Vec<_> = items.iter().filter(|(_, r)| r.is_none()).collect();
+            let checked = !eligible.is_empty()
+                && eligible
+                    .iter()
+                    .all(|(o, _)| app.selected.contains(&o.key()));
+            let toggle = checkbox(checked).size(18).on_toggle_maybe(
+                (!eligible.is_empty()).then_some(move |on| Message::SelectGroup(name, on)),
+            );
+            group = group.push(
+                row![
+                    toggle,
+                    label(format!("{name}  ·  {}", items.len())),
+                    space::horizontal(),
+                    note(format!("{} admissible(s)", eligible.len()))
+                ]
+                .align_y(Center)
+                .spacing(11),
+            );
+        }
+        for (offer, reason) in items {
+            let key = offer.key();
+            let checked = app.selected.contains(&key);
+            let toggle = checkbox(checked).size(19).on_toggle_maybe(
+                offer
+                    .blocked()
+                    .is_none()
+                    .then_some(move |on| Message::Select(key.clone(), on)),
+            );
+            let local = offer.related(devices).next();
+            let mut details = column![label(&*offer.title)].spacing(6).width(Fill);
+            if let Some(d) = &offer.driver {
+                let current = local
+                    .map(|v| v.version.as_str())
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or("non associée");
+                let target = offer.target_version().unwrap_or("non précisée");
+                details = details.push(
+                    row![
+                        note(format!("Installée : {current}")),
+                        icon(Icon::Arrow, MUTED, 14),
+                        text(target).size(14).color(TEAL).font(MEDIUM),
+                        note(&*d.date)
+                    ]
+                    .spacing(8)
+                    .align_y(Center),
+                );
+            }
+            let (status, tone) = if reason.is_some() {
+                ("Hors lot", WARM)
+            } else if offer.optional {
+                ("Facultative", TEAL)
+            } else {
+                ("Recommandée", TEAL)
+            };
+            let mut line = row![badge(offer.source(), BLUE), badge(status, tone)].spacing(7);
+            if let Some(f) = offer.supplement {
+                line = line.push(note(bytes(f.component().bundle.source().bytes)));
+            } else if offer.interactive {
+                line = line.push(note("Essai silencieux"));
+            }
+            details = details.push(line.align_y(Center));
+            if let Some(reason) = reason {
+                details = details.push(text(reason).size(13).color(WARM));
+            }
+            group = group.push(row![toggle, details].align_y(Center).spacing(12));
+        }
+        list = list.push(card(group));
+    }
+    body.push(container(scrollable(list)).max_height(500))
+        .into()
+}
 fn protection(app: &App) -> View<'_> {
     let mut body = column![
         heading(
@@ -993,24 +1126,33 @@ fn profiles(app: &App) -> View<'_> {
         light("Relire les réglages", Message::Request(Job::ReadProfiles)),
     ]
     .spacing(14);
-    if let Some(entry) = app.last.get(&Page::Profiles) {
-        body = body.push(report(entry));
-    }
+    let readings = app.last.get(&Page::Profiles);
     let Some(env) = &app.environment else {
+        if let Some(entry) = readings {
+            body = body.push(report(entry));
+        }
         return body.into();
     };
     let selected = app.selected_profile();
     let tab = |p: Profile| action(p.name(), Some(Message::SetProfile(p)), selected == p);
-    body = body.push(
-        row![
-            tab(Profile::Gaming),
-            tab(Profile::Recording),
-            tab(Profile::Balanced),
-            tab(Profile::Battery),
-            tab(Profile::Restore)
-        ]
-        .spacing(8),
-    );
+    body = body
+        .push(
+            row![
+                tab(Profile::Gaming),
+                tab(Profile::Competitive),
+                tab(Profile::Recording),
+            ]
+            .spacing(8),
+        )
+        .push(
+            row![
+                tab(Profile::Balanced),
+                tab(Profile::Lightweight),
+                tab(Profile::Battery),
+                tab(Profile::Restore)
+            ]
+            .spacing(8),
+        );
     let mut content = column![label(selected.name()), note(selected.description())].spacing(14);
     match env.plan(selected) {
         Ok(plan) => {
@@ -1073,7 +1215,13 @@ fn profiles(app: &App) -> View<'_> {
         }
         Err(e) => content = content.push(note(e)),
     }
-    body.push(card(content)).push(note("Les stratégies d’entreprise peuvent primer sur ces réglages. Les performances dépendent du jeu et du matériel.")).into()
+    body=body.push(card(content)).push(note("Les stratégies d’entreprise peuvent primer sur ces réglages. Les performances dépendent du jeu et du matériel."));
+    if let Some(entry) = readings {
+        body = body
+            .push(label("Charge du PC et démarrage"))
+            .push(report(entry));
+    }
+    body.into()
 }
 
 fn diagnostics(app: &App) -> View<'_> {
@@ -1394,6 +1542,11 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
     .spacing(16);
     let mut details = column![].spacing(12);
     match job {
+        Job::FetchRelease(release) => {
+            details=details.push(label(release.file()))
+                .push(note("Depuis la publication officielle GitHub. Sentinel vérifie la taille et l’empreinte SHA-256 puis enregistre le Setup dans Téléchargements. Fermez Sentinel avant de lancer le fichier."))
+                .push(note("Ce contrôle ne remplace pas une signature Authenticode. Aucune exécution automatique."));
+        }
         Job::Preference(change) => {
             let setting = change.setting;
             let (path, name) = setting.key();
@@ -1458,6 +1611,23 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
             }
             details = details.push(note("Ce lot ne supprime pas de caches, ne modifie ni le BIOS ni les stratégies de sécurité et ne répare pas les pannes matérielles. Les mises à jour ont leur propre bouton."));
         }
+        Job::UpdateSelected { keys, packages } => {
+            if !keys.is_empty() {
+                details = details.push(note(AdminTask::Install(Vec::new()).explanation()));
+            }
+            if !packages.is_empty() {
+                let mut lines = column![].spacing(6);
+                for p in packages {
+                    lines = lines.push(note(format!(
+                        "{} · {} · {} → {}",
+                        p.name, p.id, p.current, p.available
+                    )));
+                }
+                details=details.push(label(format!("{} applications sélectionnées",packages.len())))
+                .push(note("Seuls les identifiants cochés seront demandés à WinGet. Fermez les applications concernées."))
+                .push(scrollable(lines).height((packages.len().min(5)*31) as f32));
+            }
+        }
         Job::UpdateAll { keys, apps } => {
             if !keys.is_empty() {
                 let drivers = app
@@ -1515,7 +1685,7 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
     }
     if matches!(
         job,
-        Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. }
+        Job::Admin(AdminTask::Install(_)) | Job::UpdateAll { .. } | Job::UpdateSelected { .. }
     ) {
         for o in app.selection() {
             details = details.push(label(&*o.title));
@@ -1523,12 +1693,24 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                 details = details.push(badge("Pilote plus ancien que la version locale", WARM));
             }
             if let Some(license) = &o.license {
-                details = details.push(scrollable(note(license.as_str())).height(145));
+                details = match o.supplement.map(|f| f.component().bundle) {
+                    Some(crate::drivers::Bundle::IntelWifi) => details.push(light(
+                        "Lire les conditions Intel · Wi-Fi",
+                        Message::Open(Destination::IntelLicense),
+                    )),
+                    Some(crate::drivers::Bundle::Nvidia) => details.push(light(
+                        "Lire la licence NVIDIA · GeForce",
+                        Message::Open(Destination::NvidiaLicense),
+                    )),
+                    _ => details.push(scrollable(note(license.as_str())).height(145)),
+                };
             }
         }
         if app.needs_license() {
-            let consent = if matches!(job, Job::UpdateAll { apps: Some(_), .. }) {
-                "J’accepte les accords des sources et paquets WinGet du lot et les licences Windows affichées."
+            let consent = if matches!(job, Job::UpdateAll { apps: Some(_), .. })
+                || matches!(job,Job::UpdateSelected{packages,..} if !packages.is_empty())
+            {
+                "J’accepte les accords des sources et paquets WinGet du lot et les licences affichées."
             } else {
                 "J’accepte les licences affichées pour cette sélection."
             };

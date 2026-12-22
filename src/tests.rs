@@ -17,7 +17,7 @@ fn environment() -> Environment {
         machine: "fixture".into(),
         current: Settings {
             scheme: profiles::BALANCED.into(),
-            flags: [None, Some(1), None, Some(1)],
+            flags: [None, Some(1), None, Some(1), Some(1), None],
         },
         schemes: vec![
             profiles::BALANCED.into(),
@@ -100,14 +100,20 @@ fn profiles_restore_absent_values_after_multiple_switches() {
     let before = m.state.clone();
     assert!(m.state.plan(Profile::Restore).is_err());
     apply_to(&mut m, Profile::Gaming).unwrap();
-    assert_eq!(m.state.current.flags, [Some(1), Some(0), Some(0), Some(1)]);
+    assert_eq!(
+        m.state.current.flags,
+        [Some(1), Some(0), Some(0), Some(1), Some(1), None]
+    );
     assert_eq!(m.state.current.scheme, profiles::PERFORMANCE);
     let writes = m.writes;
     apply_to(&mut m, Profile::Gaming).unwrap();
     assert_eq!(writes, m.writes);
     apply_to(&mut m, Profile::Battery).unwrap();
     assert_eq!(m.state.current.scheme, profiles::SAVER);
-    assert_eq!(m.state.current.flags, [None, Some(0), Some(0), Some(0)]);
+    assert_eq!(
+        m.state.current.flags,
+        [None, Some(0), Some(0), Some(0), Some(0), Some(0)]
+    );
     apply_to(&mut m, Profile::Balanced).unwrap();
     assert_eq!(m.state.current.scheme, profiles::BALANCED);
     apply_to(&mut m, Profile::Restore).unwrap();
@@ -120,7 +126,10 @@ fn recording_profile_preserves_the_original_capture_preferences() {
     let original = m.state.clone();
     apply_to(&mut m, Profile::Gaming).unwrap();
     apply_to(&mut m, Profile::Recording).unwrap();
-    assert_eq!(m.state.current.flags, [Some(1), Some(1), None, Some(1)]);
+    assert_eq!(
+        m.state.current.flags,
+        [Some(1), Some(1), None, Some(1), Some(1), None]
+    );
     apply_to(&mut m, Profile::Restore).unwrap();
     assert_eq!(m.state, original);
     m.state.current.flags[1] = Some(0);
@@ -185,7 +194,10 @@ fn rollback_never_overwrites_a_concurrent_change() {
     };
     let result = apply_to(&mut m, Profile::Gaming).unwrap_err();
     assert!(result.contains("incomplète"));
-    assert_eq!(m.state.current.flags, [Some(42), Some(1), None, Some(1)]);
+    assert_eq!(
+        m.state.current.flags,
+        [Some(42), Some(1), None, Some(1), Some(1), None]
+    );
     assert_eq!(m.state.current.scheme, profiles::BALANCED);
     assert!(m.state.backup.unwrap().pending.is_some());
 }
@@ -480,7 +492,30 @@ fn demo_app() -> App {
     app.applications = Some(crate::winget::Preview {
         version: "v1.12.0".into(),
         status: crate::winget::outcome(Some(0), false).0,
-        packages: vec!["Lecteur multimédia · Exemple.Player · 1.0 → 1.1".into()],
+        packages: [
+            ("VLC media player", "VideoLAN.VLC", "3.0.20", "3.0.24"),
+            (
+                "Mozilla Firefox (x64)",
+                "Mozilla.Firefox",
+                "156.0",
+                "162.0.1",
+            ),
+            (
+                "Google Chrome",
+                "Google.Chrome",
+                "159.0.8154.108",
+                "159.0.8154.113",
+            ),
+        ]
+        .into_iter()
+        .map(|(name, id, current, available)| crate::winget::Package {
+            name: name.into(),
+            id: id.into(),
+            current: current.into(),
+            available: available.into(),
+            source: "winget".into(),
+        })
+        .collect(),
         can_upgrade: true,
     });
     app.offers = Some(vec![
@@ -944,6 +979,12 @@ fn one_batch_includes_optional_drivers_and_apps_but_not_firmware() {
     assert!(app.needs_license()); // Windows EULA still applies
     let _ = app.update(Message::Cancel);
     assert!(!app.consent);
+    assert_eq!(app.keys().len(), 2);
+    let original = app.keys();
+    let _ = app.update(Message::AppsOnly);
+    assert!(app.keys().is_empty());
+    let _ = app.update(Message::Close);
+    assert_eq!(app.keys(), original);
 }
 
 #[test]
@@ -1078,4 +1119,104 @@ fn legacy_json_before_52_can_still_be_loaded() {
     let entry: history::Entry = serde_json::from_str(data).unwrap();
     assert!(entry.version.is_none() && entry.trace.is_none());
     assert!(entry.text().contains("Ancien"));
+}
+
+#[test]
+fn old_profile_backup_preserves_previously_unmanaged_settings() {
+    let mut m = Mock::default();
+    let original = m.state.clone();
+    let settings = serde_json::json!({"scheme":profiles::BALANCED,"flags":[null,1,null,1]});
+    let mut legacy = serde_json::json!({"machine":"fixture","original":settings,"applied":settings,"pending":null});
+    let restored = profiles::decode_backup(&legacy.to_string(), &m.state.current.flags).unwrap();
+    assert_eq!(restored.original, m.state.current);
+    m.state.backup = Some(restored);
+    apply_to(&mut m, Profile::Competitive).unwrap();
+    assert_eq!(
+        m.state.current.flags,
+        [Some(1), Some(0), Some(0), Some(0), Some(0), Some(0)]
+    );
+    apply_to(&mut m, Profile::Lightweight).unwrap();
+    assert_eq!(
+        m.state.current.flags,
+        [None, Some(1), None, Some(0), Some(0), Some(0)]
+    );
+    apply_to(&mut m, Profile::Restore).unwrap();
+    assert_eq!(m.state, original);
+    legacy["applied"]["flags"] = serde_json::json!([1, 0]);
+    assert!(profiles::decode_backup(&legacy.to_string(), &m.state.current.flags).is_err());
+}
+
+#[test]
+fn background_install_does_not_redirect_or_overwrite_another_page() {
+    let mut app = demo_app();
+    app.page = Page::Updates;
+    app.busy = Some(Job::UpdateAll {
+        keys: app.keys(),
+        apps: Some(crate::winget::Options::default()),
+    });
+    let _ = app.update(Message::Go(Page::Diagnostics));
+    let _ = app.update(Message::Request(Job::Overview));
+    assert!(matches!(app.busy, Some(Job::UpdateAll { .. })));
+    let _ = app.update(Message::Close);
+    assert!(app.busy.is_some());
+    let _ = app.update(Message::Completed(ResultSet::default().into()));
+    assert_eq!(app.page, Page::Diagnostics);
+    assert!(!app.last.contains_key(&Page::Diagnostics));
+    assert!(app.last.contains_key(&Page::Updates));
+    assert!(app.notice.is_some());
+}
+
+#[test]
+fn one_unchecked_app_stays_out_of_a_large_cross_tab_selection() {
+    let mut app = demo_app();
+    app.page = Page::Updates;
+    let preview = app.applications.as_mut().unwrap();
+    let base = preview.packages[0].clone();
+    preview.packages = (0..71)
+        .map(|i| crate::winget::Package {
+            name: format!("Application {i}"),
+            id: format!("Test.Example{i}"),
+            ..base.clone()
+        })
+        .collect();
+    let omitted = preview.packages[22].key();
+    let _ = app.update(Message::SelectGroup("Affichage", true));
+    let _ = app.update(Message::Category(Category::Apps));
+    let _ = app.update(Message::SelectAll);
+    assert_eq!(app.selected_apps.len(), 71);
+    let _ = app.update(Message::SelectPackage(omitted.clone(), false));
+    let _ = app.update(Message::SearchUpdates("Example21".into()));
+    let _ = app.update(Message::SelectAll);
+    let _ = app.update(Message::Category(Category::Windows));
+    let _ = app.update(Message::SelectAll);
+    let _ = app.update(Message::InstallSelected);
+    let Some(Job::UpdateSelected { keys, packages }) = &app.confirmation else {
+        panic!("missing manual confirmation")
+    };
+    assert_eq!(keys.len(), 2);
+    assert_eq!(packages.len(), 70);
+    assert!(!packages.iter().any(|p| p.key() == omitted));
+    assert!(
+        packages
+            .iter()
+            .all(|p| !p.args().unwrap().contains(&"--all"))
+    );
+    assert!(app.needs_license());
+    let _ = app.update(Message::Consent(true));
+    app.applications.as_mut().unwrap().packages[0].available = "99".into();
+    let _ = app.update(Message::Confirm);
+    assert!(app.busy.is_none() && app.notice.is_some());
+}
+
+#[test]
+fn interactive_wua_offers_are_eligible_for_quiet_attempt_but_not_firmware() {
+    let mut app = demo_app();
+    let offers = app.offers.as_mut().unwrap();
+    let first = offers[0].key();
+    for offer in offers.iter_mut() {
+        offer.interactive = true;
+    }
+    assert_ne!(first, offers[0].key());
+    assert_eq!(app.automatic_keys().len(), 3);
+    assert!(app.offers.as_ref().unwrap()[2].blocked().is_some());
 }

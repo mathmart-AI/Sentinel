@@ -10,12 +10,15 @@ mod components;
 mod dates;
 mod diagnostics;
 mod disks;
+mod drivers;
 mod health;
 mod history;
 mod model;
+mod packages;
 mod preferences;
 mod profiles;
 mod protocol;
+mod release;
 mod security;
 #[cfg(test)]
 mod tests;
@@ -28,6 +31,9 @@ mod winget;
 enum Destination {
     Defender,
     Reports,
+    Downloads,
+    NvidiaLicense,
+    IntelLicense,
     Startup,
     EventViewer,
     DeviceManager,

@@ -3,7 +3,7 @@
 use super::{err, known_folder, system_dir, trust, updates};
 use crate::{
     model::{Level, Progress, ResultSet},
-    winget::{self, Options, Preview},
+    winget::{self, Options, Package, Preview},
 };
 use ::windows::{
     Win32::{
@@ -105,7 +105,7 @@ fn invoke(args: &[&str], preview: bool) -> Result<(Option<i32>, String), String>
     let mut bytes = Vec::new();
     if let Some(mut output) = child.stdout.take() {
         let read = (&mut output)
-            .take(256 * 1024)
+            .take(2 * 1024 * 1024)
             .read_to_end(&mut bytes)
             .and_then(|_| std::io::copy(&mut output, &mut std::io::sink()));
         if let Err(e) = read {
@@ -136,14 +136,25 @@ pub(super) fn search(out: &mut ResultSet, progress: &Progress) -> Result<(), Str
     progress(format!("Applications · recherche WinGet {version}"));
     let (code, text) = invoke(&Options::default().args(false), true)?;
     let (mut status, _) = winget::outcome(code, false);
-    let mut packages = winget::rows(&text);
-    if winget::needs_agreement(code) && packages.is_empty() {
+    let mut packages = winget::rows(&text, None);
+    if (winget::needs_agreement(code) || code == Some(0))
+        && (packages.is_empty()
+            || packages
+                .iter()
+                .any(|p| p.source.is_empty() || p.id.contains('…')))
+    {
         progress("Applications · aperçu de la source winget sans accord automatique".into());
         match invoke(&Options::default().community_preview(), true) {
             Ok((fallback, text)) => {
                 if fallback == Some(0) {
-                    packages = winget::rows(&text);
-                    status.detail.push_str(" Aperçu limité à la source winget.");
+                    let extra = winget::rows(&text, Some("winget"));
+                    if !extra.is_empty() {
+                        packages.retain(|p| p.source != "winget" && !p.source.is_empty());
+                        packages.extend(extra);
+                        status
+                            .detail
+                            .push_str(" Source winget interrogée séparément.");
+                    }
                 }
                 status.detail.push_str(&format!(
                     " Source winget : {}.",
@@ -156,12 +167,50 @@ pub(super) fn search(out: &mut ResultSet, progress: &Progress) -> Result<(), Str
         }
     }
     let can_upgrade = winget::can_upgrade(code);
+    if can_upgrade && (packages.is_empty() || packages.iter().any(|p| !p.is_exact())) {
+        progress("Applications · vérification des identifiants complets".into());
+        if let Ok((Some(0), text)) = invoke(
+            &[
+                "list",
+                "--upgrade-available",
+                "--include-unknown",
+                "--include-pinned",
+                "--details",
+                "--source",
+                "winget",
+                "--disable-interactivity",
+            ],
+            true,
+        ) {
+            winget::complete(&mut packages, winget::detailed(&text));
+        }
+    }
+    let count = packages.len();
+    progress(format!("Applications · {count} lignes WinGet reconnues"));
+    status
+        .detail
+        .push_str(&format!(" {count} lignes détectées."));
+    if count == 0 && can_upgrade {
+        status
+            .detail
+            .push_str(" Liste vide ou illisible. Le lot complet reste disponible.");
+    }
     out.push(
         Level::Info,
         "WinGet",
         format!("{version} · aperçu avant installation. Les sources peuvent changer."),
     );
     out.findings.push(status.clone());
+    for package in packages.iter().filter(|p| p.is_exact()).take(200) {
+        out.push(
+            Level::Info,
+            format!("Application · {}", package.id),
+            format!(
+                "{} · {} → {}",
+                package.source, package.current, package.available
+            ),
+        );
+    }
     out.applications = Some(Preview {
         version,
         packages,
@@ -200,6 +249,65 @@ pub(super) fn upgrade(
     let (status, restart) = winget::outcome(code, true);
     out.restart |= restart;
     out.findings.push(status);
+    out.restart |= updates::pending()?;
+    Ok(())
+}
+
+// A manual selection is never translated to "upgrade --all". Re-query once,
+// skip stale/ambiguous targets, keep unrelated apps going after an installer
+// error and stop at the reboot boundary.
+pub(super) fn selected(
+    packages: &[Package],
+    out: &mut ResultSet,
+    progress: &Progress,
+) -> Result<(), String> {
+    if unsafe { IsUserAnAdmin().as_bool() } {
+        return Err("Ouvrez Sentinel depuis le menu Démarrer, sans élévation manuelle.".into());
+    }
+    let mut check = ResultSet::default();
+    search(&mut check, progress)?;
+    let preview = check.applications.ok_or("Catalogue WinGet indisponible.")?;
+    for (i, p) in packages.iter().enumerate() {
+        if updates::pending()? || out.restart {
+            out.restart = true;
+            out.push(
+                Level::Warning,
+                "Applications différées",
+                format!("{} restantes · redémarrage nécessaire.", packages.len() - i),
+            );
+            break;
+        }
+        let label = format!("{} · {}", p.name, p.id);
+        if !preview.contains(p) {
+            out.push(
+                Level::Warning,
+                label,
+                "Offre absente, modifiée ou ambiguë. Refaites une recherche.",
+            );
+            continue;
+        }
+        let args = p
+            .args()
+            .ok_or("Identifiant ou version WinGet non vérifiable.")?;
+        progress(format!(
+            "{}/{} · Mise à jour de {}",
+            i + 1,
+            packages.len(),
+            p.name
+        ));
+        match invoke(&args, false) {
+            Ok((code, _)) => {
+                let (status, restart) = winget::outcome(code, true);
+                out.push(
+                    status.level,
+                    label,
+                    format!("{} → {} · {}", p.current, p.available, status.detail),
+                );
+                out.restart |= restart;
+            }
+            Err(e) => out.error(label, e),
+        }
+    }
     out.restart |= updates::pending()?;
     Ok(())
 }
