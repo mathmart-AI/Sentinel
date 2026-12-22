@@ -1,11 +1,13 @@
 # Sentinel Maintenance 5.1
 
+**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/maintenance-AI/releases/download/v5.1.0/Sentinel-Setup-5.1.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/maintenance-AI/releases/download/v5.1.0/Sentinel-5.1.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/maintenance-AI/releases/download/v5.1.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/maintenance-AI/releases/latest)
+
 Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser la v5.
 
 ## Sur le PC Windows
 
-1. Récupérez `Sentinel-Setup-5.1.0-x64.exe` et `SHA256SUMS.txt` depuis le poste de compilation ou le dernier test réussi de la branche `main` dans [Actions → Validation manuelle de Sentinel](https://github.com/mathmart-AI/maintenance-AI/actions/workflows/validation-windows.yml). Sur GitHub, connectez-vous, ouvrez le test, téléchargez **Sentinel-Windows-x64** dans *Artifacts* et extrayez le ZIP. Les artefacts de test sont conservés sept jours. Le bouton *Code → Download ZIP* ne récupère que les sources.
-2. Cette compilation de test **n’est pas signée**. Dans PowerShell, depuis le dossier des deux fichiers, comparez `Get-FileHash .\Sentinel-Setup-5.1.0-x64.exe -Algorithm SHA256` à la somme du fichier et à l’empreinte affichée par l’étape de compilation du test choisi. L’empreinte vérifie le contenu, pas l’identité de l’éditeur. N’exécutez pas un fichier d’origine incertaine et ne désactivez aucune protection Windows.
+1. Téléchargez **Sentinel-Setup-5.1.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v5.1.0](https://github.com/mathmart-AI/maintenance-AI/releases/tag/v5.1.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
+2. L’installateur **n’est pas signé**. Depuis le dossier du fichier, utilisez PowerShell : `Get-FileHash .\Sentinel-Setup-5.1.0-x64.exe -Algorithm SHA256`. Comparez le résultat à l’empreinte publiée pour le fichier `.exe`. L’empreinte vérifie le contenu, pas l’identité de l’éditeur. N’exécutez pas un fichier d’origine incertaine et ne désactivez aucune protection Windows.
 3. Double-cliquez sur le fichier et autorisez l’installation pour le PC. Ouvrez ensuite **Sentinel Maintenance** depuis le menu Démarrer ou le Bureau. L’installation ne lance aucun nettoyage, aucune mise à jour ni optimisation.
 4. Commencez par **Diagnostics → Diagnostic complet**. Autorisez la lecture administrateur si vous souhaitez continuer. Le rapport est enregistré localement, sans modification des réglages. **Lancer le bilan** sur l’accueil donne un résumé plus rapide avec l’inventaire et les indices.
 5. Pour chercher des virus, ouvrez **Sécurité → Lancer l’analyse rapide**. Pour les pilotes, ouvrez **Mises à jour → Rechercher en ligne**. Ces opérations sont distinctes du diagnostic.
