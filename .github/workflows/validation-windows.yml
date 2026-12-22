@@ -1,0 +1,114 @@
+name: Validation manuelle de Sentinel
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Contrats v4 avec Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($check in 'StaticValidation','CoreSelfTest','CleanupSelfTest','GamingSelfTest') {
+            powershell.exe -NoProfile -NonInteractive -File ".\tests\Invoke-$check.ps1"
+            if ($LASTEXITCODE -ne 0) { throw "$check failed" }
+          }
+      - name: Dashboard local v4
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts --no-audit
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run audit
+
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Environnement x64
+        run: |
+          rustc --version --verbose
+          git rev-parse HEAD
+          if (-not (Test-Path Cargo.toml)) { throw 'Select a revision with the Rust application' }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
+          }
+          Get-Command 7z
+      - name: Format et Clippy
+        run: |
+          cargo fmt --all -- --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests natifs et rendu logiciel
+        run: cargo test --locked
+      - name: Inventaire, journaux et plans Windows en lecture seule
+        run: |
+          cargo test --locked windows::tests::live_overview -- --exact --ignored --nocapture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked windows::tests::live_profiles -- --exact --ignored
+      - name: Compiler, extraire et comparer le contenu de l’installateur
+        run: python installer/package.py --verify
+      - name: Installation, fenêtre native et désinstallation sur machine jetable
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:ProgramFiles 'Sentinel Maintenance'
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SentinelMaintenance'
+          if ((Test-Path $root) -or (Test-Path $key)) { throw 'Existing installation' }
+          $file = Get-ChildItem dist -Filter 'Sentinel-Setup-*-x64.exe'
+          if ($file.Count -ne 1) { throw 'Expected a single installer' }
+          if ((Get-FileHash $file.FullName).Hash -ne (Get-Content dist/SHA256SUMS.txt).Split(' ')[0]) {
+            throw 'Invalid installer checksum'
+          }
+          $setup = Start-Process $file.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw 'Installation failed' }
+          $app = Join-Path $root 'Sentinel.exe'
+          if ((Get-ItemProperty $key).InstallLocation -ne $root) { throw 'Incorrect installation path' }
+          if ((Get-FileHash $app).Hash -ne (Get-FileHash 'target/x86_64-pc-windows-msvc/release/Sentinel.exe').Hash) {
+            throw 'Invalid installed executable'
+          }
+          $p = Start-Process $app -PassThru
+          try {
+            for ($n = 0; $n -lt 60 -and -not $p.HasExited; $n++) {
+              $p.Refresh()
+              if ($p.MainWindowTitle -like 'Sentinel*Maintenance Windows*') { break }
+              Start-Sleep -Milliseconds 500
+            }
+            if ($p.HasExited -or $p.MainWindowTitle -notlike 'Sentinel*Maintenance Windows*' -or -not $p.Responding) {
+              throw 'Native window unavailable'
+            }
+            Write-Host "Verified: $($p.MainWindowTitle)"
+            if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Window did not close' }
+            if ($p.ExitCode -ne 0) { throw 'Unexpected application exit' }
+          } finally {
+            if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
+            $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
+            if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
+          }
+      - name: Conserver l’installateur de test et son empreinte
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sentinel-Windows-x64
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            dist/Sentinel-Setup-*-x64.exe
+            dist/SHA256SUMS.txt
