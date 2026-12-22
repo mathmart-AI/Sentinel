@@ -57,7 +57,7 @@ fn summary(context: &Event, event: &Event) -> Result<Record, String> {
                 .take(80)
                 .collect(),
             id: id.Anonymous.UInt16Val,
-            critical: level.Anonymous.ByteVal == 1,
+            level: level.Anonymous.ByteVal,
             when: time::OffsetDateTime::from_unix_timestamp_nanos(ticks * 100).map_err(err)?,
         })
     }
@@ -97,6 +97,16 @@ fn read(channel: Channel, filter: &str, limit: usize) -> Result<Vec<Record>, Str
 }
 
 pub(super) fn storage_clearance() -> Result<(), String> {
+    #[cfg(test)]
+    {
+        let sample = read(Channel::System, "EventID=98", 32)?;
+        let ntfs = sample
+            .iter()
+            .filter(|row| row.provider.eq_ignore_ascii_case("Microsoft-Windows-Ntfs"))
+            .map(|row| row.level)
+            .collect::<Vec<_>>();
+        println!("NTFS #98 · niveaux du dernier échantillon : {ntfs:?}");
+    }
     let rows = read(
         Channel::System,
         diagnostics::STORAGE_FILTER,
@@ -123,7 +133,7 @@ pub(super) fn recent(out: &mut ResultSet) -> Result<(), String> {
     let rows = read(Channel::System, "Level=1 or Level=2", 50)?;
     let mut grouped = BTreeMap::<(String, u16), usize>::new();
     let total = rows.len();
-    let critical = rows.iter().filter(|e| e.critical).count();
+    let critical = rows.iter().filter(|e| e.level == 1).count();
     for row in rows {
         *grouped.entry((row.provider, row.id)).or_default() += 1;
     }

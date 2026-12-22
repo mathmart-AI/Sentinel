@@ -99,12 +99,60 @@ impl Device {
         match (self.problem, self.signed) {
             (Some(28), _) => "Pilote absent · code 28".into(),
             (Some(22), _) => "Désactivé · code 22".into(),
-            (Some(n), _) if n != 0 => format!("Erreur Windows {n}"),
+            (Some(n), _) if n != 0 => format!("Code {n}"),
             (_, Some(false)) => "Signature à vérifier".into(),
             (None, _) => "État inconnu".into(),
             (_, Some(true)) => "Signé".into(),
             _ => "Signature inconnue".into(),
         }
+    }
+
+    pub fn guidance(&self) -> Option<&'static str> {
+        Some(match self.problem {
+            Some(10) => {
+                "Démarrage impossible. Vérifiez la connexion et les pilotes proposés par Windows ou le fabricant."
+            }
+            Some(12) => {
+                "Ressources insuffisantes ou en conflit. Consultez les propriétés du périphérique avant tout changement."
+            }
+            Some(14) => {
+                "Un redémarrage est nécessaire. Enregistrez votre travail puis actualisez l’inventaire après redémarrage."
+            }
+            Some(18 | 28) => {
+                "Pilote absent ou à réinstaller. Consultez les mises à jour facultatives, puis le support du fabricant du PC."
+            }
+            Some(19) => {
+                "Configuration incomplète ou endommagée. Examinez les changements récents. Ne supprimez pas de clés de registre."
+            }
+            Some(22) => {
+                "Ce choix peut être volontaire. Vérifiez si vous utilisez cet appareil avant de le réactiver."
+            }
+            Some(31 | 37 | 39) => {
+                "Windows ne peut pas charger ou démarrer le pilote. Vérifiez sa compatibilité et les mises à jour récentes."
+            }
+            Some(32) => {
+                "Un service ou pilote requis est désactivé. Vérifiez sa configuration avec le fabricant."
+            }
+            Some(43) => {
+                "Windows a arrêté ce périphérique. Contrôlez sa connexion et sa stabilité ; un pilote n’est pas la seule cause possible."
+            }
+            Some(45) => {
+                "Appareil non connecté. Rebranchez-le si besoin puis actualisez l’inventaire."
+            }
+            Some(48) => {
+                "Pilote bloqué pour incompatibilité connue. Recherchez une version compatible auprès du fabricant."
+            }
+            Some(52) => {
+                "Signature non vérifiable par Windows. Demandez un pilote signé sans désactiver les contrôles de signature."
+            }
+            _ if self.signed == Some(false) => {
+                "Signature non confirmée. Vérifiez la provenance du pilote dans Windows."
+            }
+            Some(code) if code != 0 => {
+                "Consultez l’état détaillé dans les propriétés du périphérique."
+            }
+            _ => return None,
+        })
     }
 
     pub fn matches(&self, query: &str) -> bool {
@@ -119,6 +167,7 @@ impl Device {
             ]
             .iter()
             .any(|s| s.to_lowercase().contains(&q))
+            || self.status().to_lowercase().contains(&q)
     }
 }
 
@@ -352,6 +401,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn device_guidance_distinguishes_hardware_state_and_driver_problems() {
+        let mut d = Device::default();
+        assert!(d.guidance().is_none());
+        for code in [
+            10, 12, 14, 18, 19, 22, 28, 31, 32, 37, 39, 43, 45, 48, 52, 999,
+        ] {
+            d.problem = Some(code);
+            assert!(d.needs_attention() && d.guidance().is_some());
+            assert!(d.matches(&format!("code {code}")));
+        }
+        d.problem = Some(22);
+        assert!(d.guidance().unwrap().contains("volontaire"));
+        assert!(!d.matches("code 28"));
+        d.problem = Some(0);
+        assert!(d.guidance().is_none());
+        d.signed = Some(false);
+        assert!(d.guidance().unwrap().contains("Signature"));
+    }
     #[test]
     fn rejects_changed_metadata_or_license_before_download() {
         let orig = driver();

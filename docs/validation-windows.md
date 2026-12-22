@@ -12,12 +12,15 @@ Cette procédure sépare les essais de lecture des opérations qui modifient un 
 6. Dans **Sécurité**, vérifiez les dates et le mode de Defender. Lancez la demande d’audit avancé, puis refusez l’UAC. Vérifiez le message d’annulation. Recommencez en autorisant uniquement cet audit en lecture seule. Les politiques d’entreprise ou une autre solution antivirus peuvent restreindre le résultat.
 7. Dans **Mises à jour**, lancez une recherche en ligne. Comparez les résultats à Windows Update, y compris les mises à jour facultatives. Des écarts sont possibles selon la source et les politiques. Aucun paquet ne doit être coché au départ. Vérifiez la sélection, la confirmation et l’annulation sans installer.
 8. Dans **Entretien**, lancez uniquement l’estimation. Testez les catégories et annulez la confirmation. Vérifiez l’historique et l’ouverture du dossier de rapports.
+9. Dans **Diagnostics**, lancez le **Diagnostic complet**. Décochez **À examiner**, cherchez une clé puis un numéro d’événement. Comparez au moins un groupe avec le journal correspondant (source, numéro, heure et fréquence). Une détection passée ne doit pas être présentée comme une infection active. Vérifiez les [limites de lecture](diagnostics.md). Un compte standard et un autre compte administrateur pour l’UAC permettent de contrôler que les préférences affichées sont bien celles de l’utilisateur initial.
+10. Dans **Entretien**, analysez le magasin de composants sans demander son nettoyage. Comparez la recommandation et le nombre de paquets à DISM. Vérifiez séparément le diagnostic de fragmentation et l’unité affichée selon le fournisseur. Pas de défragmentation, de TRIM ou de réparation pendant ces lectures.
 
 ## Essais avec modifications, sur machine dédiée
 
 Utilisez une sauvegarde indépendante et un compte de test. Pour une VM, créez un instantané au préalable. Un PC physique est préférable pour vérifier les pilotes, la batterie et les changements de plan d’alimentation. Ne lancez pas la v4 en parallèle.
 
 - **Profils**. Notez le plan actuel et les quatre valeurs du profil (voir `src/windows/optimization.rs`). Appliquez Jeu, Jeu + capture, Autonomie, puis Restaurer. Vérifiez le retour exact au point de départ. Répétez en modifiant un réglage depuis Windows entre les essais. Aucun conflit ne doit être écrasé silencieusement.
+- **Préférences du compte**. Dans **Diagnostics → Vérifier le registre**, ouvrez le volet de préférences. Comparez les valeurs avant et après, annulez, puis testez une correction à la fois sur un compte jetable. Vérifiez la restauration après redémarrage de l’application, y compris si la valeur était absente. Ne pas utiliser un compte soumis à une stratégie d’entreprise.
 - **Antivirus**. Avec Defender actif, lancez une analyse rapide. Comparez l’heure de fin et l’historique à Sécurité Windows. L’état inconnu, une erreur ou une analyse inachevée ne doivent pas être interprétés comme une absence de menaces. Aucune introduction de fichier malveillant n’est nécessaire.
 - **Windows Update**. Vérifiez d’abord une seule mise à jour logicielle éligible. Pour un pilote, contrôlez la protection du système et vérifiez que le point récent est listé. Notez la version avant et après. Vérifiez les mises à jour différées en cas de redémarrage. Évitez les pilotes d’affichage ou de réseau sur une session distante.
 - **Nettoyage**. Utilisez un compte jetable et des fichiers sans valeur. Vérifiez les catégories décochées, les fichiers de moins de sept jours, les fichiers modifiés après estimation et les fichiers verrouillés. Ne confirmez pas sur un compte contenant des données importantes.
@@ -26,27 +29,39 @@ Utilisez une sauvegarde indépendante et un compte de test. Pour une VM, créez 
 
 ## Tests avec les sources sur Windows
 
-Les tests classiques utilisent des données fictives et des dossiers temporaires. Les tests Windows supplémentaires vérifient la connexion locale entre processus et le refus d’un fichier non signé. Les tests `live_` sont désactivés par défaut. Ils lisent les fournisseurs du PC. Seul `live_catalog` demande une recherche en ligne. Aucun n’installe de pilote, ne lance d’analyse, ne modifie les profils ni ne crée de point de restauration.
+Les tests classiques utilisent des données fictives et des dossiers temporaires. Sous Windows, ils vérifient aussi la connexion locale entre processus, le refus d’un fichier non signé et l’aller-retour des deux préférences dans une sous-clé de test unique, supprimée à la fin, sans changer les réglages réels. Les tests `live_` sont désactivés par défaut. Utilisez une VM jetable avec droits administrateur pour les commandes supplémentaires. Seul `live_catalog` demande une recherche Windows Update en ligne. Aucun de ces tests n’installe de pilote, ne lance de scan antivirus, ne nettoie un volume, ne répare Windows, ne modifie les profils ni ne crée de point de restauration.
 
 ```powershell
 cargo test --locked
 cargo test --locked live_overview -- --ignored --nocapture
 cargo test --locked live_profiles -- --ignored --nocapture
+cargo test --locked live_diagnostics -- --ignored --nocapture
+cargo test --locked live_component_analysis -- --ignored --nocapture
+cargo test --locked live_volume_analysis -- --ignored --nocapture
 cargo test --locked live_catalog -- --ignored --nocapture
 cargo test --locked live_defender -- --ignored --nocapture
 ```
 
 Le dernier contrôle suppose un Defender actif, lisible par le compte utilisé. Pour un signalement, relevez l’action, l’heure, le code Windows et le titre du contrôle. Relisez et expurgez les rapports avant de les transmettre.
 
+## Validation dans le cloud
+
+Le [workflow Windows](../.github/workflows/validation-windows.yml) est manuel, sans publication de version. On peut le déclencher depuis l’onglet Actions sur la révision à vérifier ou avec `gh workflow run validation-windows.yml --ref main`. Vérifiez toujours le commit associé à l’exécution.
+
+- Les deux tâches utilisent des VM Windows Server 2025 x64 jetables. La compatibilité v4 vérifie PowerShell 5.1, le dashboard et les dépendances npm. La tâche native vérifie Rust, les fournisseurs Windows et les requêtes de lecture. DISM peut différer son analyse si Windows demande un redémarrage.
+- La tâche native compile en MSVC, vérifie le contenu de l’installateur, installe silencieusement sur la VM, compare les exécutables, contrôle la présence et la réactivité de la fenêtre, la ferme puis désinstalle. L’artefact de test `Sentinel-Windows-x64` contient uniquement l’installateur et son empreinte, pendant sept jours.
+- Les tests sur Linux (Codex Cloud) ou macOS vérifient la logique portable et les rendus simulés. Ils ne remplacent ni les API Windows ni un test sur un Windows 10/11 avec un vrai GPU. L’acceptation ou le refus interactif de l’UAC et les opérations de maintenance avec modification restent à tester manuellement sur un compte dédié.
+
 ## Dépendances et livraison
 
 Audit du 22 décembre 2026 avec `cargo audit` sur le fichier verrouillé, cible x86_64 Windows. Vérifiez à nouveau les avis avant toute diffusion. L’audit signale trois avertissements pour cette résolution.
 
 - [RUSTSEC-2026-0206](https://rustsec.org/advisories/RUSTSEC-2026-0206.html) et [RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192.html) concernent `rustybuzz` et `ttf-parser`, dépendances indirectes non maintenues du rendu graphique. Les SVG utilisés sont intégrés dans le binaire. Surveillez les futures mises à jour d’iced, des bibliothèques de polices et de resvg.
-- [RUSTSEC-2026-0253](https://rustsec.org/advisories/RUSTSEC-2026-0253.html) concerne `lru` 0.16.4. Présent dans le verrou via le moteur de rendu WGPU optionnel, il n’apparaît pas dans l’arbre compilé pour la cible Windows GNU. Le rendu logiciel tiny-skia est utilisé. Réévaluez cet avis en cas de changement de fonctionnalités.
+- [RUSTSEC-2026-0253](https://rustsec.org/advisories/RUSTSEC-2026-0253.html) concerne `lru` 0.16.4. Présent dans le verrou via le moteur de rendu WGPU optionnel, il n’apparaît pas dans les dépendances de compilation et d’exécution pour les cibles Windows x64 GNU et MSVC. Le rendu logiciel tiny-skia est utilisé. Réévaluez cet avis en cas de changement de fonctionnalités.
 
 ```sh
 cargo audit --target-os windows --target-arch x86_64
+cargo tree --locked --target x86_64-pc-windows-msvc --edges normal,build -i lru
 cargo tree --locked --target x86_64-pc-windows-gnu --edges normal -i lru
 cargo tree --locked --target x86_64-pc-windows-gnu --edges normal -i rustybuzz
 cargo tree --locked --target x86_64-pc-windows-gnu --edges normal -i ttf-parser

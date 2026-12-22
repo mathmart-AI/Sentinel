@@ -605,7 +605,11 @@ fn devices(app: &App) -> View<'_> {
         ),
         row![
             go("Actualiser", Message::Request(Job::Inventory)),
-            light("Chercher des mises à jour", Message::Go(Page::Updates))
+            light("Mises à jour", Message::Go(Page::Updates)),
+            light(
+                "Gestionnaire de périphériques",
+                Message::Open(Destination::DeviceManager)
+            )
         ]
         .spacing(10)
     ]
@@ -639,7 +643,7 @@ fn devices(app: &App) -> View<'_> {
         body = body
             .push(
                 row![
-                    text_input("Composant, fabricant, version ou INF…", &app.filter)
+                    text_input("Composant, fabricant, version, INF ou code…", &app.filter)
                         .padding(10)
                         .size(14)
                         .on_input(Message::Filter),
@@ -686,11 +690,15 @@ fn devices(app: &App) -> View<'_> {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join("   ·   ");
+            let mut description = column![label(&*device.name), note(details)]
+                .spacing(6)
+                .width(Fill);
+            if let Some(guidance) = device.guidance() {
+                description = description.push(note(guidance));
+            }
             body = body.push(card(
                 row![
-                    column![label(&*device.name), note(details)]
-                        .spacing(6)
-                        .width(Fill),
+                    description,
                     badge(
                         device.status(),
                         if device.needs_attention() {

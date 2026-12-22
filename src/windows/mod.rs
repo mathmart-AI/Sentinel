@@ -113,26 +113,23 @@ fn system_dir() -> Result<PathBuf, String> {
 
 pub fn open(target: crate::Destination) -> Result<(), String> {
     use crate::Destination::*;
-    if matches!(target, EventViewer | Reliability) {
-        let system = system_dir()?;
-        let (name, arg) = if target == Reliability {
-            ("perfmon.exe", "/rel")
-        } else {
-            ("mmc.exe", "eventvwr.msc")
-        };
-        std::process::Command::new(system.join(name))
-            .current_dir(&system)
-            .arg(if target == EventViewer {
-                system.join(arg)
-            } else {
-                PathBuf::from(arg)
-            })
-            .spawn()
-            .map_err(err)?;
-        return Ok(());
-    }
     let path = match target {
-        EventViewer | Reliability => unreachable!(),
+        EventViewer | DeviceManager | Reliability => {
+            let system = system_dir()?;
+            let (name, arg) = if target == Reliability {
+                ("perfmon.exe", PathBuf::from("/rel"))
+            } else if target == DeviceManager {
+                ("mmc.exe", system.join("devmgmt.msc"))
+            } else {
+                ("mmc.exe", system.join("eventvwr.msc"))
+            };
+            std::process::Command::new(system.join(name))
+                .current_dir(&system)
+                .arg(arg)
+                .spawn()
+                .map_err(err)?;
+            return Ok(());
+        }
         Defender => "windowsdefender://threat".to_string(),
         Updates => "ms-settings:windowsupdate".into(),
         Startup => "ms-settings:startupapps".into(),

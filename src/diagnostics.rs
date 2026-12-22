@@ -57,7 +57,7 @@ impl Channel {
 pub struct Record {
     pub provider: String,
     pub id: u16,
-    pub critical: bool,
+    pub level: u8,
     pub when: OffsetDateTime,
 }
 
@@ -72,10 +72,16 @@ pub const LIMIT: usize = 256;
 
 // Query these IDs separately: a busy System log could otherwise push a
 // serious disk warning out of the general 256-event sample.
-pub const STORAGE_FILTER: &str = "EventID=7 or EventID=55 or EventID=98 or EventID=140";
+pub const STORAGE_FILTER: &str =
+    "(Level=1 or Level=2 or Level=3) and (EventID=7 or EventID=55 or EventID=98 or EventID=140)";
 
 pub fn storage_clearance(events: &[Record]) -> Result<(), String> {
     for event in events {
+        // NTFS 98 also describes *healthy* volumes at the information level.
+        // Never block a disk on the source/ID pair alone.
+        if !matches!(event.level, 1..=3) {
+            continue;
+        }
         if matches!(
             advice(Channel::System, &event.provider, event.id, 1),
             Some((Level::Critical, _, FollowUp::Maintenance))
@@ -131,7 +137,7 @@ pub fn summarize(channel: Channel, records: &[Record], out: &mut ResultSet) {
     for record in records.iter().take(LIMIT) {
         let group = groups.entry((&record.provider, record.id)).or_default();
         group.count += 1;
-        group.urgent |= record.critical;
+        group.urgent |= record.level == 1;
         group.latest = Some(group.latest.map_or(record.when, |dt| dt.max(record.when)));
     }
     let mut rows = Vec::new();
@@ -203,12 +209,17 @@ mod tests {
         Record {
             provider: provider.into(),
             id,
-            critical: false,
+            level: 2,
             when: OffsetDateTime::UNIX_EPOCH,
         }
     }
     #[test]
     fn storage_gate_filters_by_provider_and_refuses_incomplete_evidence() {
+        for level in 0..=5 {
+            let mut ntfs = record("Microsoft-Windows-Ntfs", 98);
+            ntfs.level = level;
+            assert_eq!(storage_clearance(&[ntfs]).is_err(), matches!(level, 1..=3));
+        }
         let unrelated = record("Application", 7);
         assert!(storage_clearance(&[]).is_ok());
         assert!(storage_clearance(std::slice::from_ref(&unrelated)).is_ok());

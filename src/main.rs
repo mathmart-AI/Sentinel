@@ -30,6 +30,7 @@ enum Destination {
     Reports,
     Startup,
     EventViewer,
+    DeviceManager,
     Reliability,
     Support(catalog::Manufacturer),
 }

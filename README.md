@@ -1,18 +1,30 @@
-# Sentinel Maintenance 5
+# Sentinel Maintenance 5.1
 
 Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser la v5.
 
 ## Sur le PC Windows
 
-1. Copiez le fichier `dist/Sentinel-Setup-5.1.0-x64.exe` produit sur le poste de compilation. L’installateur est autonome, aucun ZIP Sentinel à décompresser. Le dossier `dist/` est local et ignoré par Git. Une copie des sources ne contient pas l’installateur.
-2. Vérifiez le fichier avant de l’exécuter. Cette compilation de test **n’est pas signée**. Comparez l’empreinte obtenue avec `Get-FileHash .\Sentinel-Setup-5.1.0-x64.exe -Algorithm SHA256` à celle de `dist/SHA256SUMS.txt` sur le poste de compilation. N’exécutez pas un fichier d’origine incertaine et ne désactivez aucune protection Windows.
+1. Récupérez `Sentinel-Setup-5.1.0-x64.exe` et `SHA256SUMS.txt` depuis le poste de compilation ou le dernier test réussi de la branche `main` dans [Actions → Validation manuelle de Sentinel](https://github.com/mathmart-AI/maintenance-AI/actions/workflows/validation-windows.yml). Sur GitHub, connectez-vous, ouvrez le test, téléchargez **Sentinel-Windows-x64** dans *Artifacts* et extrayez le ZIP. Les artefacts de test sont conservés sept jours. Le bouton *Code → Download ZIP* ne récupère que les sources.
+2. Cette compilation de test **n’est pas signée**. Dans PowerShell, depuis le dossier des deux fichiers, comparez `Get-FileHash .\Sentinel-Setup-5.1.0-x64.exe -Algorithm SHA256` à la somme du fichier et à l’empreinte affichée par l’étape de compilation du test choisi. L’empreinte vérifie le contenu, pas l’identité de l’éditeur. N’exécutez pas un fichier d’origine incertaine et ne désactivez aucune protection Windows.
 3. Double-cliquez sur le fichier et autorisez l’installation pour le PC. Ouvrez ensuite **Sentinel Maintenance** depuis le menu Démarrer ou le Bureau. L’installation ne lance aucun nettoyage, aucune mise à jour ni optimisation.
-4. Cliquez sur **Lancer le bilan**. Pour chercher des virus, ouvrez **Sécurité → Lancer l’analyse rapide**. Pour les pilotes, ouvrez **Mises à jour → Rechercher en ligne**. Ces opérations sont distinctes.
-5. Pour jouer, ouvrez **Profils**, comparez les colonnes *Actuel* et *Après*, puis validez le profil voulu. Pour revenir en arrière, utilisez **Restaurer** avec le même compte.
+4. Commencez par **Diagnostics → Diagnostic complet**. Autorisez la lecture administrateur si vous souhaitez continuer. Le rapport est enregistré localement, sans modification des réglages. **Lancer le bilan** sur l’accueil donne un résumé plus rapide avec l’inventaire et les indices.
+5. Pour chercher des virus, ouvrez **Sécurité → Lancer l’analyse rapide**. Pour les pilotes, ouvrez **Mises à jour → Rechercher en ligne**. Ces opérations sont distinctes du diagnostic.
+6. Pour jouer, ouvrez **Profils**, comparez les colonnes *Actuel* et *Après*, puis validez le profil voulu. Pour revenir en arrière, utilisez **Restaurer** avec le même compte.
 
 L’application démarre avec les droits du compte courant. Les opérations sensibles présentent une confirmation puis une demande Windows si nécessaire. Une opération à la fois. Attendez la fin des écritures avant de fermer ou de redémarrer. Sur une machine de travail, respectez les stratégies et les règles de votre organisation.
 
-> Cette version a été compilée pour Windows depuis macOS. Les essais d’installation et les contrôles des fournisseurs Windows sur une machine réelle restent à faire. Voir [la procédure de validation](docs/validation-windows.md).
+> Les essais sur VM Windows Server 2025 x64 couvrent notamment les fournisseurs Windows, l’installation, l’ouverture et la désinstallation. Ils ne remplacent pas un essai du matériel, des pilotes ou des profils sur votre Windows 10 ou 11. Voir [la procédure de validation](docs/validation-windows.md).
+
+## Diagnostics avancés
+
+Le **diagnostic complet** réunit l’audit de sécurité avancé, le registre, les performances, les événements récents et l’état des volumes. Les quatre contrôles ciblés restent disponibles séparément. Le diagnostic ne lance ni mise à jour, ni antivirus, ni réparation.
+
+- **Registre** : 53 valeurs de sécurité et 12 de performance. Les stratégies absentes, illisibles et hors format sont distinguées. Aucune suppression générale de clés. Le volet **Préférences du compte** permet d’afficher les extensions et de désactiver la lecture automatique, avec sauvegarde et restauration séparées.
+- **Sécurité** : contrôles de Defender, des trois profils de pare-feu, du TPM, du chiffrement et des protections Windows. Une ancienne détection n’est pas assimilée à une menace active.
+- **Journaux** : cinq journaux sur sept jours, occurrences regroupées par source et numéro, conseils et raccourcis vers les outils Windows. Aucun effacement.
+- **Performances et disques** : charge CPU, mémoire, fichier d’échange, démarrage, réglages de jeu, alimentation, volumes, fragmentation et compteurs matériels disponibles.
+
+Les résultats à examiner sont prioritaires. Décochez **À examiner** pour tout afficher, ou recherchez un nom, une clé ou un numéro. **Nouveau diagnostic** revient au choix des contrôles sans supprimer le rapport. Voir le [guide des résultats et corrections](docs/diagnostics.md).
 
 ## Ce que couvre le bilan
 
@@ -29,6 +41,8 @@ Sécurité 35 %, fiabilité 25 %, stockage 20 %, performance 20 %. Chaque catég
 ## Pilotes et composants Windows
 
 La page **Matériel** fusionne l’état Plug-and-Play avec les versions, fournisseurs, dates, fichiers INF et indications de signature remontés par Windows. Les appareils en erreur, désactivés ou dont la signature est à vérifier apparaissent en tête. Une donnée absente ne signifie pas automatiquement qu’un pilote manque.
+
+Le filtre accepte aussi un état ou un code, par exemple `code 43`. Sentinel donne des pistes selon [les codes du Gestionnaire de périphériques](https://support.microsoft.com/fr-fr/windows/hardware/drivers/error-codes-in-device-manager-in-windows), dont le [code 52 de signature](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/cm-prob-unsigned-driver). Le raccourci vers le gestionnaire n’active ni ne désinstalle aucun périphérique.
 
 **Mises à jour** utilise [l’agent Windows Update](https://learn.microsoft.com/en-us/windows/win32/api/wuapi/nf-wuapi-iupdatesearcher-search) et la source configurée sur le PC, y compris si elle est gérée par l’entreprise. Consultez les deux onglets avant de confirmer. L’inventaire fonctionne aussi quand la recherche en ligne échoue.
 
@@ -63,13 +77,15 @@ Le journal de profil est enregistré sous `HKCU\Software\SentinelMaintenance\Pro
 
 Dans **Entretien**, estimez d’abord l’espace récupérable et décochez les catégories à conserver. Fermez les navigateurs avant de confirmer. Le nettoyage est définitif, sans corbeille. Il vise les fichiers d’au moins sept jours dans `%LOCALAPPDATA%\Temp` et dans les dossiers `Cache\Cache_Data` des profils par défaut Chrome et Edge. L’estimation est plafonnée à 100 000 fichiers. Les fichiers modifiés, liés, occupés ou inaccessibles sont ignorés lorsque le contrôle échoue. Aucun balayage général du registre, du dossier Téléchargements, des mots de passe ni des cookies.
 
-**Vérifier sans réparer** lance DISM ScanHealth et SFC VerifyOnly. **Réparer Windows** utilise DISM RestoreHealth puis SFC Scannow si possible. **Optimiser le disque** laisse [Windows choisir l’opération adaptée](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/defrag) pour le volume système. **Gérer le démarrage** ouvre les paramètres Windows.
+- **Vérifier le volume** demande [CHKDSK](https://learn.microsoft.com/fr-fr/windows-server/administration/windows-commands/chkdsk) sans option de réparation. **Vérifier sans réparer** lance DISM ScanHealth et SFC VerifyOnly. **Réparer Windows** utilise DISM RestoreHealth puis SFC Scannow si possible.
+- **Analyser les composants** demande à DISM si un nettoyage est recommandé. La suppression des composants remplacés reste une action séparée et irréversible : [elle n’attend pas les 30 jours habituels](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder). L’application n’utilise pas `/ResetBase`.
+- **Analyser la fragmentation** mesure les volumes compatibles. **Optimiser le disque** laisse [Windows choisir l’opération adaptée](https://learn.microsoft.com/fr-fr/windows-server/administration/windows-commands/defrag) au volume système après les contrôles de santé. **Gérer le démarrage** ouvre les paramètres Windows.
 
 ## Historique et désinstallation
 
 Les 30 derniers rapports JSON sont propres au compte, dans `%LOCALAPPDATA%\SentinelMaintenance`. L’estimation et la lecture de profil ne sont pas archivées. Les rapports peuvent contenir des noms de logiciels, de matériels et de menaces, mais pas la liste des chemins à supprimer, l’identifiant machine du journal de profil ni les identifiants Plug-and-Play. Relisez le texte avant de le partager.
 
-Si vous souhaitez annuler les profils, utilisez **Restaurer** sur chaque compte concerné avant de désinstaller. Fermez Sentinel puis retirez-le dans **Paramètres → Applications**. Les données de chaque compte et les modifications de Windows restent en place. La désinstallation ne retire pas les pilotes ou mises à jour déjà installés.
+Pour annuler les réglages, restaurez d’abord les **Profils** et les **Préférences du compte** depuis l’audit du registre, avec chaque compte concerné. Fermez Sentinel puis retirez-le dans **Paramètres → Applications**. Les données de chaque compte et les modifications de Windows restent en place. La désinstallation ne retire pas les pilotes ou mises à jour déjà installés.
 
 ## Compiler et tester
 
