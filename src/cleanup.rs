@@ -101,9 +101,33 @@ pub fn safe_directory(path: &Path) -> io::Result<()> {
 }
 
 #[cfg(windows)]
+fn expected_path(path: &Path) -> io::Result<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::{Win32::Storage::FileSystem::GetLongPathNameW, core::HSTRING};
+    // %TEMP% may use an 8.3 alias for the profile. Expand only the spelling
+    // of the parent, never canonicalize (which would follow a junction).
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("Parent manquant"))?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::other("Nom manquant"))?;
+    let mut buffer = vec![0u16; 32768];
+    let len =
+        unsafe { GetLongPathNameW(&HSTRING::from(parent.as_os_str()), Some(&mut buffer)) } as usize;
+    if len == 0 || len >= buffer.len() {
+        return Err(io::Error::other("Parent non vérifiable"));
+    }
+    let expanded = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..len]));
+    safe_directory(&expanded)?;
+    Ok(expanded.join(name))
+}
+
+#[cfg(windows)]
 fn open_target(path: &Path, delete: bool) -> io::Result<(File, (u64, u64))> {
-    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use std::os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle};
     use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*};
+    let expected = delete.then(|| expected_path(path)).transpose()?;
     let file = OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES.0 | if delete { DELETE.0 } else { 0 })
         .share_mode(if delete {
@@ -126,16 +150,15 @@ fn open_target(path: &Path, delete: bool) -> io::Result<(File, (u64, u64))> {
     {
         return Err(io::Error::other("Fichier protégé ou lié"));
     }
-    if delete {
+    if let Some(expected) = expected {
         // Verify the physical path on the exclusive handle, not a second lookup.
         let mut buf = vec![0u16; 32768];
         let count =
             unsafe { GetFinalPathNameByHandleW(handle, &mut buf, FILE_NAME_NORMALIZED) } as usize;
-        if count == 0
-            || count >= buf.len()
-            || !String::from_utf16_lossy(&buf[..count])
-                .strip_prefix(r"\\?\")
-                .is_some_and(|s| Path::new(s) == path)
+        if count >= buf.len()
+            || !buf[..count]
+                .strip_prefix(&[92, 92, 63, 92])
+                .is_some_and(|s| Path::new(&std::ffi::OsString::from_wide(s)) == expected)
         {
             return Err(io::Error::other("Le chemin a changé"));
         }
@@ -302,9 +325,17 @@ pub fn clean(local: &Path, preview: &Preview, now: SystemTime) -> ResultSet {
     let mut count = 0usize;
     let mut size = 0u64;
     for item in preview.files.iter() {
-        if remove(local, item, now).is_ok() {
-            count += 1;
-            size += item.bytes;
+        match remove(local, item, now) {
+            Ok(()) => {
+                count += 1;
+                size += item.bytes;
+            }
+            Err(error) => {
+                #[cfg(test)]
+                eprintln!("Suppression de la cible de test refusée : {error}");
+                #[cfg(not(test))]
+                let _ = error;
+            }
         }
     }
     let omitted = preview.count() - count;

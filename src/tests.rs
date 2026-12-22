@@ -372,6 +372,38 @@ fn cleanup_only_removes_selected_categories_after_preview() {
 }
 
 #[test]
+#[cfg(windows)]
+fn cleanup_never_removes_open_or_readonly_files() {
+    let (_keep, path) = tmp();
+    let temp = path.join("Temp");
+    fs::create_dir(&temp).unwrap();
+    let file = temp.join("Essai protégé.tmp");
+    fs::write(&file, b"sentinel").unwrap();
+    let later = SystemTime::now() + Duration::from_secs(8 * 86400);
+    let preview = cleanup::preview(&path, later).unwrap();
+    assert_eq!(preview.count(), 1);
+    let lock = fs::File::open(&file).unwrap();
+    assert_eq!(
+        cleanup::clean(&path, &preview, later).level(),
+        Level::Warning
+    );
+    assert!(file.exists());
+    drop(lock);
+    let original = fs::metadata(&file).unwrap().permissions();
+    let mut protected = original.clone();
+    protected.set_readonly(true);
+    fs::set_permissions(&file, protected).unwrap();
+    assert_eq!(
+        cleanup::clean(&path, &preview, later).level(),
+        Level::Warning
+    );
+    assert!(file.exists());
+    fs::set_permissions(&file, original).unwrap();
+    assert_eq!(cleanup::clean(&path, &preview, later).level(), Level::Ok);
+    assert!(!file.exists());
+}
+
+#[test]
 fn cleanup_refuses_hardlinks() {
     let (_keep, path) = tmp();
     fs::create_dir(path.join("Temp")).unwrap();
