@@ -1,0 +1,145 @@
+"""Build the native Windows release and its offline NSIS installer."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "dist"
+VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+
+
+def cargo(*args, env=None):
+    return subprocess.check_output(["cargo", *args], cwd=ROOT, encoding="utf-8", env=env)
+
+
+def build_environment(target):
+    env = os.environ.copy()
+    # Strip local workstation and Cargo cache paths from panic locations.
+    flags = (env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f") if env.get("CARGO_ENCODED_RUSTFLAGS")
+             else env.get("RUSTFLAGS", "").split())
+    cache = Path(env.get("CARGO_HOME", Path.home() / ".cargo")).absolute()
+    flags += [f"--remap-path-prefix={prefix}=cargo" for prefix in dict.fromkeys((cache, cache.resolve()))]
+    flags.append(f"--remap-path-prefix={ROOT}=sentinel")
+    if target.endswith("-msvc"):
+        flags.append("-Ctarget-feature=+crt-static")
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+    return env
+
+
+def verify(installer, binary, seven_zip):
+    with tempfile.TemporaryDirectory(prefix="sentinel-verify-") as directory:
+        subprocess.run([seven_zip, "x", "-bd", f"-o{directory}", str(installer)], check=True,
+                       stdout=subprocess.DEVNULL)
+        for expected in [binary, DIST / "Licences.txt"]:
+            extracted = Path(directory) / expected.name
+            if extracted.read_bytes() != expected.read_bytes():
+                raise RuntimeError(f"Fichier installé différent : {expected.name}")
+    print("Vérification de l’exécutable et des notices réussie.")
+
+
+def verify_gui(path, *, setup):
+    """Reject an installer or app built for the wrong PE target or privilege."""
+    data = path.read_bytes()
+    offset, = struct.unpack_from("<I", data, 0x3c)
+    if data[:2] != b"MZ" or data[offset:offset+4] != b"PE\0\0":
+        raise RuntimeError(f"En-tête PE invalide : {path.name}")
+    machine, = struct.unpack_from("<H", data, offset + 4)
+    optional = offset + 24
+    subsystem, = struct.unpack_from("<H", data, optional + 68)
+    if subsystem != 2 or (not setup and machine != 0x8664):
+        raise RuntimeError(f"Architecture ou sous-système invalide : {path.name}")
+    level = b'requireAdministrator' if setup else b'asInvoker'
+    if b'requestedExecutionLevel level="' + level + b'"' not in data:
+        raise RuntimeError(f"Manifeste incorrect : {path.name}")
+
+
+def notices(target):
+    packages = json.loads(cargo("metadata", "--locked", "--format-version", "1",
+                               "--filter-platform", target))["packages"]
+    used = {tuple(line.split()[:2]) for line in cargo(
+        "tree", "--locked", "--prefix", "none", "--target", target,
+        "--edges", "normal", "--format", "{p}").splitlines()}
+    output = [f"Sentinel Maintenance {VERSION} — bibliothèques tierces"]
+    roots = {p["name"]: Path(p["manifest_path"]).parent for p in packages}
+    groups = {}
+    missing = []
+    for package in sorted(packages, key=lambda p: p["name"]):
+        name = package["name"]
+        version = package["version"]
+        if not package["source"] or (name, f"v{version}") not in used:
+            continue
+        label = f"{name} {version} — {package['license']}"
+        folder = Path(package["manifest_path"]).parent
+        files = [p for p in sorted(folder.iterdir()) if p.is_file()
+                 and p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "UNLICENSE"))
+                 and "GPL" not in p.name.upper()]
+        if not files and name.startswith("iced_"):
+            files = [roots["iced"] / "LICENSE"]
+        # These crates only specify an SPDX identifier. Use the same license
+        # text already included by another dependency in the locked graph.
+        if not files and name == "clipboard-win" and package["license"] == "BSL-1.0":
+            files = [roots["error-code"] / "LICENSE"]
+        if not files and name in ("zune-core", "zune-jpeg") and "Apache-2.0" in package["license"]:
+            label += " · Copyright (c) 2023, Zune contributors"
+            files = [roots["wmi"] / "LICENSE-APACHE"]
+        if not files:
+            missing.append(label)
+        for path in files:
+            body = path.read_text(encoding="utf-8-sig").strip()
+            groups.setdefault(body, []).append(label)
+    if missing:
+        raise RuntimeError(f"Vérifier les licences manquantes : {missing}")
+    for body, labels in groups.items():
+        output.extend(["\n" + "=" * 70, "\n".join(labels), "", body])
+    (DIST / "Licences.txt").write_text("\n".join(output), encoding="utf-8-sig")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", choices=["x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu"],
+                        default="x86_64-pc-windows-msvc" if os.name == "nt" else "x86_64-pc-windows-gnu")
+    parser.add_argument("--nsis", type=Path, default=shutil.which("makensis") or
+                        Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "NSIS/makensis.exe")
+    parser.add_argument("--verify", action="store_true", help="Extraire et comparer le contenu avec 7-Zip")
+    args = parser.parse_args()
+    if not args.nsis.is_file():
+        parser.error("Indiquez le compilateur NSIS avec --nsis.")
+    seven_zip = shutil.which("7z") or shutil.which("7zz")
+    if args.verify and not seven_zip:
+        parser.error("7-Zip est nécessaire pour --verify.")
+    DIST.mkdir(exist_ok=True)
+    records = cargo("build", "--release", "--locked", "--target", args.target,
+                    "--bin", "Sentinel", "--message-format=json-render-diagnostics",
+                    env=build_environment(args.target))
+    events = [json.loads(line) for line in records.splitlines()]
+    binary = next(Path(e["executable"]) for e in events if e.get("executable") and e["target"]["name"] == "Sentinel")
+    verify_gui(binary, setup=False)
+    icon = next(p for e in events if e.get("out_dir") and (p := Path(e["out_dir"]) / "sentinel.ico").is_file())
+    notices(args.target)
+    prefix = "/" if os.name == "nt" else "-"
+    definitions = {"DIST": DIST, "BINARY": binary, "VERSION": VERSION, "APPICON": icon}
+    subprocess.run([str(args.nsis.resolve()), prefix + "V3", prefix + "WX", prefix + "INPUTCHARSET", "UTF8",
+                    *[f"{prefix}D{k}={v}" for k, v in definitions.items()],
+                    str(ROOT / "installer/Sentinel.nsi")], cwd=ROOT, check=True)
+    installer = DIST / f"Sentinel-Setup-{VERSION}-x64.exe"
+    verify_gui(installer, setup=True)
+    if args.verify:
+        verify(installer, binary, seven_zip)
+    checksum = hashlib.sha256(installer.read_bytes()).hexdigest()
+    (DIST / "SHA256SUMS.txt").write_text(f"{checksum}  {installer.name}\n", encoding="ascii")
+    print(f"{installer}\nSHA-256 {checksum}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.CalledProcessError as e:
+        sys.exit(e.returncode)

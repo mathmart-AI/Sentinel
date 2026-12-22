@@ -1,0 +1,251 @@
+//! Windows APIs live here. Each operation runs on a dedicated worker thread.
+mod elevation;
+mod events;
+mod inventory;
+mod optimization;
+mod protection;
+mod servicing;
+#[cfg(test)]
+mod tests;
+mod trust;
+mod updates;
+
+use crate::{
+    cleanup,
+    model::{AdminTask, Job, Level, Progress, ResultSet, bytes},
+    profiles::{self, Backend},
+};
+use ::windows::{
+    Win32::{
+        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE},
+        System::{
+            Com::*,
+            LibraryLoader::{LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, SetDefaultDllDirectories},
+            SystemInformation::GetSystemDirectoryW,
+            Threading::CreateMutexW,
+        },
+        UI::{
+            Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellExecuteW},
+            WindowsAndMessaging::{MB_ICONERROR, MessageBoxW, SW_SHOWNORMAL},
+        },
+    },
+    core::{GUID, HSTRING, PCWSTR, w},
+};
+use std::{path::PathBuf, time::SystemTime};
+
+pub(super) fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+struct Apartment;
+impl Apartment {
+    fn new(model: COINIT) -> Result<Self, String> {
+        // SAFETY: this is a fresh thread and the guard balances successful calls.
+        unsafe {
+            CoInitializeEx(None, model).ok().map_err(err)?;
+        }
+        Ok(Self)
+    }
+}
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        unsafe {
+            CoUninitialize();
+        }
+    }
+}
+
+pub struct Lock(HANDLE);
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+pub fn setup() -> Result<(), String> {
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS).map_err(err) }
+}
+
+pub fn single_instance() -> Result<Lock, String> {
+    lock(w!("Local\\SentinelMaintenance5-Desktop"))
+}
+
+fn lock(name: PCWSTR) -> Result<Lock, String> {
+    // SAFETY: the name is a static UTF-16 string. A guard owns the handle.
+    unsafe {
+        let handle = Lock(CreateMutexW(None, false, name).map_err(err)?);
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            return Err("Sentinel est déjà en cours d’exécution.".into());
+        }
+        Ok(handle)
+    }
+}
+
+pub fn show_error(message: &str) {
+    unsafe {
+        MessageBoxW(None, &HSTRING::from(message), w!("Sentinel"), MB_ICONERROR);
+    }
+}
+
+fn known_folder(id: &GUID) -> Result<PathBuf, String> {
+    unsafe {
+        let raw = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).map_err(err)?;
+        let value = raw.to_string().map(PathBuf::from).map_err(err);
+        CoTaskMemFree(Some(raw.0.cast()));
+        value
+    }
+}
+pub fn local() -> Result<PathBuf, String> {
+    known_folder(&FOLDERID_LocalAppData)
+}
+
+fn system_dir() -> Result<PathBuf, String> {
+    let mut buffer = [0; 512];
+    let len = unsafe { GetSystemDirectoryW(Some(&mut buffer)) } as usize;
+    if len == 0 || len >= buffer.len() {
+        return Err("Dossier système introuvable.".into());
+    }
+    Ok(PathBuf::from(
+        String::from_utf16(&buffer[..len]).map_err(err)?,
+    ))
+}
+
+pub fn open(target: crate::Destination) -> Result<(), String> {
+    use crate::Destination::*;
+    let path = match target {
+        Defender => "windowsdefender://threat".to_string(),
+        Updates => "ms-settings:windowsupdate".into(),
+        Startup => "ms-settings:startupapps".into(),
+        Support(vendor) => vendor.support_url().into(),
+        Reports => crate::history::directory(&local()?)
+            .map_err(err)?
+            .to_string_lossy()
+            .into_owned(),
+    };
+    let code = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(path),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if code.0 as isize <= 32 {
+        return Err("Impossible d’ouvrir cette page Windows.".into());
+    }
+    Ok(())
+}
+
+pub fn worker(args: &[String]) -> Result<(), String> {
+    let _com = Apartment::new(COINIT_MULTITHREADED)?;
+    let _lock = lock(w!("Global\\SentinelMaintenance5-Operation"))?;
+    elevation::worker(args)
+}
+
+pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
+    let _com = Apartment::new(if matches!(job, Job::Admin(_)) {
+        COINIT_APARTMENTTHREADED
+    } else {
+        COINIT_MULTITHREADED
+    })?;
+    let mut out = ResultSet::default();
+    match job {
+        Job::Overview => {
+            use crate::health::Area;
+            progress("Matériel, Windows et stockage".into());
+            inventory::overview(&mut out);
+            progress("Journal système des sept derniers jours".into());
+            let first = out.findings.len();
+            if let Err(e) = events::recent(&mut out) {
+                out.error("Journal système non vérifiable", e);
+            }
+            out.assess(Area::Reliability, first);
+            progress("Protection et menaces signalées".into());
+            let first = out.findings.len();
+            protection::audit(&mut out);
+            out.assess(Area::Security, first);
+            let first = out.findings.len();
+            if let Err(e) = inventory::devices(&mut out, progress) {
+                out.error("Inventaire", e);
+            }
+            out.assess(Area::Reliability, first);
+            out.health = Some(out.assessment.finish());
+        }
+        Job::Inventory => inventory::devices(&mut out, progress)?,
+        Job::Search => {
+            progress("Recherche des pilotes et mises à jour Windows".into());
+            if let Err(e) = updates::search(&mut out) {
+                out.error("Windows Update", e);
+            }
+            if let Err(e) = inventory::devices(&mut out, progress) {
+                out.error("Inventaire", e);
+            }
+        }
+        Job::Protection => protection::audit(&mut out),
+        Job::ReadProfiles => {
+            let env = optimization::WindowsProfile.inspect()?;
+            out.push(
+                Level::Info,
+                "Plan d’alimentation",
+                env.current.describe(profiles::LABELS.len()),
+            );
+            out.environment = Some(env);
+        }
+        Job::Apply(plan) => {
+            let mut backend = optimization::WindowsProfile;
+            profiles::apply(&mut backend, plan)?;
+            out.push(Level::Ok,plan.profile.name(), "Les réglages ont été relus et vérifiés. Relancez vos jeux pour prendre en compte les changements.");
+            out.environment = Some(backend.inspect()?);
+        }
+        Job::Admin(task) => return elevation::run(task, progress),
+        Job::PreviewCleanup => {
+            progress("Mesure des fichiers de plus de 7 jours".into());
+            let preview = cleanup::preview(&local()?, SystemTime::now()).map_err(err)?;
+            out.push(
+                if preview.truncated || preview.skipped > 0 {
+                    Level::Warning
+                } else {
+                    Level::Info
+                },
+                "Espace récupérable",
+                format!(
+                    "{} · Fichiers trouvés · {}     Éléments ignorés · {}    {}",
+                    bytes(preview.size()),
+                    preview.count(),
+                    preview.skipped,
+                    if preview.truncated {
+                        "Limite de 100 000 fichiers atteinte."
+                    } else {
+                        ""
+                    }
+                ),
+            );
+            out.cleanup = Some(preview);
+        }
+        Job::Cleanup(preview) => return Ok(cleanup::clean(&local()?, preview, SystemTime::now())),
+    }
+    Ok(out)
+}
+
+fn elevated(task: &AdminTask, progress: &Progress) -> ResultSet {
+    let mut result = ResultSet::default();
+    let action = match task {
+        AdminTask::Install(keys) => updates::install(keys, &mut result, progress),
+        AdminTask::SecurityAudit => {
+            protection::advanced(&mut result, progress);
+            Ok(())
+        }
+        AdminTask::Signatures | AdminTask::Antivirus(_) => {
+            protection::scan(task, &mut result, progress)
+        }
+        AdminTask::CheckSystem | AdminTask::RepairSystem | AdminTask::OptimizeDisk => {
+            servicing::run(task, &mut result, progress)
+        }
+    };
+    if let Err(e) = action {
+        result.error(task.title(), e);
+    }
+    result
+}

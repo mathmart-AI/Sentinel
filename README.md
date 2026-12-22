@@ -1,284 +1,102 @@
-# Windows Maintenance v4.2 « Sentinel »
+# Sentinel Maintenance 5
 
-Sentinel est la version active et modulaire du script de maintenance Windows. Il combine diagnostics, maintenance contrôlée, audit de sécurité, score de santé et rapports HTML/JSON/Prometheus.
+Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser la v5.
 
-Voir aussi [l’architecture](docs/ARCHITECTURE.md) et [la recette Windows](docs/VALIDATION.md).
+## Sur le PC Windows
 
-## Points forts
+1. Copiez le fichier `dist/Sentinel-Setup-5.1.0-x64.exe` produit sur le poste de compilation. L’installateur est autonome, aucun ZIP Sentinel à décompresser. Le dossier `dist/` est local et ignoré par Git. Une copie des sources ne contient pas l’installateur.
+2. Vérifiez le fichier avant de l’exécuter. Cette compilation de test **n’est pas signée**. Comparez l’empreinte obtenue avec `Get-FileHash .\Sentinel-Setup-5.1.0-x64.exe -Algorithm SHA256` à celle de `dist/SHA256SUMS.txt` sur le poste de compilation. N’exécutez pas un fichier d’origine incertaine et ne désactivez aucune protection Windows.
+3. Double-cliquez sur le fichier et autorisez l’installation pour le PC. Ouvrez ensuite **Sentinel Maintenance** depuis le menu Démarrer ou le Bureau. L’installation ne lance aucun nettoyage, aucune mise à jour ni optimisation.
+4. Cliquez sur **Lancer le bilan**. Pour chercher des virus, ouvrez **Sécurité → Lancer l’analyse rapide**. Pour les pilotes, ouvrez **Mises à jour → Rechercher en ligne**. Ces opérations sont distinctes.
+5. Pour jouer, ouvrez **Profils**, comparez les colonnes *Actuel* et *Après*, puis validez le profil voulu. Pour revenir en arrière, utilisez **Restaurer** avec le même compte.
 
-- Quatre scores indépendants : Sécurité, Fiabilité, Stockage et Performance.
-- Profils Full, Quick, Security, Gaming et Custom, plus un vrai mode `-DryRun`.
-- Contrôles DISM/SFC, SMART, espace disque, batterie, journaux système, pression mémoire et services critiques.
-- Audit Defender, pare-feu, administrateurs locaux, tâches planifiées, IOC, historique des menaces, RDP, partages SMB et mini-baseline CIS-like.
-- Mises à jour Windows et gestionnaires de paquets avec vérification des codes de sortie.
-- Nettoyage prudent avec âge minimum, chemins protégés, refus des jonctions/liens et mesure réelle de l’espace libéré.
-- Profil Gaming réversible : audit, sauvegarde, optimisation ciblée et restauration.
-- Rapports corrélés par Run ID, historique atomique, métriques Prometheus et dashboard temps réel.
-- Dashboard limité à `127.0.0.1`, protégé par un jeton aléatoire et une politique d’origine stricte.
+L’application démarre avec les droits du compte courant. Les opérations sensibles présentent une confirmation puis une demande Windows si nécessaire. Une opération à la fois. Attendez la fin des écritures avant de fermer ou de redémarrer. Sur une machine de travail, respectez les stratégies et les règles de votre organisation.
 
-La baseline CIS-like est un indicateur d’hygiène, pas une certification CIS officielle.
+> Cette version a été compilée pour Windows depuis macOS. Les essais d’installation et les contrôles des fournisseurs Windows sur une machine réelle restent à faire. Voir [la procédure de validation](docs/validation-windows.md).
 
-## Structure
+## Ce que couvre le bilan
 
-```text
-maintenance-AI/
-├── Windows-Maintenance-v4.ps1
-├── Lancer-Maintenance-v4.bat
-├── config.example.json
-├── fix_bom.py
-├── docs/
-│   ├── ARCHITECTURE.md
-│   └── VALIDATION.md
-├── tests/
-│   ├── Invoke-StaticValidation.ps1
-│   ├── Invoke-CoreSelfTest.ps1
-│   ├── Invoke-CleanupSelfTest.ps1
-│   └── Invoke-GamingSelfTest.ps1
-├── Modules/
-│   ├── Core.psm1
-│   ├── HealthChecks.psm1
-│   ├── Security.psm1
-│   ├── Performance.psm1
-│   ├── Gaming.psm1
-│   ├── Network.psm1
-│   ├── Cleanup.psm1
-│   ├── Updates.psm1
-│   └── Reporting.psm1
-└── web/
-    ├── server.js
-    ├── lib/                         # Profils, options et flux PowerShell
-    ├── scripts/check.js
-    ├── test/                        # Tests JavaScript et HTTP/WebSocket
-    ├── package.json
-    └── public/                      # app.js, console-view.js, HTML/CSS
-```
+- Matériel, version de Windows, processeur, carte mère, BIOS, GPU, cartes réseau, périphériques et pilotes.
+- Mémoire utilisée, principaux processus par mémoire résidente, programmes au démarrage et neuf services. Sentinel ne ferme pas de processus et ne désactive pas de service.
+- Volumes, espace libre, état physique des disques fourni par Windows, batterie et capacité estimée quand disponibles. Le journal système est limité aux 50 dernières erreurs et alertes critiques sur sept jours.
+- Defender, protection en temps réel, âge des signatures, dates des analyses, menaces actives signalées, pare-feu, UAC, démarrage sécurisé et redémarrage en attente.
+- Les priorités dirigent vers les pages utiles. Aucun correctif automatique n’est appliqué par le bilan. Les résultats sont datés, actualisez-les après une intervention.
 
-## Démarrage
+### Indices du bilan
 
-### Dashboard local
+Sécurité 35 %, fiabilité 25 %, stockage 20 %, performance 20 %. Chaque catégorie démarre à 100. Une alerte critique coûte 25 points, un avertissement de sécurité 15 et un autre avertissement 7. Un même titre n’est pénalisé qu’une fois par catégorie. Une erreur de collecte dans un groupe évalué rend son indice et le total incomplets. Les informations matérielles descriptives ne sont pas notées. Le périmètre et les pénalités diffèrent de la v4. Ces indicateurs ne certifient ni la sécurité du PC ni les performances en jeu.
 
-Depuis la racine du dépôt, installer une première fois les dépendances du dashboard avec Node.js/npm :
+## Pilotes et composants Windows
 
-```powershell
-cd .\web
-npm ci
-cd ..
-```
+La page **Matériel** fusionne l’état Plug-and-Play avec les versions, fournisseurs, dates, fichiers INF et indications de signature remontés par Windows. Les appareils en erreur, désactivés ou dont la signature est à vérifier apparaissent en tête. Une donnée absente ne signifie pas automatiquement qu’un pilote manque.
 
-Sous Windows, double-cliquer ensuite sur `Lancer-Maintenance-v4.bat`. Le lanceur :
+**Mises à jour** utilise [l’agent Windows Update](https://learn.microsoft.com/en-us/windows/win32/api/wuapi/nf-wuapi-iupdatesearcher-search) et la source configurée sur le PC, y compris si elle est gérée par l’entreprise. Consultez les deux onglets avant de confirmer. L’inventaire fonctionne aussi quand la recherche en ligne échoue.
 
-- demande l’élévation administrateur ;
-- exige l’empreinte SHA-256 officielle épinglée du binaire Node.js et contrôle aussi sa signature Authenticode ;
-- utilise la version LTS prise en charge Node.js 24.18.0 plutôt qu’une branche en fin de vie ;
-- démarre le serveur uniquement sur `127.0.0.1:3847` ;
-- génère un jeton temporaire de 256 bits ;
-- ouvre le navigateur après que le serveur est prêt.
+- Aucune mise à jour n’est cochée au départ. **Recommandés** ajoute les propositions éligibles de l’onglet affiché. La sélection des autres onglets reste visible dans le récapitulatif. **Effacer** vide toute la sélection. Limite de 64 paquets par lot.
+- Les pilotes facultatifs et ceux portant une date antérieure à un pilote local associé restent à sélectionner manuellement. [Le pilote choisi par Windows n’est pas forcément le plus récent](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/how-windows-selects-a-driver-for-a-device). La date est un avertissement, pas une comparaison universelle des versions.
+- Les préversions, firmwares, BIOS, UEFI et changements majeurs de Windows identifiés, les paquets interactifs et les métadonnées insuffisantes sont écartés. Ces filtres dépendent des données du catalogue. Pour les matériels reconnus, **Matériel** propose aussi les pages officielles [NVIDIA](https://www.nvidia.com/fr-fr/drivers/), [AMD](https://www.amd.com/fr/support/download/drivers.html) ou [Intel](https://www.intel.fr/content/www/fr/fr/support/detect.html). Les liens ne transmettent pas les identifiants matériels. Vérifiez aussi l’assistance du fabricant du PC.
+- Après accord explicite sur les licences éventuelles, Sentinel recherche de nouveau les paquets et compare les identifiants, révisions et métadonnées. Une sélection obsolète, ambiguë ou en conflit est refusée.
+- Si le lot contient un pilote, l’application demande un [point de restauration Windows](https://learn.microsoft.com/en-us/windows/win32/sr/createrestorepoint-systemrestore) et exige un point vérifiable datant de moins de 24 heures. Windows peut réutiliser un point récent. Si le contrôle échoue, tout le lot est bloqué. Vérifiez la protection du système ou sélectionnez uniquement les mises à jour logicielles. Ce point ne remplace pas une sauvegarde de vos fichiers.
+- Téléchargement et installation un par un. En cas d’échec ou de redémarrage requis, les autres paquets sont différés. Les installations déjà terminées ne sont pas annulées. Sentinel ne déclenche aucun redémarrage. Après redémarrage, refaites une recherche.
 
-Ne partagez pas l’URL contenant le paramètre `token`. Le jeton n’est valable que pour la session du serveur.
+## Sécurité
 
-Pour un lancement manuel du dashboard :
+**Vérifier la protection** lit les états disponibles. **Audit avancé** ajoute des lectures administrateur pour le TPM, la protection BitLocker du volume Windows, Credential Guard, l’intégrité mémoire et la configuration du Bureau à distance. Le contrôle ne lit pas les clés de récupération. Certains fournisseurs sont absents selon l’édition de Windows et le matériel.
+
+**Analyse rapide** et **Analyse complète** utilisent [Microsoft Defender](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus). Sentinel vérifie le mode actif et la signature Microsoft de l’outil, tente une mise à jour des définitions puis lance l’analyse. En cas de définitions non actualisées, consultez l’avertissement. Defender peut traiter ou mettre en quarantaine des éléments selon vos règles. Une analyse complète peut durer plusieurs heures.
+
+Un résultat sans menace active nécessite à la fois un retour réussi, une nouvelle date de fin cohérente pour l’analyse demandée et une liste de menaces lisible sans élément actif. Vérifiez aussi l’historique de protection de Windows. Aucune analyse ne prouve l’absence de tout logiciel malveillant. Si Defender est passif, utilisez votre antivirus actif.
+
+## Optimisation et entretien
+
+| Profil | Changements demandés |
+| --- | --- |
+| Jeu | Mode Jeu activé, capture Xbox et Game DVR désactivés. Plan haute performance seulement sur PC fixe alimenté et compatible. |
+| Jeu + capture | Même mode Jeu et même règle d’alimentation. Conserve les préférences de capture d’origine. |
+| Équilibré | Réglages d’interface et de capture d’origine, plan équilibré si disponible. |
+| Autonomie | Capture et transparence désactivées. Économie d’énergie, sinon plan équilibré s’il existe. |
+| Restaurer | Valeurs et plan initialement sauvegardés, y compris les valeurs absentes au départ. |
+
+Sentinel n’installe pas de nouveau plan. Les stratégies Windows peuvent primer sur les valeurs lues. Les gains dépendent du jeu et du matériel. Aucun profil ne touche à Defender, au pare-feu, à l’intégrité mémoire ou aux paramètres du BIOS.
+
+Le journal de profil est enregistré sous `HKCU\Software\SentinelMaintenance\ProfileBackupV1`. Il conserve l’état d’origine entre les profils et permet une reprise après interruption. Si un réglage externe entre en conflit, l’opération peut être refusée. Relisez le message et actualisez le profil. Ne supprimez pas la sauvegarde pour contourner ce refus.
+
+Dans **Entretien**, estimez d’abord l’espace récupérable et décochez les catégories à conserver. Fermez les navigateurs avant de confirmer. Le nettoyage est définitif, sans corbeille. Il vise les fichiers d’au moins sept jours dans `%LOCALAPPDATA%\Temp` et dans les dossiers `Cache\Cache_Data` des profils par défaut Chrome et Edge. L’estimation est plafonnée à 100 000 fichiers. Les fichiers modifiés, liés, occupés ou inaccessibles sont ignorés lorsque le contrôle échoue. Aucun balayage général du registre, du dossier Téléchargements, des mots de passe ni des cookies.
+
+**Vérifier sans réparer** lance DISM ScanHealth et SFC VerifyOnly. **Réparer Windows** utilise DISM RestoreHealth puis SFC Scannow si possible. **Optimiser le disque** laisse [Windows choisir l’opération adaptée](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/defrag) pour le volume système. **Gérer le démarrage** ouvre les paramètres Windows.
+
+## Historique et désinstallation
+
+Les 30 derniers rapports JSON sont propres au compte, dans `%LOCALAPPDATA%\SentinelMaintenance`. L’estimation et la lecture de profil ne sont pas archivées. Les rapports peuvent contenir des noms de logiciels, de matériels et de menaces, mais pas la liste des chemins à supprimer, l’identifiant machine du journal de profil ni les identifiants Plug-and-Play. Relisez le texte avant de le partager.
+
+Si vous souhaitez annuler les profils, utilisez **Restaurer** sur chaque compte concerné avant de désinstaller. Fermez Sentinel puis retirez-le dans **Paramètres → Applications**. Les données de chaque compte et les modifications de Windows restent en place. La désinstallation ne retire pas les pilotes ou mises à jour déjà installés.
+
+## Compiler et tester
+
+Sur un poste de développement Windows x64, prévoyez Rust stable (1.93 ou plus récent), l’outillage C++ MSVC avec le SDK Windows, Python 3.11+, NSIS 3 Unicode récent et 7-Zip pour `--verify`. Exécutez depuis la racine dans un terminal de développement. Ces outils ne sont pas requis sur le PC à entretenir.
 
 ```powershell
-cd .\web
-npm ci
-npm start
+rustup target add x86_64-pc-windows-msvc
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+py -3 installer/package.py --verify
 ```
 
-Le serveur affiche alors l’URL locale authentifiée à ouvrir.
+Si `makensis` n’est pas détecté, ajoutez `--nsis "C:\Program Files (x86)\NSIS\makensis.exe"`. L’option `--verify` exige `7z` ou `7zz` dans le PATH. La recette construit l’application, génère les licences, crée l’installateur, vérifie son contenu si demandé et écrit `dist/SHA256SUMS.txt`.
 
-### PowerShell direct
+Sur macOS ou Linux avec MinGW-w64 (GCC, ar et windres pour x86_64) et NSIS, la commande équivalente est la suivante.
 
-```powershell
-# Maintenance complète
-.\Windows-Maintenance-v4.ps1 -Profile Full
-
-# Rapide : sans mises à jour ni défragmentation
-.\Windows-Maintenance-v4.ps1 -Profile Quick
-
-# Audit de sécurité uniquement, sans remédiation
-.\Windows-Maintenance-v4.ps1 -Profile Security
-
-# Audit Gaming en lecture seule
-.\Windows-Maintenance-v4.ps1 -Profile Gaming
-
-# Optimisation Gaming avec sauvegarde préalable
-.\Windows-Maintenance-v4.ps1 -Profile Gaming -GamingMode Enable
-
-# Restauration de la dernière optimisation Gaming
-.\Windows-Maintenance-v4.ps1 -Profile Gaming -GamingMode Restore
-
-# Audit complet sans modification de maintenance
-.\Windows-Maintenance-v4.ps1 -Profile Full -DryRun
-
-# Profil piloté par sections.* dans config.json
-.\Windows-Maintenance-v4.ps1 -Profile Custom -ConfigFile .\config.json
-
-# Remédiations de sécurité avec sauvegarde préalable
-.\Windows-Maintenance-v4.ps1 -Profile Security -AutoFix
+```sh
+rustup target add x86_64-pc-windows-gnu
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
+python3 installer/package.py --target x86_64-pc-windows-gnu --verify
 ```
 
-PowerShell doit être exécuté en administrateur. `DryRun` conserve les écritures nécessaires aux logs, au verrou et aux rapports, mais n’applique pas les opérations de maintenance. DISM utilise `/CheckHealth` et SFC `/verifyonly` dans ce mode.
+`cargo run --locked` sur macOS affiche seulement un aperçu de l’interface. Les accès système sont compilés pour Windows dans `src/windows/`. La logique de sélection, de restauration et les tests d’interface fonctionnent hors Windows. Voir [validation, limites et dépendances](docs/validation-windows.md).
 
-## Profils
+## Versions précédentes
 
-| Profil | Comportement |
-|---|---|
-| `Full` | Toutes les sections de maintenance générale ; Gaming reste séparé |
-| `Quick` | Full sans mises à jour ni défragmentation/TRIM |
-| `Security` | Audits de sécurité uniquement |
-| `Gaming` | Audit, optimisation réversible ou restauration des réglages Gaming |
-| `Custom` | Sections choisies via `sections.*` dans la configuration |
-| Dashboard « Dry Run » | Équivaut à `Full -DryRun` |
-
-Les switches `-SkipUpdates`, `-SkipDefrag`, `-SkipNetworkReset`, `-SkipBrowserCache`, `-SkipCis` et `-SkipIoc` restent prioritaires.
-
-## Profil Gaming réversible
-
-Le mode `Audit`, utilisé par défaut, contrôle Game Mode, Game DVR, le plan d’alimentation, HAGS, VBS/Memory Integrity, les overlays connus, les services Xbox et Delivery Optimization. Il ne modifie rien.
-
-Le mode `Enable` applique uniquement les réglages ciblés suivants :
-
-- activation de Game Mode ;
-- désactivation réversible de Game DVR et de l’enregistrement en arrière-plan ;
-- plan High Performance uniquement lorsque le matériel est identifié comme desktop ;
-- limitation de Delivery Optimization uniquement si une valeur positive est configurée.
-
-Avant la première écriture, Sentinel crée et relit une sauvegarde sous `C:\MaintenanceLogs\GamingBackups\`. Si une écriture ou sa vérification échoue, les changements déjà appliqués sont annulés immédiatement.
-
-Le mode `Restore` choisit la sauvegarde non restaurée la plus récente. Il vérifie le schéma, l’ordinateur, le SID utilisateur, les types, le GUID du plan d’alimentation, une allowlist fixe de valeurs registre et l’absence de jonction/lien dans le chemin. Une sauvegarde précise, générée par Sentinel et située directement dans `GamingBackups`, peut aussi être fournie :
-
-```powershell
-.\Windows-Maintenance-v4.ps1 -Profile Gaming -GamingMode Restore `
-    -GamingBackupFile C:\MaintenanceLogs\GamingBackups\gaming_backup_20260721_120000_000_0123456789abcdef0123456789abcdef.json
-```
-
-Sentinel ne modifie jamais automatiquement Defender, le pare-feu, VBS/Memory Integrity, HAGS, Secure Boot, TPM, les services Xbox, le fichier d’échange, les caches shaders ou les réglages BCDEdit/timer. `-DryRun` prévisualise Enable/Restore sans écrire de sauvegarde ni de réglage. Lors d’une restauration, Sentinel retire ses valeurs si elles étaient initialement absentes, mais conserve volontairement une éventuelle clé registre devenue vide afin de ne jamais effacer une valeur créée en concurrence par une autre application.
-
-## Sécurité des remédiations
-
-`-AutoFix` peut réactiver les profils pare-feu et certaines protections Defender, puis corriger UAC, NLA, AutoRun, LLMNR et SMBv1. Avant toute remédiation, Sentinel :
-
-1. sauvegarde les réglages concernés dans `security-backup_<timestamp>.json` ;
-2. tente un point de restauration si `security.createRestorePointBeforeAutoFix` vaut `true` ;
-3. bloque les remédiations si la sauvegarde échoue.
-
-Le contournement `security.allowAutoFixWithoutBackup` existe, mais reste désactivé par défaut.
-
-Les opérations à risque ou très contextuelles sont également opt-in :
-
-- vidage de la corbeille ;
-- installation automatique de PSWindowsUpdate ;
-- mises à jour de pilotes ;
-- mises à jour globales pip/npm ;
-- flush des working sets RAM via `-ForceRAMFlush`.
-
-Le reset réseau n’est lancé qu’après diagnostic et est ignoré par défaut en session RDP. Une sauvegarde réseau est écrite avant son exécution.
-
-## Score de santé
-
-Le score global est une moyenne pondérée :
-
-| Dimension | Poids |
-|---|---:|
-| Sécurité | 35 % |
-| Fiabilité | 25 % |
-| Stockage | 20 % |
-| Performance | 20 % |
-
-Chaque finding pénalise uniquement sa dimension : Critical −25, High −15, Medium −7, Low −3, Info 0. Les findings identiques sont dédupliqués avant calcul.
-
-## Configuration
-
-Copier `config.example.json` vers `config.json`, puis utiliser `-ConfigFile`. Les valeurs de ligne de commande gagnent sur la configuration générale. Les clés `sections.*` pilotent uniquement le profil Custom.
-
-Les défauts importants sont volontairement prudents :
-
-```json
-{
-  "cleanup": {
-    "emptyRecycleBin": false,
-    "includeDiagnosticArtifacts": false,
-    "allowCustomPathsOutsideUserProfile": false
-  },
-  "security": {
-    "createRestorePointBeforeAutoFix": true,
-    "allowAutoFixWithoutBackup": false
-  },
-  "gaming": {
-    "enableGameMode": true,
-    "disableGameDvr": true,
-    "setHighPerformancePowerPlan": true,
-    "allowHighPerformanceOnLaptop": false,
-    "deliveryOptimizationBackgroundLimitKbps": 0
-  },
-  "updates": {
-    "includeDrivers": false,
-    "installPSWindowsUpdateIfMissing": false,
-    "updateDeveloperToolchains": false
-  }
-}
-```
-
-Les chemins personnalisés de nettoyage sont refusés dans Windows, Program Files, ProgramData, à la racine d’un volume ou dans le profil d’un autre utilisateur. La racine et chaque cible sont revérifiées avant suppression ; les jonctions/liens symboliques ne sont jamais parcourus et tout échec remonte le résultat en avertissement. Une limite Delivery Optimization positive est saisie en Kbit/s puis arrondie vers le haut dans l’unité KB/s attendue par Windows.
-
-## Rapports
-
-Par défaut, les artefacts sont écrits dans `C:\MaintenanceLogs\` :
-
-```text
-maintenance_<timestamp>.log
-rapport_<timestamp>.html
-rapport_<timestamp>.json
-metrics_<timestamp>.prom
-history.json
-security-backup_<timestamp>.json
-net-backup-<timestamp>.txt
-GamingBackups\gaming_backup_<timestamp>_<id>.json
-.maintenance.lock
-```
-
-Le JSON contient le statut final, le code de sortie, le Run ID, les scores, findings, métriques et chemins des rapports. Le HTML encode les données dynamiques et applique une Content Security Policy. Les métriques Prometheus incluent notamment :
-
-```text
-maintenance_health_score
-maintenance_category_score
-maintenance_duration_seconds
-maintenance_findings_total
-maintenance_findings_by_severity
-maintenance_space_freed_bytes
-maintenance_result_count
-maintenance_run_success
-maintenance_run_partial
-maintenance_run_timed_out
-maintenance_run_exit_code
-```
-
-## Validation
-
-Après toute modification PowerShell :
-
-```powershell
-python .\fix_bom.py
-powershell -ExecutionPolicy Bypass -File .\tests\Invoke-StaticValidation.ps1
-powershell -ExecutionPolicy Bypass -File .\tests\Invoke-CoreSelfTest.ps1
-powershell -ExecutionPolicy Bypass -File .\tests\Invoke-CleanupSelfTest.ps1
-powershell -ExecutionPolicy Bypass -File .\tests\Invoke-GamingSelfTest.ps1
-
-cd .\web
-npm run check
-npm test
-npm run audit
-```
-
-Les tests JavaScript utilisent le runner intégré de Node.js. Ils couvrent les profils, les options, les flux UTF-8, le journal et l’authentification HTTP/WebSocket, sans lancer de maintenance Windows. `npm run check` vérifie tous les fichiers JavaScript hors dépendances.
-
-Tous les fichiers `.ps1` et `.psm1` doivent rester en UTF-8 avec BOM et CRLF pour Windows PowerShell 5.1. La sortie JSON/Prometheus reste volontairement en UTF-8 sans BOM.
-
-## Prérequis et limites
-
-- Windows 10/11 avec droits administrateur.
-- Windows PowerShell 5.1 minimum ; PowerShell 7 est également supporté.
-- Node.js 24 LTS et les dépendances `express`/`ws` pour le dashboard (le lanceur peut télécharger et vérifier le binaire x64 officiel).
-- PSWindowsUpdate, winget, Chocolatey, Scoop, Python ou npm uniquement pour leurs sections respectives.
-
-Le délai global est vérifié entre les étapes. Une commande native déjà lancée, comme DISM, SFC ou un gestionnaire de paquets, peut terminer avant que le dépassement soit pris en compte.
+- `Lancer-Maintenance.bat` ouvre la v5 installée. Sans v5, il donne les instructions et s’arrête.
+- [La v4.2 PowerShell et Node.js](docs/SENTINEL-v4.md) reste indépendante à la racine avec son propre lanceur `Lancer-Maintenance-v4.bat`.
+- La v5 couvre les fonctions décrites ci-dessus. Les commandes automatisées en lot, les gestionnaires de paquets tiers, les remédiations de sécurité AutoFix, l’audit IOC détaillé, les réinitialisations réseau et les exports HTML/Prometheus de la v4 n’ont pas été repris à l’identique. N’exécutez pas deux moteurs de maintenance simultanément. Si un profil v4 est actif, restaurez-le depuis la v4 avant la première application d’un profil v5.

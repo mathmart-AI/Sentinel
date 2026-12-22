@@ -1,0 +1,705 @@
+use crate::{
+    app::{App, Category, Message, Page},
+    catalog::{Device, Driver, Offer},
+    cleanup, history,
+    model::{AdminTask, Job, Level, Protection, ResultSet, Scan, scan_outcome},
+    profiles::{self, Backend, Backup, Environment, Profile, Settings},
+    protocol, ui,
+};
+use std::{
+    fs,
+    path::PathBuf,
+    time::{Duration, SystemTime},
+};
+
+fn environment() -> Environment {
+    Environment {
+        machine: "fixture".into(),
+        current: Settings {
+            scheme: profiles::BALANCED.into(),
+            flags: [None, Some(1), None, Some(1)],
+        },
+        schemes: vec![
+            profiles::BALANCED.into(),
+            profiles::PERFORMANCE.into(),
+            profiles::SAVER.into(),
+        ],
+        backup: None,
+        desktop_ac: true,
+    }
+}
+
+struct Mock {
+    state: Environment,
+    fail_write: Option<usize>,
+    concurrent: Option<(usize, Option<u32>)>,
+    fail_backup: bool,
+    writes: usize,
+}
+impl Default for Mock {
+    fn default() -> Self {
+        Self {
+            state: environment(),
+            fail_write: None,
+            fail_backup: false,
+            writes: 0,
+            concurrent: None,
+        }
+    }
+}
+impl Backend for Mock {
+    fn inspect(&self) -> Result<Environment, String> {
+        Ok(self.state.clone())
+    }
+    fn store(&mut self, backup: Option<&Backup>) -> Result<(), String> {
+        if self.fail_backup {
+            return Err("Erreur d’écriture".into());
+        }
+        self.state.backup = backup.cloned();
+        Ok(())
+    }
+    fn write_flag(
+        &mut self,
+        index: usize,
+        previous: Option<u32>,
+        value: Option<u32>,
+    ) -> Result<(), String> {
+        assert!(self.state.backup.is_some());
+        if self.state.current.flags[index] != previous {
+            return Err("Réglage modifié.".into());
+        }
+        if self.fail_write == Some(index) {
+            self.fail_write = None;
+            return Err("Accès refusé".into());
+        }
+        self.writes += 1;
+        self.state.current.flags[index] = value;
+        if let Some((i, change)) = self.concurrent.take() {
+            self.state.current.flags[i] = change;
+        }
+        Ok(())
+    }
+    fn write_scheme(&mut self, previous: &str, value: &str) -> Result<(), String> {
+        assert!(self.state.backup.is_some());
+        if self.state.current.scheme != previous {
+            return Err("Plan modifié.".into());
+        }
+        self.writes += 1;
+        self.state.current.scheme = value.to_owned();
+        Ok(())
+    }
+}
+fn apply_to(mock: &mut Mock, p: Profile) -> Result<(), String> {
+    let plan = mock.state.plan(p)?;
+    profiles::apply(mock, &plan)
+}
+
+#[test]
+fn profiles_restore_absent_values_after_multiple_switches() {
+    let mut m = Mock::default();
+    let before = m.state.clone();
+    assert!(m.state.plan(Profile::Restore).is_err());
+    apply_to(&mut m, Profile::Gaming).unwrap();
+    assert_eq!(m.state.current.flags, [Some(1), Some(0), Some(0), Some(1)]);
+    assert_eq!(m.state.current.scheme, profiles::PERFORMANCE);
+    let writes = m.writes;
+    apply_to(&mut m, Profile::Gaming).unwrap();
+    assert_eq!(writes, m.writes);
+    apply_to(&mut m, Profile::Battery).unwrap();
+    assert_eq!(m.state.current.scheme, profiles::SAVER);
+    assert_eq!(m.state.current.flags, [None, Some(0), Some(0), Some(0)]);
+    apply_to(&mut m, Profile::Balanced).unwrap();
+    assert_eq!(m.state.current.scheme, profiles::BALANCED);
+    apply_to(&mut m, Profile::Restore).unwrap();
+    assert_eq!(m.state, before);
+}
+
+#[test]
+fn recording_profile_preserves_the_original_capture_preferences() {
+    let mut m = Mock::default();
+    let original = m.state.clone();
+    apply_to(&mut m, Profile::Gaming).unwrap();
+    apply_to(&mut m, Profile::Recording).unwrap();
+    assert_eq!(m.state.current.flags, [Some(1), Some(1), None, Some(1)]);
+    apply_to(&mut m, Profile::Restore).unwrap();
+    assert_eq!(m.state, original);
+    m.state.current.flags[1] = Some(0);
+    apply_to(&mut m, Profile::Recording).unwrap();
+    assert_eq!(m.state.current.flags[1], Some(0));
+}
+
+#[test]
+fn profiles_never_force_unavailable_or_laptop_performance() {
+    let mut env = environment();
+    env.desktop_ac = false;
+    assert_eq!(
+        env.plan(Profile::Gaming).unwrap().target.scheme,
+        profiles::BALANCED
+    );
+    env.desktop_ac = true;
+    env.schemes = vec![profiles::BALANCED.into()];
+    assert_eq!(
+        env.plan(Profile::Gaming).unwrap().target.scheme,
+        profiles::BALANCED
+    );
+    assert_eq!(
+        env.plan(Profile::Battery).unwrap().target.scheme,
+        profiles::BALANCED
+    );
+}
+
+#[test]
+fn backup_failure_changes_nothing_and_write_failure_rolls_back() {
+    let mut m = Mock {
+        fail_backup: true,
+        ..Mock::default()
+    };
+    assert!(apply_to(&mut m, Profile::Gaming).is_err());
+    assert_eq!(m.writes, 0);
+    assert_eq!(m.state, environment());
+    m.fail_backup = false;
+    m.fail_write = Some(1);
+    assert!(apply_to(&mut m, Profile::Gaming).is_err());
+    assert_eq!(m.state, environment());
+    apply_to(&mut m, Profile::Battery).unwrap();
+    let before = m.state.clone();
+    m.fail_write = Some(2);
+    assert!(apply_to(&mut m, Profile::Restore).is_err());
+    assert_eq!(m.state, before);
+}
+
+#[test]
+fn rollback_never_overwrites_a_concurrent_change() {
+    let mut m = Mock {
+        concurrent: Some((3, Some(0))),
+        ..Mock::default()
+    };
+    assert!(apply_to(&mut m, Profile::Gaming).is_err());
+    let mut expected = environment();
+    expected.current.flags[3] = Some(0);
+    assert_eq!(m.state, expected);
+
+    let mut m = Mock {
+        concurrent: Some((0, Some(42))),
+        ..Mock::default()
+    };
+    let result = apply_to(&mut m, Profile::Gaming).unwrap_err();
+    assert!(result.contains("incomplète"));
+    assert_eq!(m.state.current.flags, [Some(42), Some(1), None, Some(1)]);
+    assert_eq!(m.state.current.scheme, profiles::BALANCED);
+    assert!(m.state.backup.unwrap().pending.is_some());
+}
+
+#[test]
+fn reject_obsolete_preview_and_foreign_backups() {
+    let mut m = Mock::default();
+    let plan = m.state.plan(Profile::Gaming).unwrap();
+    m.state.desktop_ac = false;
+    assert!(profiles::apply(&mut m, &plan).is_err());
+    assert_eq!(m.writes, 0);
+    apply_to(&mut m, Profile::Gaming).unwrap();
+    m.state.machine = "other".into();
+    assert!(apply_to(&mut m, Profile::Restore).is_err());
+}
+
+#[test]
+fn interrupted_journal_allows_only_restore() {
+    let mut m = Mock::default();
+    let target = m.state.plan(Profile::Gaming).unwrap().target;
+    m.state.backup = Some(Backup {
+        machine: m.state.machine.clone(),
+        original: m.state.current.clone(),
+        applied: m.state.current.clone(),
+        pending: Some(target.clone()),
+    });
+    m.state.current.flags[0] = target.flags[0];
+    assert!(apply_to(&mut m, Profile::Balanced).is_err());
+    apply_to(&mut m, Profile::Restore).unwrap();
+    assert_eq!(m.state, environment());
+}
+
+#[test]
+fn antivirus_completion_must_be_new_in_range_and_of_the_requested_type() {
+    let start = time::OffsetDateTime::now_utc();
+    let end = start + time::Duration::minutes(10);
+    let before = Protection {
+        enabled: Some(true),
+        mode: Some("Normal".into()),
+        quick_end: Some(start - time::Duration::days(1)),
+        ..Protection::default()
+    };
+    let mut after = Protection {
+        quick_end: Some(end),
+        ..before.clone()
+    };
+    assert!(after.confirms(&before, Scan::Quick, start, end));
+    assert!(!after.confirms(&before, Scan::Full, start, end));
+    for unconfirmed in [
+        None,
+        before.quick_end,
+        Some(start - time::Duration::minutes(3)),
+        Some(end + time::Duration::minutes(2)),
+    ] {
+        after.quick_end = unconfirmed;
+        assert!(!after.confirms(&before, Scan::Quick, start, end));
+    }
+    after.full_end = Some(end);
+    assert!(after.confirms(&before, Scan::Full, start, end));
+    after.mode = Some("Passive Mode".into());
+    assert!(!after.confirms(&before, Scan::Full, start, end));
+}
+
+#[test]
+fn scan_is_inconclusive_without_all_three_checks() {
+    assert_eq!(scan_outcome(Some(0), true, Some(0)).level, Level::Ok);
+    for code in [None, Some(0), Some(2), Some(-1)] {
+        assert_eq!(scan_outcome(code, true, Some(1)).level, Level::Critical);
+        assert!(scan_outcome(code, false, Some(0)).level >= Level::Warning);
+        assert!(scan_outcome(code, true, None).level >= Level::Warning);
+    }
+    assert!(scan_outcome(Some(2), true, Some(0)).level >= Level::Warning);
+    for mode in ["Passive Mode", "EDR Block Mode", "SxS Passive Mode", ""] {
+        assert!(
+            !Protection {
+                mode: Some(mode.into()),
+                enabled: Some(true),
+                ..Protection::default()
+            }
+            .active()
+        );
+    }
+}
+
+#[test]
+fn worker_refuses_malformed_and_unlisted_requests() {
+    for task in [
+        AdminTask::Antivirus(Scan::Quick),
+        AdminTask::Antivirus(Scan::Full),
+        AdminTask::Install(vec!["d".repeat(64)]),
+        AdminTask::CheckSystem,
+    ] {
+        let wire = protocol::encode(&task).unwrap();
+        assert_eq!(protocol::decode(&wire).unwrap(), task);
+    }
+    for raw in [
+        "",
+        "echo",
+        "000",
+        "ff",
+        "224578656322",
+        "123€",
+        "{}",
+        "--run",
+    ] {
+        assert!(protocol::decode(raw).is_err());
+    }
+    assert!(protocol::decode(&"ff".repeat(6000)).is_err());
+    assert!(protocol::encode(&AdminTask::Install(vec!["program.exe".into()])).is_err());
+}
+
+fn tmp() -> (tempfile::TempDir, PathBuf) {
+    let root = tempfile::tempdir().unwrap();
+    #[cfg(not(windows))]
+    let path = root.path().canonicalize().unwrap();
+    #[cfg(windows)]
+    let path = root.path().to_owned();
+    (root, path)
+}
+
+#[test]
+fn cleanup_only_deletes_previewed_unchanged_files() {
+    let (_keep, path) = tmp();
+    fs::create_dir(path.join("Temp")).unwrap();
+    let temp = path.join("Temp");
+    let file = temp.join("old");
+    let changed = temp.join("changed");
+    let cookie = path.join("Google/Chrome/User Data/Default/Network/Cookies");
+    fs::create_dir_all(cookie.parent().unwrap()).unwrap();
+    for f in [&file, &changed, &cookie] {
+        fs::write(f, "1234").unwrap();
+    }
+    let now = SystemTime::now();
+    assert_eq!(cleanup::preview(&path, now).unwrap().count(), 0);
+    let later = now + Duration::from_secs(8 * 86400);
+    let preview = cleanup::preview(&path, later).unwrap();
+    assert_eq!(preview.count(), 2);
+    assert_eq!(preview.size(), 8);
+    assert!(file.exists());
+    fs::write(&changed, "12345").unwrap();
+    fs::write(temp.join("added"), "later").unwrap();
+    let result = cleanup::clean(&path, &preview, later);
+    assert_eq!(result.level(), Level::Warning);
+    assert!(!file.exists());
+    assert!(changed.exists() && cookie.exists() && temp.join("added").exists());
+}
+
+#[test]
+fn cleanup_only_removes_selected_categories_after_preview() {
+    let (_keep, path) = tmp();
+    for (suffix, _) in cleanup::TARGETS {
+        let dir = path.join(suffix);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("cached"), "abc").unwrap();
+    }
+    let later = SystemTime::now() + Duration::from_secs(8 * 86400);
+    let mut app = App::default();
+    app.page = Page::Maintenance;
+    app.busy = Some(Job::PreviewCleanup);
+    let preview = cleanup::preview(&path, later).unwrap();
+    assert_eq!(preview.count(), 3);
+    let _ = app.update(Message::Completed(
+        ResultSet {
+            cleanup: Some(preview.clone()),
+            ..ResultSet::default()
+        }
+        .into(),
+    ));
+    assert_eq!(app.cleanup_enabled, [true, true, true]);
+    let _ = app.update(Message::CleanupTarget(0, false));
+    let _ = app.update(Message::CleanupTarget(2, false));
+    let _ = app.update(Message::Request(Job::Cleanup(preview)));
+    assert!(app.confirmation.is_none());
+    let _ = app.update(Message::RequestCleanup);
+    let Some(Job::Cleanup(selected)) = &app.confirmation else {
+        panic!("missing confirmation")
+    };
+    assert_eq!(selected.count(), 1);
+    assert_eq!(selected.size(), 3);
+    assert_eq!(cleanup::clean(&path, selected, later).level(), Level::Ok);
+    for (i, (suffix, _)) in cleanup::TARGETS.iter().enumerate() {
+        assert_eq!(path.join(suffix).join("cached").exists(), i != 1);
+    }
+}
+
+#[test]
+fn cleanup_refuses_hardlinks() {
+    let (_keep, path) = tmp();
+    fs::create_dir(path.join("Temp")).unwrap();
+    fs::write(path.join("keep"), "real").unwrap();
+    fs::hard_link(path.join("keep"), path.join("Temp/link")).unwrap();
+    assert_eq!(
+        cleanup::preview(&path, SystemTime::now() + Duration::from_secs(8 * 86400))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn cleanup_refuses_redirected_ancestor_root_and_child() {
+    let (_keep, path) = tmp();
+    let outside = path.join("Other");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("keep"), "outside").unwrap();
+    std::os::unix::fs::symlink(&outside, path.join("Temp")).unwrap();
+    let later = SystemTime::now() + Duration::from_secs(8 * 86400);
+    let summary = cleanup::preview(&path, later).unwrap();
+    assert_eq!(summary.count(), 0);
+    assert!(summary.skipped > 0);
+    fs::remove_file(path.join("Temp")).unwrap();
+    fs::create_dir(path.join("Temp")).unwrap();
+    std::os::unix::fs::symlink(&outside, path.join("Temp/link")).unwrap();
+    assert_eq!(cleanup::preview(&path, later).unwrap().count(), 0);
+    assert!(outside.join("keep").exists());
+}
+
+#[test]
+fn history_is_bounded_and_excludes_device_identifiers() {
+    let (_keep, path) = tmp();
+    let dir = history::directory(&path).unwrap();
+    let time = crate::dates::local_now();
+    fs::write(dir.join("notes.txt"), "keep").unwrap();
+    fs::write(dir.join("bilan-00000000000000000000000.json"), "keep").unwrap();
+    fs::write(dir.join("bilan-99999999999999999999999.json"), "invalid").unwrap();
+    for i in 0..32 {
+        let data = ResultSet {
+            devices: Some(vec![Device {
+                hardware: vec!["serial".into()],
+                ..Device::default()
+            }]),
+            ..ResultSet::default()
+        };
+        let mut entry = history::Entry::from_result(&i.to_string(), &data);
+        entry.when = time + time::Duration::seconds(i);
+        history::record(&dir, &entry).unwrap();
+        assert!(history::record(&dir, &entry).is_err());
+    }
+    let entries = history::read(&dir).unwrap();
+    assert_eq!(entries.len(), 30);
+    assert_eq!(entries[0].task, "31");
+    assert!(!entries[0].text().contains("serial"));
+    assert!(dir.join("notes.txt").exists());
+    assert!(dir.join("bilan-00000000000000000000000.json").exists());
+    assert!(dir.join("bilan-99999999999999999999999.json").exists());
+}
+
+fn demo_app() -> App {
+    let mut app = App::default();
+    app.environment = Some(environment());
+    app.offers = Some(vec![
+        Offer {
+            id: "1".into(),
+            title: "Intel Corporation – Display – 32.0.101.6557".into(),
+            driver: Some(Driver {
+                class: "Display".into(),
+                model: "Iris Xe Graphics".into(),
+                hardware: "test".into(),
+                vendor: "Intel".into(),
+                date: "15/10/2025".into(),
+                ..Driver::default()
+            }),
+            ..Offer::default()
+        },
+        Offer {
+            id: "2".into(),
+            title: "Realtek – Net – 10.74.1001.2025".into(),
+            optional: true,
+            driver: Some(Driver {
+                class: "Net".into(),
+                model: "Ethernet Controller".into(),
+                hardware: "other".into(),
+                vendor: "Realtek".into(),
+                ..Driver::default()
+            }),
+            license: Some("Contrat de licence de test".into()),
+            ..Offer::default()
+        },
+        Offer {
+            id: "3".into(),
+            title: "System Firmware Update".into(),
+            driver: Some(Driver {
+                class: "Firmware".into(),
+                hardware: "uefi".into(),
+                ..Driver::default()
+            }),
+            ..Offer::default()
+        },
+        Offer {
+            id: "4".into(),
+            title: "Mise à jour cumulative pour Windows".into(),
+            ..Offer::default()
+        },
+    ]);
+    app.devices = Some(vec![
+        Device {
+            name: "Intel Iris Xe Graphics".into(),
+            hardware: vec!["TEST".into()],
+            version: "31.0.101.4502".into(),
+            signed: Some(true),
+            problem: Some(0),
+            class: "Display".into(),
+            provider: "Intel".into(),
+            inf: "oem21.inf".into(),
+            ..Device::default()
+        },
+        Device {
+            name: "Périphérique PCI".into(),
+            class: "Système".into(),
+            problem: Some(28),
+            ..Device::default()
+        },
+    ]);
+    app
+}
+
+#[test]
+fn older_driver_is_not_bulk_selected_and_date_parsing_is_unambiguous() {
+    use crate::catalog::driver_date;
+    assert_eq!(driver_date("20251217000000.000000+***"), "17/12/2025");
+    assert_eq!(driver_date("2025-12-17"), "17/12/2025");
+    for bad in ["", "17/12/2025", "20250229", "inconnu"] {
+        assert!(driver_date(bad).is_empty());
+    }
+    let mut app = demo_app();
+    app.devices.as_mut().unwrap()[0].date = "20/02/2026".into();
+    let _ = app.update(Message::SelectRecommended);
+    assert!(app.selected.is_empty());
+    let driver = &app.offers.as_ref().unwrap()[0];
+    assert!(driver.older_than_installed(app.devices.as_deref().unwrap()));
+    let _ = app.update(Message::Select(driver.key(), true));
+    assert_eq!(app.selected.len(), 1);
+}
+
+#[test]
+fn ui_recommended_excludes_optional_firmware_and_other_tab() {
+    let mut app = demo_app();
+    app.page = Page::Updates;
+    let _ = app.update(Message::SelectRecommended);
+    assert_eq!(app.keys().len(), 1);
+    let firmware = app.offers.as_ref().unwrap()[2].key();
+    let _ = app.update(Message::Select(firmware, true));
+    assert_eq!(app.keys().len(), 1);
+    let _ = app.update(Message::Category(Category::Windows));
+    let _ = app.update(Message::SelectRecommended);
+    assert_eq!(app.keys().len(), 2);
+    let _ = app.update(Message::Request(Job::Admin(AdminTask::Install(app.keys()))));
+    assert!(app.confirmation.is_some() && app.busy.is_none());
+    let _ = app.update(Message::Cancel);
+    assert!(app.confirmation.is_none() && app.busy.is_none());
+    app.restart = true;
+    let _ = app.update(Message::Request(Job::Admin(AdminTask::Install(app.keys()))));
+    assert!(app.confirmation.is_none() && app.busy.is_none());
+}
+
+#[test]
+fn bulk_choice_keeps_only_one_driver_for_the_same_device() {
+    let mut app = demo_app();
+    let updates = app.offers.as_mut().unwrap();
+    updates.push(Offer {
+        id: "competing driver".into(),
+        ..updates[0].clone()
+    });
+    let _ = app.update(Message::SelectRecommended);
+    assert_eq!(app.selected.len(), 1);
+    assert_eq!(app.notice.as_ref().unwrap().level, Level::Warning);
+}
+
+#[test]
+fn ui_license_requires_positive_consent_and_resets_it_on_cancel() {
+    let mut app = demo_app();
+    app.page = Page::Updates;
+    let optional = app.offers.as_ref().unwrap()[1].key();
+    let _ = app.update(Message::Select(optional, true));
+    let _ = app.update(Message::Request(Job::Admin(AdminTask::Install(app.keys()))));
+    assert!(app.needs_license());
+    let _ = app.update(Message::Confirm);
+    assert!(app.confirmation.is_some() && app.busy.is_none());
+    let _ = app.update(Message::Consent(true));
+    let _ = app.update(Message::Cancel);
+    assert!(!app.consent && app.busy.is_none());
+}
+
+#[test]
+fn overview_prioritizes_detections_and_surfaces_partial_failures() {
+    use crate::model::Advice;
+    let mut app = App::default();
+    app.busy = Some(Job::Overview);
+    let mut result = ResultSet::default();
+    result.advise(Advice::Storage);
+    result.advise(Advice::Security);
+    result.advise(Advice::Threat);
+    result.advise(Advice::Security);
+    result.advise(Advice::Storage);
+    result.push(Level::Ok, "Test A", "OK");
+    result.error("Test B", "Erreur");
+    result.push(Level::Critical, "Test C", "Alerte");
+    let _ = app.update(Message::Completed(result.into()));
+    assert_eq!(
+        app.advice.into_iter().collect::<Vec<_>>(),
+        [Advice::Threat, Advice::Storage]
+    );
+    assert_eq!(app.last[&Page::Home].details[0].level, Level::Critical);
+    assert_eq!(app.entries[0].status, Level::Critical);
+}
+
+#[test]
+fn ui_navigation_and_preview_are_interactive() {
+    let mut app = demo_app();
+    let mut ui = iced_test::simulator(app.view());
+    ui.click("Profils").unwrap();
+    let events = ui.into_messages().collect::<Vec<_>>();
+    for message in events {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.page, Page::Profiles);
+    let mut ui = iced_test::simulator(app.view());
+    ui.click("Appliquer ce profil").unwrap();
+    let events = ui.into_messages().collect::<Vec<_>>();
+    for message in events {
+        let _ = app.update(message);
+    }
+    assert!(app.confirmation.is_some() && app.busy.is_none());
+    let mut ui = iced_test::simulator(app.view());
+    ui.click("Annuler").unwrap();
+    let events = ui.into_messages().collect::<Vec<_>>();
+    for message in events {
+        let _ = app.update(message);
+    }
+    assert!(app.confirmation.is_none() && app.busy.is_none());
+}
+
+#[test]
+fn rendering_important_operation_states() {
+    use crate::{health::Area, model::Advice};
+    let target = std::env::var_os("SENTINEL_UI_TEST_DIR").map(PathBuf::from);
+    let render = |name: &str, app: &App| {
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(880., 580.),
+            app.view(),
+        );
+        let png = sim.snapshot(&ui::theme()).unwrap();
+        if let Some(dir) = &target {
+            png.matches_image(dir.join(format!("{name}-880"))).unwrap();
+        }
+    };
+    let mut app = demo_app();
+    let mut result = ResultSet::default();
+    result.push(
+        Level::Warning,
+        "Périphériques",
+        "Un périphérique sans pilote.",
+    );
+    result.assess(Area::Reliability, 0);
+    result.push(Level::Ok, "Mémoire vive", "32 Go · 34 % utilisés");
+    result.assess(Area::Performance, 1);
+    result.push(
+        Level::Ok,
+        "Microsoft Defender",
+        "Protection en temps réel active.",
+    );
+    result.assess(Area::Security, 2);
+    result.error("État du disque", "Aucun disque physique lisible.");
+    result.assess(Area::Storage, 3);
+    result.advise(Advice::Drivers);
+    result.health = Some(result.assessment.finish());
+    app.busy = Some(Job::Overview);
+    let _ = app.update(Message::Completed(result.into()));
+    render("Bilan", &app);
+    app.page = Page::History;
+    app.detail = Some(0);
+    render("Report", &app);
+    app.page = Page::Updates;
+    app.selected.insert(app.offers.as_ref().unwrap()[1].key());
+    let _ = app.update(Message::Request(Job::Admin(AdminTask::Install(app.keys()))));
+    render("Consent", &app);
+    let _ = app.update(Message::Cancel);
+    app.busy = Some(Job::Admin(AdminTask::CheckSystem));
+    let _ = app.update(Message::Progress("Autorisation Windows en attente".into()));
+    let _ = app.update(Message::Progress(
+        "1/2 · Magasin de composants Windows (DISM)".into(),
+    ));
+    render("Progress", &app);
+    let _ = app.update(Message::Close);
+    assert!(app.busy.is_some() && app.notice.is_some());
+}
+
+#[test]
+fn all_pages_render_at_minimum_and_normal_sizes() {
+    let mut app = demo_app();
+    let target = std::env::var_os("SENTINEL_UI_TEST_DIR").map(PathBuf::from);
+    for page in [
+        Page::Home,
+        Page::Devices,
+        Page::Updates,
+        Page::Profiles,
+        Page::Protection,
+        Page::Maintenance,
+        Page::History,
+    ] {
+        app.page = page;
+        for (w, h) in [(880, 580), (1150, 775)] {
+            let mut sim = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(w as f32, h as f32),
+                app.view(),
+            );
+            let png = sim.snapshot(&ui::theme()).unwrap();
+            if let Some(dir) = &target {
+                png.matches_image(dir.join(format!("{page:?}-{w}")))
+                    .unwrap();
+            }
+        }
+    }
+}

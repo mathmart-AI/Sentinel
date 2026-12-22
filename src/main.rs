@@ -1,0 +1,54 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(not(windows), allow(dead_code))]
+
+mod app;
+mod battery;
+mod catalog;
+mod cleanup;
+mod dates;
+mod health;
+mod history;
+mod model;
+mod profiles;
+mod protocol;
+#[cfg(test)]
+mod tests;
+mod ui;
+#[cfg(windows)]
+mod windows;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Destination {
+    Defender,
+    Updates,
+    Reports,
+    Startup,
+    Support(catalog::Manufacturer),
+}
+
+#[cfg(windows)]
+fn main() {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if let Err(e) = windows::setup() {
+        windows::show_error(&e);
+        return;
+    }
+    if !args.is_empty() {
+        std::process::exit(if windows::worker(&args).is_ok() { 0 } else { 1 });
+    }
+    let _lock = match windows::single_instance() {
+        Ok(lock) => lock,
+        Err(e) => {
+            windows::show_error(&e);
+            return;
+        }
+    };
+    if let Err(e) = app::run() {
+        windows::show_error(&e.to_string());
+    }
+}
+
+#[cfg(not(windows))]
+fn main() -> iced::Result {
+    app::run()
+}

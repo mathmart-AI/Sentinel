@@ -1,0 +1,498 @@
+//! Windows Update metadata and policy. The UI and the privileged worker share
+//! these checks, but the worker evaluates them against a fresh WUA search.
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+
+pub const MAX_BATCH: usize = 64;
+
+pub fn driver_date(raw: &str) -> String {
+    // PnPSignedDriver exposes DriverDate as a string. Some providers omit
+    // the UTC offset or use wildcards. We only need the calendar day.
+    let day = if raw.len() == 8
+        || (raw.len() >= 14 && raw.as_bytes()[..14].iter().all(u8::is_ascii_digit))
+    {
+        raw.get(..8).and_then(|s| {
+            time::Date::parse(s, time::macros::format_description!("[year][month][day]")).ok()
+        })
+    } else {
+        time::Date::parse(
+            raw,
+            time::macros::format_description!("[year]-[month]-[day]"),
+        )
+        .ok()
+    };
+    day.map(crate::dates::day).unwrap_or_default()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Manufacturer {
+    Nvidia,
+    Amd,
+    Intel,
+}
+
+impl Manufacturer {
+    pub const SUPPORTED: [Self; 3] = [Self::Nvidia, Self::Amd, Self::Intel];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Nvidia => "NVIDIA",
+            Self::Amd => "AMD",
+            Self::Intel => "Intel",
+        }
+    }
+
+    pub fn support_url(self) -> &'static str {
+        match self {
+            Self::Nvidia => "https://www.nvidia.com/fr-fr/drivers/",
+            Self::Amd => "https://www.amd.com/fr/support/download/drivers.html",
+            Self::Intel => "https://www.intel.fr/content/www/fr/fr/support/detect.html",
+        }
+    }
+
+    pub fn detected(self, devices: &[Device]) -> bool {
+        let (pci, brands): (&[&str], &[&str]) = match self {
+            Self::Nvidia => (&["10DE"], &["nvidia"]),
+            Self::Amd => (&["1002", "1022"], &["amd", "advanced micro devices"]),
+            Self::Intel => (&["8086"], &["intel"]),
+        };
+        devices.iter().any(|d| {
+            d.hardware.iter().any(|id| {
+                id.to_ascii_uppercase()
+                    .strip_prefix(r"PCI\VEN_")
+                    .and_then(|v| v.split('&').next())
+                    .is_some_and(|v| pci.contains(&v))
+            }) || [&d.name, &d.provider].iter().any(|value| {
+                let value = value.to_ascii_lowercase();
+                brands.iter().any(|b| {
+                    value.strip_prefix(b).is_some_and(|suffix| {
+                        !suffix.starts_with(|c: char| c.is_ascii_alphanumeric())
+                    })
+                })
+            })
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Device {
+    pub name: String,
+    pub class: String,
+    pub provider: String,
+    pub version: String,
+    pub date: String,
+    pub inf: String,
+    pub signed: Option<bool>,
+    pub problem: Option<u32>,
+    // Instance IDs can contain serial numbers. Never write these to a report.
+    #[serde(skip)]
+    pub hardware: Vec<String>,
+}
+
+impl Device {
+    pub fn needs_attention(&self) -> bool {
+        self.problem.is_some_and(|code| code != 0) || self.signed == Some(false)
+    }
+
+    pub fn status(&self) -> String {
+        match (self.problem, self.signed) {
+            (Some(28), _) => "Pilote absent · code 28".into(),
+            (Some(22), _) => "Désactivé · code 22".into(),
+            (Some(n), _) if n != 0 => format!("Erreur Windows {n}"),
+            (_, Some(false)) => "Signature à vérifier".into(),
+            (None, _) => "État inconnu".into(),
+            (_, Some(true)) => "Signé".into(),
+            _ => "Signature inconnue".into(),
+        }
+    }
+
+    pub fn matches(&self, query: &str) -> bool {
+        let q = query.trim().to_lowercase();
+        q.is_empty()
+            || [
+                &self.name,
+                &self.class,
+                &self.provider,
+                &self.version,
+                &self.inf,
+            ]
+            .iter()
+            .any(|s| s.to_lowercase().contains(&q))
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Offer {
+    pub id: String,
+    pub revision: i32,
+    pub title: String,
+    pub optional: bool,
+    pub beta: bool,
+    pub interactive: bool,
+    pub driver: Option<Driver>,
+    pub license: Option<String>,
+    pub caution: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Driver {
+    pub class: String,
+    pub model: String,
+    pub vendor: String,
+    pub hardware: String,
+    pub date: String,
+    /// Extra devices served by the same update. Every entry must be safe.
+    pub additional: Vec<DriverTarget>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DriverTarget {
+    pub class: String,
+    pub model: String,
+    pub hardware: String,
+}
+
+impl Driver {
+    fn targets(&self) -> impl Iterator<Item = (&str, &str, &str)> {
+        std::iter::once((
+            self.class.as_str(),
+            self.model.as_str(),
+            self.hardware.as_str(),
+        ))
+        .chain(
+            self.additional
+                .iter()
+                .map(|d| (d.class.as_str(), d.model.as_str(), d.hardware.as_str())),
+        )
+    }
+}
+
+impl Offer {
+    pub fn blocked(&self) -> Option<&str> {
+        if self.id.is_empty() || self.revision < 0 || self.title.trim().is_empty() {
+            return Some("Identité incomplète");
+        }
+        let title = self.title.to_lowercase();
+        let driver = self.driver.as_ref();
+        let firmware = |s: &str| {
+            [
+                "firmware",
+                "bios",
+                "uefi",
+                "microprogramme",
+                "micrologiciel",
+                "microcode",
+                "f2e7dd72-6468-4e36-b6f1-6488f42c1b52",
+            ]
+            .iter()
+            .any(|pattern| s.to_lowercase().contains(pattern))
+        };
+        if firmware(&title)
+            || driver.is_some_and(|d| {
+                d.targets()
+                    .any(|(class, model, id)| firmware(class) || firmware(model) || firmware(id))
+            })
+        {
+            return Some("Firmware ou BIOS · consulter le constructeur");
+        }
+        if self.beta
+            || ["preview", "préversion", "aperçu", "insider", "beta", "bêta"]
+                .iter()
+                .any(|pattern| title.contains(pattern))
+        {
+            return Some("Version de test ou préversion");
+        }
+        if self.interactive {
+            return Some("Installation interactive via Windows Update");
+        }
+        if driver.is_some_and(|d| {
+            d.targets()
+                .any(|(class, _, id)| class.trim().is_empty() || id.trim().is_empty())
+        }) {
+            return Some("Matériel non identifié");
+        }
+        if self.license.as_deref().is_some_and(|s| s.trim().is_empty()) {
+            return Some("Licence indisponible · utiliser Windows Update");
+        }
+        self.caution.as_deref()
+    }
+
+    pub fn recommended(&self) -> bool {
+        !self.optional && self.blocked().is_none()
+    }
+
+    pub fn older_than_installed(&self, devices: &[Device]) -> bool {
+        let parse = |value: &str| {
+            time::Date::parse(
+                value,
+                time::macros::format_description!("[day]/[month]/[year]"),
+            )
+            .ok()
+        };
+        let Some(date) = self.driver.as_ref().and_then(|d| parse(&d.date)) else {
+            return false;
+        };
+        self.related(devices)
+            .any(|device| parse(&device.date).is_some_and(|local| date < local))
+    }
+
+    // Only fingerprints cross the elevation boundary. Never send titles,
+    // paths, free-form command fragments or local files to an elevated process.
+    pub fn key(&self) -> String {
+        let mut h = Sha256::new();
+        let mut part = |s: &str| {
+            h.update((s.len() as u64).to_le_bytes());
+            h.update(s.as_bytes());
+        };
+        part(&self.id);
+        part(&self.revision.to_string());
+        part(&self.title);
+        part(if self.optional {
+            "optional"
+        } else {
+            "recommended"
+        });
+        part(if self.license.is_some() {
+            "eula"
+        } else {
+            "accepted"
+        });
+        part(self.license.as_deref().unwrap_or_default());
+        if let Some(d) = &self.driver {
+            part(&d.vendor);
+            part(&d.date);
+            for (class, model, id) in d.targets() {
+                part(class);
+                part(model);
+                part(id);
+            }
+        }
+        format!("{:x}", h.finalize())
+    }
+
+    pub fn related<'a>(&'a self, devices: &'a [Device]) -> impl Iterator<Item = &'a Device> {
+        devices.iter().filter(|dev| {
+            self.driver.as_ref().is_some_and(|d| {
+                d.targets().any(|(_, _, hw)| {
+                    !hw.is_empty() && dev.hardware.iter().any(|id| id.eq_ignore_ascii_case(hw))
+                })
+            })
+        })
+    }
+}
+
+pub fn validate_keys(keys: &[String]) -> Result<(), String> {
+    if keys.is_empty()
+        || keys.len() > MAX_BATCH
+        || keys
+            .iter()
+            .any(|key| key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()))
+        || keys.iter().collect::<HashSet<_>>().len() != keys.len()
+    {
+        return Err("Sélection invalide ou dupliquée.".into());
+    }
+    Ok(())
+}
+
+pub fn resolve(offers: &[Offer], keys: &[String]) -> Result<Vec<usize>, String> {
+    validate_keys(keys)?;
+    let mut by_key = std::collections::HashMap::new();
+    for (index, offer) in offers.iter().enumerate() {
+        by_key
+            .entry(offer.key())
+            .and_modify(|slot| *slot = None)
+            .or_insert(Some(index));
+    }
+    let mut devices = HashSet::new();
+    let mut seen = HashSet::new();
+    let mut selected = vec![];
+    for key in keys {
+        let Some(Some(&index)) = by_key.get(key).map(|v| v.as_ref()) else {
+            return Err("Le catalogue a changé. Relancez la recherche avant d’installer.".into());
+        };
+        let item = &offers[index];
+        if !seen.insert(item.id.to_ascii_lowercase()) {
+            return Err("Plusieurs révisions du même paquet. Actualisez le catalogue.".into());
+        }
+        if let Some(reason) = item.blocked() {
+            return Err(format!("{} · {reason}", item.title));
+        }
+        if let Some(d) = &item.driver {
+            let ids = d
+                .targets()
+                .map(|(class, _, hw)| (hw.to_ascii_lowercase(), class.to_ascii_lowercase()))
+                .collect::<HashSet<_>>();
+            if !devices.is_disjoint(&ids) {
+                return Err(
+                    "Sélectionnez un seul pilote par classe et identifiant matériel.".into(),
+                );
+            }
+            devices.extend(ids);
+        }
+        selected.push(index);
+    }
+    Ok(selected)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn driver() -> Offer {
+        Offer {
+            id: "first".into(),
+            revision: 3,
+            title: "Intel Display".into(),
+            driver: Some(Driver {
+                class: "Display".into(),
+                hardware: r"PCI\VEN_8086".into(),
+                ..Driver::default()
+            }),
+            ..Offer::default()
+        }
+    }
+
+    #[test]
+    fn rejects_changed_metadata_or_license_before_download() {
+        let orig = driver();
+        let keys = vec![orig.key()];
+        assert_eq!(
+            resolve(&[Offer::default(), orig.clone()], &keys).unwrap(),
+            [1]
+        );
+        for modified in [
+            Offer {
+                revision: 4,
+                ..orig.clone()
+            },
+            Offer {
+                license: Some("EULA".into()),
+                ..orig.clone()
+            },
+            Offer {
+                optional: true,
+                ..orig.clone()
+            },
+            Offer {
+                beta: true,
+                ..orig.clone()
+            },
+            Offer {
+                title: "Other".into(),
+                ..orig.clone()
+            },
+        ] {
+            assert!(resolve(&[modified], &keys).is_err());
+        }
+        assert!(resolve(&[], &keys).is_err());
+    }
+
+    #[test]
+    fn conflicts_and_duplicates_are_rejected() {
+        let first = driver();
+        let second = Offer {
+            id: "second".into(),
+            ..first.clone()
+        };
+        let keys = vec![first.key(), second.key()];
+        assert!(resolve(&[first, second], &keys).is_err());
+        assert!(validate_keys(&["z".repeat(64)]).is_err());
+        assert!(validate_keys(&["0".repeat(64); 1]).is_ok());
+        assert!(validate_keys(&["0".repeat(64), "0".repeat(64)]).is_err());
+        assert!(validate_keys(&[]).is_err());
+    }
+
+    #[test]
+    fn vendor_suggestions_match_only_known_hardware_or_brand() {
+        let devices = [
+            Device {
+                hardware: vec![r"PCI\VEN_10de&DEV_1".into()],
+                ..Device::default()
+            },
+            Device {
+                name: "Intel(R) Graphics".into(),
+                ..Device::default()
+            },
+            Device {
+                provider: "amdocs".into(),
+                ..Device::default()
+            },
+        ];
+        assert!(Manufacturer::Nvidia.detected(&devices));
+        assert!(Manufacturer::Intel.detected(&devices));
+        assert!(!Manufacturer::Amd.detected(&devices));
+        assert!(Manufacturer::Amd.detected(&[Device {
+            hardware: vec![r"PCI\VEN_1022&DEV_1".into()],
+            ..Device::default()
+        }]));
+        for vendor in Manufacturer::SUPPORTED {
+            let url = vendor.support_url();
+            assert!(url.starts_with("https://") && !url.contains('?'));
+        }
+    }
+
+    #[test]
+    fn secondary_driver_is_bound_to_the_offer_and_checked_for_conflicts() {
+        let mut a = driver();
+        let key = a.key();
+        a.driver.as_mut().unwrap().additional.push(DriverTarget {
+            class: "Net".into(),
+            model: "Wi-Fi".into(),
+            hardware: "other".into(),
+        });
+        assert_ne!(a.key(), key);
+        assert_eq!(
+            a.related(&[Device {
+                hardware: vec!["OTHER".into()],
+                ..Device::default()
+            }])
+            .count(),
+            1
+        );
+        let b = Offer {
+            id: "second".into(),
+            driver: Some(Driver {
+                class: "net".into(),
+                hardware: "OTHER".into(),
+                ..Driver::default()
+            }),
+            ..driver()
+        };
+        assert!(resolve(&[a.clone(), b.clone()], &[a.key(), b.key()]).is_err());
+        a.driver.as_mut().unwrap().additional[0].class =
+            "{f2e7dd72-6468-4e36-b6f1-6488f42c1b52}".into();
+        assert!(a.blocked().is_some());
+        assert!(resolve(&[a.clone()], &[a.key()]).is_err());
+    }
+
+    #[test]
+    fn guards_do_not_depend_only_on_localized_titles() {
+        for title in [
+            "UEFI",
+            "Mise à jour du micrologiciel",
+            "BIOS",
+            "Bêta",
+            "Aperçu de test",
+            "Preview",
+        ] {
+            assert!(
+                Offer {
+                    title: title.into(),
+                    ..driver()
+                }
+                .blocked()
+                .is_some()
+            );
+        }
+        let mut off = driver();
+        assert!(off.recommended());
+        off.optional = true;
+        assert!(!off.recommended());
+        assert!(off.blocked().is_none());
+        off.driver.as_mut().unwrap().hardware = r"UEFI\RES_DEVICE".into();
+        assert!(off.blocked().is_some());
+        off.driver.as_mut().unwrap().class = "Firmware".into();
+        off.driver.as_mut().unwrap().hardware = "ACPI".into();
+        assert!(resolve(&[off.clone()], &[off.key()]).is_err());
+    }
+}

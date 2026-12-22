@@ -18,6 +18,13 @@ __pycache__/
 /web/node.exe
 /web/node.exe.download
 
+# Exécutables et artefacts Rust locaux
+/target/
+/dist/
+/venv/
+/test.py
+/QR_Daytona_*.png
+
 # Anciennes données locales exclues du dépôt
 /.codex-backups/
 /archives/

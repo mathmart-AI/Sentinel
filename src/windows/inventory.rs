@@ -1,0 +1,518 @@
+use super::{err, updates};
+use crate::{
+    catalog::Device,
+    model::{Advice, Level, Progress, ResultSet, bytes},
+};
+use serde_json::Value;
+use std::collections::HashMap;
+use wmi::{Variant, WMIConnection};
+
+// Use dynamic rows for providers with optional fields across Windows builds.
+pub(super) fn query(conn: &WMIConnection, statement: &str) -> Result<Vec<Value>, String> {
+    conn.raw_query::<HashMap<String, Variant>>(statement)
+        .map_err(err)?
+        .into_iter()
+        .map(|row| serde_json::to_value(row).map_err(err))
+        .collect()
+}
+
+pub(super) fn field(row: &Value, key: &str) -> String {
+    row[key].as_str().unwrap_or_default().trim().to_owned()
+}
+
+fn hardware(row: &Value) -> Vec<String> {
+    ["HardwareID", "CompatibleID"]
+        .iter()
+        .filter_map(|k| row[k].as_array())
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+pub(super) fn devices(out: &mut ResultSet, progress: &Progress) -> Result<(), String> {
+    progress("Lecture des pilotes installés".into());
+    let cim = WMIConnection::new().map_err(err)?;
+    let records = query(
+        &cim,
+        "SELECT DeviceID,DeviceName,DeviceClass,DriverProviderName,DriverVersion,DriverDate,InfName,IsSigned FROM Win32_PnPSignedDriver",
+    );
+    let mut device_map = HashMap::<String, Device>::new();
+    match records {
+        Err(e) => out.error("Versions des pilotes indisponibles", e),
+        Ok(rows) => {
+            for row in rows {
+                let id = field(&row, "DeviceID").to_uppercase();
+                if id.is_empty() {
+                    continue;
+                }
+                let date = crate::catalog::driver_date(&field(&row, "DriverDate"));
+                device_map.insert(
+                    id,
+                    Device {
+                        name: field(&row, "DeviceName"),
+                        class: field(&row, "DeviceClass"),
+                        provider: field(&row, "DriverProviderName"),
+                        version: field(&row, "DriverVersion"),
+                        date,
+                        inf: field(&row, "InfName"),
+                        signed: row["IsSigned"].as_bool(),
+                        ..Device::default()
+                    },
+                );
+            }
+        }
+    }
+    progress("Contrôle des périphériques Plug-and-Play".into());
+    match query(
+        &cim,
+        "SELECT DeviceID,Name,PNPClass,Manufacturer,ConfigManagerErrorCode,HardwareID,CompatibleID FROM Win32_PnPEntity",
+    ) {
+        Err(e) => out.error("État des périphériques non vérifiable", e),
+        Ok(rows) => {
+            for row in rows {
+                let id = field(&row, "DeviceID").to_uppercase();
+                if id.is_empty() {
+                    continue;
+                }
+                let device = device_map.entry(id).or_default();
+                let name = field(&row, "Name");
+                if !name.is_empty() {
+                    device.name = name;
+                }
+                if device.provider.is_empty() {
+                    device.provider = field(&row, "Manufacturer");
+                }
+                if device.class.is_empty() {
+                    device.class = field(&row, "PNPClass");
+                }
+                device.problem = row["ConfigManagerErrorCode"].as_u64().map(|v| v as u32);
+                device.hardware = hardware(&row);
+            }
+        }
+    }
+    if device_map.is_empty() {
+        return Err("Aucun périphérique lisible via Windows.".into());
+    }
+    let mut devices: Vec<_> = device_map.into_values().collect();
+    for d in &mut devices {
+        if d.name.is_empty() {
+            d.name = "Périphérique sans nom".into();
+        }
+        if d.class.is_empty() {
+            d.class = "Autre".into();
+        }
+    }
+    devices.sort_by_cached_key(|d| {
+        (
+            !d.needs_attention(),
+            d.class.to_lowercase(),
+            d.name.to_lowercase(),
+        )
+    });
+    let issues = devices.iter().filter(|d| d.needs_attention()).count();
+    if issues > 0 {
+        out.advise(Advice::Drivers);
+    }
+    let versions = devices.iter().filter(|d| !d.version.is_empty()).count();
+    out.push(
+        if issues > 0 {
+            Level::Warning
+        } else {
+            Level::Info
+        },
+        "Périphériques",
+        format!(
+            "{} périphériques · {versions} versions lues · {issues} à vérifier.",
+            devices.len()
+        ),
+    );
+    out.devices = Some(devices);
+    Ok(())
+}
+
+pub(super) fn overview(out: &mut ResultSet) {
+    use crate::health::Area;
+    match WMIConnection::new() {
+        Ok(cim) => {
+            for (name, stmt, fields) in [
+                (
+                    "Ordinateur",
+                    "SELECT Manufacturer,Model FROM Win32_ComputerSystem",
+                    &["Manufacturer", "Model"][..],
+                ),
+                (
+                    "Windows",
+                    "SELECT Caption,Version,OSArchitecture FROM Win32_OperatingSystem",
+                    &["Caption", "Version", "OSArchitecture"],
+                ),
+                ("Processeur", "SELECT Name FROM Win32_Processor", &["Name"]),
+                (
+                    "Graphiques",
+                    "SELECT Name,DriverVersion FROM Win32_VideoController",
+                    &["Name", "DriverVersion"],
+                ),
+                (
+                    "Carte mère",
+                    "SELECT Manufacturer,Product FROM Win32_BaseBoard",
+                    &["Manufacturer", "Product"],
+                ),
+                (
+                    "BIOS",
+                    "SELECT Manufacturer,SMBIOSBIOSVersion FROM Win32_BIOS",
+                    &["Manufacturer", "SMBIOSBIOSVersion"],
+                ),
+                (
+                    "Réseau",
+                    "SELECT Name FROM Win32_NetworkAdapter WHERE PhysicalAdapter=True",
+                    &["Name"],
+                ),
+            ] {
+                match query(&cim, stmt) {
+                    Ok(rows) => {
+                        for row in rows {
+                            let description = fields
+                                .iter()
+                                .map(|f| field(&row, f))
+                                .filter(|s| !s.is_empty())
+                                .collect::<Vec<_>>()
+                                .join(" · ");
+                            if !description.is_empty() {
+                                out.push(Level::Info, name, description);
+                            }
+                        }
+                    }
+                    Err(e) => out.error(name, e),
+                }
+            }
+            let first = out.findings.len();
+            storage(&cim, out);
+            out.assess(Area::Storage, first);
+            let first = out.findings.len();
+            battery(&cim, out);
+            performance(&cim, out);
+            out.assess(Area::Reliability, first);
+            let first = out.findings.len();
+            match query(&cim, "SELECT Name FROM Win32_StartupCommand") {
+                Ok(items) => {
+                    let count = items.len();
+                    if count >= 15 {
+                        out.advise(Advice::Startup);
+                    }
+                    let names = items
+                        .iter()
+                        .map(|r| field(r, "Name"))
+                        .take(10)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    out.push(
+                        if count >= 15 {
+                            Level::Warning
+                        } else {
+                            Level::Info
+                        },
+                        format!("Démarrage · {count} entrées"),
+                        if count == 0 {
+                            "Aucune entrée trouvée.".into()
+                        } else {
+                            names
+                        },
+                    );
+                }
+                Err(e) => out.error("Démarrage", e),
+            }
+            out.assess(Area::Performance, first);
+        }
+        Err(e) => {
+            out.error("Inventaire du PC", e);
+            for area in [Area::Reliability, Area::Storage, Area::Performance] {
+                out.assess(area, 0);
+            }
+        }
+    }
+    use ::windows::Win32::System::SystemInformation::*;
+    let mut memory = MEMORYSTATUSEX {
+        dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    let first = out.findings.len();
+    match unsafe { GlobalMemoryStatusEx(&mut memory) } {
+        Ok(()) => {
+            if memory.dwMemoryLoad >= 90 {
+                out.advise(Advice::Memory);
+            }
+            out.push(
+                if memory.dwMemoryLoad >= 90 {
+                    Level::Warning
+                } else {
+                    Level::Info
+                },
+                "Mémoire vive",
+                format!(
+                    "{} au total · {} % utilisés · {} disponibles",
+                    bytes(memory.ullTotalPhys),
+                    memory.dwMemoryLoad,
+                    bytes(memory.ullAvailPhys)
+                ),
+            )
+        }
+        Err(e) => out.error("Mémoire vive", e),
+    }
+    out.assess(Area::Performance, first);
+    let first = out.findings.len();
+    match updates::pending() {
+        Ok(true) => {
+            out.restart = true;
+            out.advise(Advice::Restart);
+            out.push(
+                Level::Warning,
+                "Redémarrage demandé",
+                "Terminez les opérations Windows en cours avant une nouvelle installation.",
+            );
+        }
+        Ok(false) => out.push(
+            Level::Ok,
+            "Windows Update",
+            "Aucun redémarrage demandé par Windows Update.",
+        ),
+        Err(e) => out.error("État du redémarrage", e),
+    }
+    out.assess(Area::Reliability, first);
+}
+
+fn storage(cim: &WMIConnection, out: &mut ResultSet) {
+    match query(
+        cim,
+        "SELECT DeviceID,Size,FreeSpace FROM Win32_LogicalDisk WHERE DriveType=3",
+    ) {
+        Err(e) => out.error("Volumes locaux", e),
+        Ok(rows) if rows.is_empty() => out.error("Volumes locaux", "Aucun volume fixe vérifiable."),
+        Ok(rows) => {
+            for row in rows {
+                let title = format!("Volume {}", field(&row, "DeviceID"));
+                if let (Some(size), Some(free)) = (row["Size"].as_u64(), row["FreeSpace"].as_u64())
+                    && size != 0
+                {
+                    let ratio = free as f64 / size as f64;
+                    let warning = ratio < 0.1 || free < 10 * 1024 * 1024 * 1024;
+                    if warning {
+                        out.advise(Advice::Storage);
+                    }
+                    out.push(
+                        if warning { Level::Warning } else { Level::Ok },
+                        title,
+                        format!(
+                            "{} libres sur {} · {:.0} % libres{}",
+                            bytes(free),
+                            bytes(size),
+                            ratio * 100.,
+                            if warning {
+                                " · Pensez au nettoyage."
+                            } else {
+                                ""
+                            }
+                        ),
+                    );
+                } else {
+                    out.error(title, "Espace libre non disponible.");
+                }
+            }
+        }
+    }
+    let disk_info = WMIConnection::with_namespace_path(r"ROOT\Microsoft\Windows\Storage")
+        .map_err(err)
+        .and_then(|conn| {
+            query(
+                &conn,
+                "SELECT FriendlyName,MediaType,HealthStatus FROM MSFT_PhysicalDisk",
+            )
+        });
+    match disk_info {
+        Err(e) => out.error("État des disques", e),
+        Ok(rows) if rows.is_empty() => {
+            out.error("État des disques", "Aucun disque physique lisible.")
+        }
+        Ok(rows) => {
+            for row in rows {
+                let kind = match row["MediaType"].as_u64() {
+                    Some(4) => "SSD",
+                    Some(3) => "HDD",
+                    _ => "Disque",
+                };
+                let (level, state) = match row["HealthStatus"].as_u64() {
+                    Some(0) => (Level::Ok, "État normal"),
+                    Some(1) => (Level::Warning, "Avertissement · vérifiez les sauvegardes"),
+                    Some(2) => (
+                        Level::Critical,
+                        "Défaillance signalée · sauvegardez vos fichiers",
+                    ),
+                    _ => (Level::Error, "Santé non vérifiable"),
+                };
+                if matches!(row["HealthStatus"].as_u64(), Some(1 | 2)) {
+                    out.advise(Advice::Backup);
+                }
+                out.push(
+                    level,
+                    format!("{kind} · {}", field(&row, "FriendlyName")),
+                    state,
+                );
+            }
+        }
+    }
+}
+
+fn capacity() -> Option<Vec<u32>> {
+    let source = WMIConnection::with_namespace_path(r"ROOT\WMI").ok()?;
+    let collect = |query_text: &str, key: &str| {
+        query(&source, query_text)
+            .ok()?
+            .iter()
+            .map(|r| Some((field(r, "InstanceName"), r[key].as_u64()?)))
+            .collect::<Option<Vec<_>>>()
+    };
+    let design = collect(
+        "SELECT InstanceName,DesignedCapacity FROM BatteryStaticData WHERE Active=True",
+        "DesignedCapacity",
+    )?;
+    let full = collect(
+        "SELECT InstanceName,FullChargedCapacity FROM BatteryFullChargedCapacity WHERE Active=True",
+        "FullChargedCapacity",
+    )?;
+    crate::battery::health(&design, &full)
+}
+
+fn battery(cim: &WMIConnection, out: &mut ResultSet) {
+    use ::windows::Win32::System::Power::*;
+    let mut power = SYSTEM_POWER_STATUS::default();
+    let known = unsafe { GetSystemPowerStatus(&mut power) }.is_ok();
+    if known && power.BatteryFlag == 128 {
+        return;
+    }
+    let charge = if known && power.BatteryLifePercent <= 100 {
+        format!("Charge · {} %", power.BatteryLifePercent)
+    } else {
+        "Charge inconnue".into()
+    };
+    let supply = match (known, power.ACLineStatus) {
+        (true, 0) => "Sur batterie",
+        (true, 1) => "Sur secteur",
+        _ => "Alimentation inconnue",
+    };
+    let packs = capacity().or_else(|| {
+        let rows = query(
+            cim,
+            "SELECT DeviceID,DesignCapacity,FullChargeCapacity FROM Win32_Battery",
+        )
+        .ok()?;
+        let read = |field_name: &str| {
+            rows.iter()
+                .map(|r| Some((field(r, "DeviceID"), r[field_name].as_u64()?)))
+                .collect::<Option<Vec<_>>>()
+        };
+        crate::battery::health(&read("DesignCapacity")?, &read("FullChargeCapacity")?)
+    });
+    let worn = packs
+        .as_ref()
+        .is_some_and(|items| items.iter().any(|n| *n < 70));
+    let health = match packs {
+        Some(items) => format!(
+            "Capacité estimée par rapport à l’origine · {}",
+            items
+                .iter()
+                .map(|n| format!("{n} %"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        None => "Capacité d’origine ou de pleine charge non disponible.".into(),
+    };
+    out.push(
+        if worn { Level::Warning } else { Level::Info },
+        "Batterie",
+        format!("{supply} · {charge}. {health}"),
+    );
+}
+
+fn performance(cim: &WMIConnection, out: &mut ResultSet) {
+    let services = [
+        "wuauserv",
+        "BITS",
+        "Dnscache",
+        "EventLog",
+        "Schedule",
+        "WinDefend",
+        "MpsSvc",
+        "CryptSvc",
+        "TrustedInstaller",
+    ];
+    let criteria = services
+        .iter()
+        .map(|name| format!("Name='{name}'"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    match query(
+        cim,
+        &format!("SELECT Name,State,StartMode FROM Win32_Service WHERE {criteria}"),
+    ) {
+        Err(e) => out.error("Services essentiels", e),
+        Ok(rows) => {
+            let mut issues = vec![];
+            for service in services {
+                let Some(row) = rows
+                    .iter()
+                    .find(|r| field(r, "Name").eq_ignore_ascii_case(service))
+                else {
+                    issues.push(format!("{service} introuvable"));
+                    continue;
+                };
+                let mode = field(row, "StartMode");
+                let state = field(row, "State");
+                if mode == "Disabled" {
+                    issues.push(format!("{service} désactivé"));
+                } else if mode == "Auto" && state != "Running" {
+                    issues.push(format!("{service} en démarrage automatique · {state}"));
+                } else if mode.is_empty() || state.is_empty() {
+                    issues.push(format!("{service} non vérifiable"));
+                }
+            }
+            if issues.is_empty() {
+                out.push(Level::Ok,"Services essentiels","Aucun des neuf services contrôlés n’est désactivé ni arrêté en mode automatique.");
+            } else {
+                out.push(
+                    Level::Warning,
+                    "Services à examiner",
+                    format!(
+                        "{}. Un antivirus tiers ou une stratégie du PC peut expliquer cet état.",
+                        issues.join(", ")
+                    ),
+                );
+            }
+        }
+    }
+    match query(cim, "SELECT Name,WorkingSetSize FROM Win32_Process") {
+        Err(e) => out.error("Processus en mémoire", e),
+        Ok(rows) => {
+            let mut processes = rows
+                .iter()
+                .filter_map(|row| {
+                    let name = field(row, "Name");
+                    let size = row["WorkingSetSize"].as_u64()?;
+                    (!name.is_empty() && size > 0).then_some((size, name))
+                })
+                .collect::<Vec<_>>();
+            processes.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
+            let top = processes
+                .into_iter()
+                .take(5)
+                .map(|(size, name)| format!("{name} · {}", bytes(size)))
+                .collect::<Vec<_>>();
+            if !top.is_empty() {
+                out.push(
+                    Level::Info,
+                    "Processus les plus présents en mémoire",
+                    top.join("     "),
+                );
+            }
+        }
+    }
+}

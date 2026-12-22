@@ -2,7 +2,11 @@
 
 ## Organisation
 
-La version active, Sentinel v4.2, se trouve à la racine :
+L’application Windows active, Sentinel 5, est en Rust à la racine : `src/` contient les modèles, la logique testable et l’interface iced, `src/windows/` les API et opérations natives. Les tests de lecture des fournisseurs Windows sont séparés des tests unitaires. Ne pas lancer de maintenance réelle sur le poste de développement. Voir `README.md`, `installer/package.py` et `docs/validation-windows.md`.
+
+Valider avec `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings` et `cargo test --locked`. Depuis un autre OS, compiler aussi pour Windows x64. Ne pas versionner `target/` ou `dist/`.
+
+La version PowerShell v4.2 reste disponible à la racine (voir `docs/SENTINEL-v4.md`) :
 
 - `Windows-Maintenance-v4.ps1` : orchestrateur PowerShell.
 - `Lancer-Maintenance-v4.bat` : lanceur du dashboard avec élévation administrateur.

@@ -1,0 +1,501 @@
+//! Windows Update Agent COM. The default service honours the local Windows
+//! Update / managed WSUS configuration. No third-party driver downloads.
+use super::err;
+use crate::{
+    catalog::{self, Driver, Offer},
+    model::{Level, Progress, ResultSet},
+};
+use ::windows::{
+    Win32::System::{
+        Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+        UpdateAgent::*,
+    },
+    core::{BSTR, Interface, Result as WinResult},
+};
+use serde::{Deserialize, Serialize};
+use wmi::WMIConnection;
+
+pub(super) fn pending() -> Result<bool, String> {
+    let system = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
+    for path in [
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending",
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired",
+    ] {
+        match system.open_subkey(path) {
+            Ok(_) => return Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(format!("Redémarrage non vérifiable · {e}")),
+        }
+    }
+    unsafe {
+        let info: ISystemInformation =
+            CoCreateInstance(&SystemInformation, None, CLSCTX_INPROC_SERVER).map_err(err)?;
+        info.RebootRequired().map(|b| b.as_bool()).map_err(err)
+    }
+}
+
+struct Catalog {
+    session: IUpdateSession,
+    items: Vec<IUpdate>,
+    offers: Vec<Offer>,
+    extended: bool,
+}
+
+fn os_upgrade(item: &IUpdate) -> WinResult<bool> {
+    // WUA's Upgrades classification is language-independent.
+    let categories = unsafe { item.Categories()? };
+    for i in 0..unsafe { categories.Count()? } {
+        let id = unsafe { categories.get_Item(i)?.CategoryID()? };
+        if id
+            .to_string()
+            .eq_ignore_ascii_case("3689bdc8-b205-4af4-8d4a-a63924c5e9d5")
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn driver_details(item: &IUpdate) -> WinResult<Driver> {
+    let d = item.cast::<IWindowsDriverUpdate>()?;
+    unsafe {
+        let entries = item
+            .cast::<IWindowsDriverUpdate4>()?
+            .WindowsDriverUpdateEntries()?;
+        let mut additional = Vec::new();
+        for i in 0..entries.Count()? {
+            let entry = entries.get_Item(i)?;
+            additional.push(catalog::DriverTarget {
+                class: entry.DriverClass()?.to_string(),
+                hardware: entry.DriverHardwareID()?.to_string(),
+                model: entry.DriverModel().unwrap_or_default().to_string(),
+            });
+        }
+        additional.sort_unstable();
+        additional.dedup();
+        let date = d
+            .DriverVerDate()
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0. && *v < 1_000_000.)
+            .and_then(|v| {
+                time::macros::date!(1899 - 12 - 30).checked_add(time::Duration::days(v as i64))
+            })
+            .map(crate::dates::day)
+            .unwrap_or_default();
+        Ok(Driver {
+            class: d.DriverClass()?.to_string(),
+            hardware: d.DriverHardwareID()?.to_string(),
+            model: d.DriverModel().unwrap_or_default().to_string(),
+            vendor: d
+                .DriverProvider()
+                .or_else(|_| d.DriverManufacturer())
+                .unwrap_or_default()
+                .to_string(),
+            date,
+            additional,
+        })
+    }
+}
+
+fn bundled(item: &IUpdate) -> WinResult<Option<IUpdateCollection>> {
+    let mut raw = std::ptr::null_mut();
+    // The projected getter turns even a successful null interface into
+    // E_POINTER. Only a successful COM call may represent a leaf. Preserve
+    // real HRESULT failures so that an unreadable bundle stays blocked.
+    unsafe {
+        (item.vtable().BundledUpdates)(item.as_raw(), &mut raw).ok()?;
+        Ok((!raw.is_null()).then(|| IUpdateCollection::from_raw(raw)))
+    }
+}
+
+// A software bundle can contain a child for a device. Reject mixed bundles
+// and inspect nested driver classes before making the parent selectable.
+fn bundle_allowed(item: &IUpdate, parent_driver: bool, depth: u8) -> WinResult<bool> {
+    if depth > 8 {
+        return Ok(false);
+    }
+    unsafe {
+        let Some(children) = bundled(item)? else {
+            return Ok(true);
+        };
+        for i in 0..children.Count()? {
+            let child = children.get_Item(i)?;
+            let driver = child.Type()? == utDriver;
+            if (driver && !parent_driver) || (!driver && os_upgrade(&child)?) {
+                return Ok(false);
+            }
+            let child_offer = Offer {
+                id: child.Identity()?.UpdateID()?.to_string(),
+                title: child.Title()?.to_string(),
+                driver: if driver {
+                    Some(driver_details(&child)?)
+                } else {
+                    None
+                },
+                beta: child.IsBeta()?.as_bool(),
+                ..Offer::default()
+            };
+            if child_offer.blocked().is_some() || !bundle_allowed(&child, parent_driver, depth + 1)?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+fn describe(item: &IUpdate) -> WinResult<Offer> {
+    unsafe {
+        let identity = item.Identity()?;
+        let is_driver = item.Type()? == utDriver;
+        let deployment = item.DeploymentAction()?;
+        let manual_driver = is_driver && deployment == daOptionalInstallation;
+        let optional = if is_driver {
+            item.cast::<IWindowsDriverUpdate3>()
+                .and_then(|u| u.BrowseOnly())
+        } else {
+            item.cast::<IUpdate3>().and_then(|u| u.BrowseOnly())
+        };
+        let optional = manual_driver
+            || optional.map(|v| v.as_bool()).unwrap_or(true)
+            || !item.AutoSelectOnWebSites().is_ok_and(|v| v.as_bool());
+        let caution = if item.IsHidden()?.as_bool()
+            || item.IsInstalled()?.as_bool()
+            || (deployment != daInstallation && !manual_driver)
+        {
+            Some("Paquet déjà installé, masqué ou retiré".into())
+        } else if !is_driver && os_upgrade(item)? {
+            Some("Changement de version · utiliser Windows Update".into())
+        } else if !bundle_allowed(item, is_driver, 0).unwrap_or(false) {
+            Some("Contenu groupé à vérifier dans Windows Update".into())
+        } else {
+            None
+        };
+        Ok(Offer {
+            id: identity.UpdateID()?.to_string(),
+            revision: identity.RevisionNumber()?,
+            title: item.Title()?.to_string(),
+            optional,
+            beta: item.IsBeta()?.as_bool(),
+            interactive: item
+                .InstallationBehavior()?
+                .CanRequestUserInput()?
+                .as_bool(),
+            driver: if is_driver {
+                Some(driver_details(item).unwrap_or_default())
+            } else {
+                None
+            },
+            license: if item.EulaAccepted()?.as_bool() {
+                None
+            } else {
+                Some(item.EulaText().unwrap_or_default().to_string())
+            },
+            caution,
+        })
+    }
+}
+
+fn catalog() -> Result<Catalog, String> {
+    // All interfaces are created, used and dropped in this worker's apartment.
+    let session: IUpdateSession =
+        unsafe { CoCreateInstance(&UpdateSession, None, CLSCTX_INPROC_SERVER) }.map_err(err)?;
+    let (search, extended) = unsafe {
+        session
+            .SetClientApplicationID(&BSTR::from("Sentinel Maintenance"))
+            .map_err(err)?;
+        let searcher = session.CreateUpdateSearcher().map_err(err)?;
+        searcher.SetOnline(true.into()).map_err(err)?;
+        searcher
+            .SetIncludePotentiallySupersededUpdates(false.into())
+            .map_err(err)?;
+        const BASE: &str = "IsInstalled=0 and IsHidden=0 and DeploymentAction='Installation'";
+        let criteria = format!(
+            "({BASE}) or (IsInstalled=0 and IsHidden=0 and Type='Driver' and DeploymentAction='OptionalInstallation')"
+        );
+        match searcher.Search(&BSTR::from(criteria.as_str())) {
+            Ok(result) => (result, true),
+            Err(e) if matches!(e.code(), WU_E_INVALID_CRITERIA | WU_E_NOT_SUPPORTED) => {
+                (searcher.Search(&BSTR::from(BASE)).map_err(err)?, false)
+            }
+            Err(e) => return Err(err(e)),
+        }
+    };
+    let code = unsafe { search.ResultCode() }.map_err(err)?;
+    if code != orcSucceeded {
+        return Err(format!(
+            "Recherche incomplète (état {}). Vérifiez la connexion et Windows Update.",
+            code.0
+        ));
+    }
+    let list = unsafe { search.Updates() }.map_err(err)?;
+    let mut entries = Vec::new();
+    for i in 0..unsafe { list.Count() }.map_err(err)? {
+        let item = unsafe { list.get_Item(i) }.map_err(err)?;
+        let offer = describe(&item).unwrap_or_else(|_| Offer {
+            title: unsafe { item.Title() }.unwrap_or_default().to_string(),
+            driver: unsafe { item.Type() }
+                .is_ok_and(|t| t == utDriver)
+                .then(Driver::default),
+            caution: Some("Informations incomplètes".into()),
+            ..Offer::default()
+        });
+        entries.push((offer, item));
+    }
+    entries.sort_by_cached_key(|(o, _)| {
+        (
+            o.driver.is_none(),
+            o.blocked().is_some(),
+            o.optional,
+            o.title.to_lowercase(),
+        )
+    });
+    let (offers, items) = entries.into_iter().unzip();
+    Ok(Catalog {
+        session,
+        items,
+        offers,
+        extended,
+    })
+}
+
+pub(super) fn search(out: &mut ResultSet) -> Result<(), String> {
+    let catalog = catalog()?;
+    if !catalog.extended {
+        out.push(Level::Warning,"Recherche limitée","Cette version de Windows n’accepte pas la recherche étendue. Consultez aussi les pilotes facultatifs dans Windows Update.");
+    }
+    let drivers = catalog.offers.iter().filter(|o| o.driver.is_some()).count();
+    let allowed = catalog
+        .offers
+        .iter()
+        .filter(|o| o.blocked().is_none())
+        .count();
+    out.push(
+        Level::Info,
+        "Windows Update",
+        format!(
+            "Total proposé · {}     Pilotes · {drivers}     Disponibles dans Sentinel · {allowed}",
+            catalog.offers.len()
+        ),
+    );
+    out.offers = Some(catalog.offers);
+    match pending() {
+        Ok(state) => out.restart = state,
+        Err(e) => out.error("État du redémarrage inconnu", e),
+    }
+    Ok(())
+}
+
+// Use the SystemRestore provider, so Sentinel can run even on an edition
+// of Windows without the System Restore client DLL.
+#[derive(Deserialize)]
+struct SystemRestore;
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Checkpoint {
+    description: &'static str,
+    restore_point_type: u32,
+    event_type: u32,
+}
+#[derive(Deserialize)]
+struct ProviderResult {
+    #[serde(rename = "ReturnValue")]
+    code: u32,
+}
+
+struct RestorePoint(Option<WMIConnection>);
+impl RestorePoint {
+    fn signal(conn: &WMIConnection, event_type: u32) -> Result<(), String> {
+        let reply: ProviderResult = conn
+            .exec_class_method::<SystemRestore, _>(
+                "CreateRestorePoint",
+                Checkpoint {
+                    description: "Sentinel - Pilotes Windows",
+                    restore_point_type: 10,
+                    event_type,
+                },
+            )
+            .map_err(err)?;
+        if reply.code != 0 {
+            return Err(format!("Erreur système 0x{:08X}", reply.code));
+        }
+        Ok(())
+    }
+    fn begin() -> Result<(Self, u64), String> {
+        let conn = WMIConnection::with_namespace_path(r"ROOT\DEFAULT").map_err(err)?;
+        Self::signal(&conn, 100)?;
+        let point = Self(Some(conn));
+        let rows = super::inventory::query(
+            point.0.as_ref().unwrap(),
+            "SELECT SequenceNumber,CreationTime FROM SystemRestore",
+        )?;
+        // Windows may reuse an existing point even on S_OK. Require a recent
+        // point actually listed by the provider before touching a driver.
+        let now = time::OffsetDateTime::now_utc();
+        let id = rows
+            .iter()
+            .filter_map(|row| {
+                let when = crate::dates::wmi(row["CreationTime"].as_str()?)?;
+                let age = (now - when).whole_seconds();
+                if !(-60..=86400).contains(&age) {
+                    return None;
+                }
+                row["SequenceNumber"].as_u64().filter(|n| *n > 0)
+            })
+            .max()
+            .ok_or("Aucun point récent vérifiable dans Windows.")?;
+        Ok((point, id))
+    }
+    fn end(&mut self) -> Result<(), String> {
+        if let Some(conn) = self.0.take() {
+            Self::signal(&conn, 101)?;
+        }
+        Ok(())
+    }
+}
+impl Drop for RestorePoint {
+    fn drop(&mut self) {
+        let _ = self.end();
+    }
+}
+
+fn ready(session: &IUpdateSession, out: &mut ResultSet) -> Result<(), String> {
+    let installer = unsafe { session.CreateUpdateInstaller() }.map_err(err)?;
+    if unsafe { installer.IsBusy() }.map_err(err)?.as_bool() {
+        return Err("Une installation est déjà en cours dans Windows.".into());
+    }
+    if pending()?
+        || unsafe { installer.RebootRequiredBeforeInstallation() }
+            .map_err(err)?
+            .as_bool()
+    {
+        out.restart = true;
+        return Err("Windows attend un redémarrage. Relancez la recherche ensuite.".into());
+    }
+    Ok(())
+}
+
+fn install_one(
+    session: &IUpdateSession,
+    item: &IUpdate,
+    expected: &Offer,
+    progress: &Progress,
+    out: &mut ResultSet,
+) -> Result<(), String> {
+    if describe(item).map_err(err)? != *expected || expected.blocked().is_some() {
+        return Err("Le paquet a changé. Relancez la recherche.".into());
+    }
+    // A separate collection for every update also handles exclusive packages.
+    // Success requires BOTH the overall result and the result for this item.
+    unsafe {
+        if expected.license.is_some() {
+            item.AcceptEula().map_err(err)?;
+            if !item.EulaAccepted().map_err(err)?.as_bool() {
+                return Err("Licence non acceptée par Windows.".into());
+            }
+        }
+        let items: IUpdateCollection =
+            CoCreateInstance(&UpdateCollection, None, CLSCTX_INPROC_SERVER).map_err(err)?;
+        items.Add(item).map_err(err)?;
+        if !item.IsDownloaded().map_err(err)?.as_bool() {
+            progress(format!("Téléchargement · {}", expected.title));
+            let downloader = session.CreateUpdateDownloader().map_err(err)?;
+            downloader.SetUpdates(&items).map_err(err)?;
+            let result = downloader.Download().map_err(err)?;
+            let downloaded = result.GetUpdateResult(0).map_err(err)?;
+            let hr = downloaded.HResult().map_err(err)?;
+            if result.ResultCode().map_err(err)? != orcSucceeded
+                || downloaded.ResultCode().map_err(err)? != orcSucceeded
+                || hr < 0
+                || !item.IsDownloaded().map_err(err)?.as_bool()
+            {
+                return Err(format!("Téléchargement incomplet (0x{hr:08X})."));
+            }
+        }
+        ready(session, out)?;
+        progress(format!("Installation · {}", expected.title));
+        let installer = session.CreateUpdateInstaller().map_err(err)?;
+        installer.SetAllowSourcePrompts(false.into()).map_err(err)?;
+        installer
+            .cast::<IUpdateInstaller2>()
+            .map_err(err)?
+            .SetForceQuiet(true.into())
+            .map_err(err)?;
+        installer.SetUpdates(&items).map_err(err)?;
+        let result = installer.Install().map_err(err)?;
+        let installed = result.GetUpdateResult(0).map_err(err)?;
+        let restart = result.RebootRequired().map_err(err)?.as_bool()
+            || installed.RebootRequired().map_err(err)?.as_bool();
+        out.restart |= restart;
+        let hr = installed.HResult().map_err(err)?;
+        let overall = result.ResultCode().map_err(err)?;
+        let code = installed.ResultCode().map_err(err)?;
+        if overall != orcSucceeded || code != orcSucceeded || hr < 0 {
+            return Err(format!(
+                "Installation non confirmée (états {}/{}, 0x{hr:08X}). Vérifiez Windows Update.",
+                overall.0, code.0
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn install(
+    keys: &[String],
+    out: &mut ResultSet,
+    progress: &Progress,
+) -> Result<(), String> {
+    progress("Nouvelle vérification du catalogue Windows Update".into());
+    let data = catalog()?;
+    let selected = catalog::resolve(&data.offers, keys)?;
+    ready(&data.session, out)?;
+    let mut point = if selected.iter().any(|i| data.offers[*i].driver.is_some()) {
+        progress("Vérification du point de restauration système".into());
+        let (point,id)=RestorePoint::begin().map_err(|e|format!(
+            "Impossible de garantir un point de restauration ({e}). Aucune installation. Vérifiez la protection du système ou sélectionnez uniquement les logiciels."))?;
+        out.push(
+            Level::Info,
+            "Protection du système",
+            format!("Point n° {id} disponible. Windows peut réutiliser un point récent."),
+        );
+        Some(point)
+    } else {
+        None
+    };
+    for (pos, i) in selected.iter().enumerate() {
+        let offer = &data.offers[*i];
+        let result = install_one(&data.session, &data.items[*i], offer, progress, out);
+        let failed = result.is_err();
+        match result {
+            Ok(()) => {
+                out.push(
+                    Level::Ok,
+                    &offer.title,
+                    "Installation confirmée par Windows Update.",
+                );
+            }
+            Err(e) => out.error(&offer.title, e),
+        }
+        let state = pending();
+        if let Err(e) = &state {
+            out.error("État du redémarrage", e);
+        }
+        out.restart |= matches!(state, Ok(true));
+        if failed || state.is_err() || out.restart {
+            for j in &selected[pos + 1..] {
+                out.push(
+                    Level::Warning,
+                    &data.offers[*j].title,
+                    "Différée. Relancez une recherche après vérification de Windows.",
+                );
+            }
+            break;
+        }
+    }
+    if let Some(point) = &mut point
+        && let Err(e) = point.end()
+    {
+        out.error("Clôture du point de restauration", e);
+    }
+    Ok(())
+}

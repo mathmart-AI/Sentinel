@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="344" height="174" viewBox="0 0 344 174" fill="none">
+ <defs>
+  <linearGradient id="glass" x1="0" x2="1" y1="0" y2="1">
+   <stop stop-color="#285574"/><stop offset="1" stop-color="#132f4d"/>
+  </linearGradient>
+  <linearGradient id="metal" x1="0" x2="0.8" y1="0" y2="1">
+   <stop stop-color="#efffff"/><stop offset="1" stop-color="#80b1c8"/>
+  </linearGradient>
+  <linearGradient id="aqua" x1="0" x2="0.8" y1="0" y2="1">
+   <stop stop-color="#8bffe3"/><stop offset="1" stop-color="#0ebaaf"/>
+  </linearGradient>
+ </defs>
+ <g stroke="#618ba7" stroke-width="1" opacity=".42">
+  <circle cx="185" cy="92" r="115" stroke-dasharray="3 5"/>
+  <circle cx="185" cy="92" r="94"/>
+  <path d="M8 116H50L92 74H153M330 59H273L234 98M54 35H81L111 65M258 139H298L318 119"/>
+ </g>
+ <g fill="#55dece"><circle cx="50" cy="116" r="3"/><circle cx="273" cy="59" r="3"/><circle cx="81" cy="35" r="3"/><circle cx="298" cy="139" r="3"/></g>
+ <ellipse cx="187" cy="150" rx="118" ry="12" fill="#081d32" opacity=".42"/>
+ <path d="M168 119L164 145H150V150H219V145H205L201 119" fill="url(#metal)"/>
+ <rect x="92" y="24" width="183" height="106" rx="10" fill="url(#metal)"/>
+ <rect x="96" y="28" width="175" height="92" rx="7" fill="#0b243f"/>
+ <rect x="101" y="33" width="165" height="82" rx="4" fill="url(#glass)"/>
+ <path d="M116 48H250M116 64H250M116 80H250M116 96H250M143 43V106M170 43V106M197 43V106M224 43V106" stroke="#90d5db" opacity=".16"/>
+ <path d="M104 79H137L149 65L160 91L180 49L197 101L207 77H224L231 65L238 79H263" stroke="#62f3dc" stroke-width="3.5" stroke-linejoin="round"/>
+ <circle cx="184" cy="125" r="1.8" fill="#457492"/>
+ <circle cx="266" cy="110" r="37" fill="#112d48" stroke="#224963" stroke-width="3"/>
+ <circle cx="266" cy="110" r="31" fill="url(#aqua)"/>
+ <circle cx="262" cy="106" r="12" stroke="#102d4b" stroke-width="4"/>
+ <path d="M271 115L282 126" stroke="#102d4b" stroke-width="5" stroke-linecap="round"/>
+ <path d="M302 31V45M295 38H309M56 74V84M51 79H61" stroke="#92ffea" stroke-width="2" opacity=".8"/>
+</svg>

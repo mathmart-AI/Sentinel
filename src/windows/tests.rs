@@ -1,0 +1,86 @@
+//! Opt-in checks against the Windows providers. These tests never invoke
+//! the UAC worker, install updates, create restore points or run scans.
+use super::*;
+use crate::{model::Advice, profiles::Profile};
+
+#[test]
+#[ignore = "Requires a real Windows client. Reads the local WMI and Event Log providers."]
+fn live_overview() {
+    let result = execute(&Job::Overview, &|_| {}).expect("bilan Windows");
+    let devices = result.devices.as_ref().expect("inventaire absent");
+    assert!(!devices.is_empty());
+    assert!(
+        devices.iter().any(|d| d.problem.is_some()),
+        "statuts PnP absents"
+    );
+    assert!(
+        devices.iter().any(|d| !d.version.is_empty()),
+        "versions absentes"
+    );
+    assert!(
+        devices.iter().any(|d| !d.hardware.is_empty()),
+        "identifiants de correspondance absents"
+    );
+    for title in [
+        "Windows",
+        "Processeur",
+        "Mémoire vive",
+        "Journal système · 7 jours",
+        "Périphériques",
+    ] {
+        assert!(
+            result
+                .findings
+                .iter()
+                .any(|f| f.title == title && f.level != Level::Error),
+            "contrôle non disponible · {title}"
+        );
+    }
+    let missing = result
+        .findings
+        .iter()
+        .filter(|f| f.level == Level::Error)
+        .map(|f| &f.title)
+        .collect::<Vec<_>>();
+    println!(
+        "{} périphériques. Vérifications indisponibles · {missing:?}",
+        devices.len()
+    );
+    if result.advice.contains(&Advice::Threat) {
+        println!("Consultez Sécurité Windows.");
+    }
+}
+
+#[test]
+#[ignore = "Requires a real Windows client. Reads the current account and power schemes."]
+fn live_profiles() {
+    let result = execute(&Job::ReadProfiles, &|_| {}).expect("lecture profil");
+    let env = result.environment.unwrap();
+    assert!(env.schemes.contains(&env.current.scheme));
+    if env.backup.is_none() {
+        for p in [
+            Profile::Gaming,
+            Profile::Recording,
+            Profile::Battery,
+            Profile::Balanced,
+        ] {
+            let plan = env.plan(p).unwrap();
+            assert!(env.schemes.contains(&plan.target.scheme));
+        }
+    }
+}
+
+#[test]
+#[ignore = "Online WUA search only. The Windows Update service must be available."]
+fn live_catalog() {
+    let result = execute(&Job::Search, &|_| {}).expect("recherche Windows Update");
+    let offers = result.offers.expect("recherche indisponible");
+    let eligible = offers.iter().filter(|o| o.blocked().is_none()).count();
+    println!(
+        "Catalogue · {} propositions, {eligible} sélectionnables",
+        offers.len()
+    );
+    for o in offers.iter().filter(|o| o.blocked().is_none()) {
+        assert!(crate::catalog::resolve(&offers, &[o.key()]).is_ok());
+    }
+}
