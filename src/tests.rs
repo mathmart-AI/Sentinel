@@ -1373,14 +1373,22 @@ fn startup_lookup_is_read_only_and_does_not_replace_an_in_flight_job() {
     let mut app = App::default();
     app.busy = Some(Job::Connect);
     let (sender, receiver) = std::sync::mpsc::channel();
-    let _task = app.check_on_open(move || {
+    let task = app.check_on_open(move || {
         sender.send(std::thread::current().id()).unwrap();
         Ok(Some(next_release()))
     });
     let worker = receiver.recv_timeout(Duration::from_secs(3)).unwrap();
     assert_ne!(worker, std::thread::current().id());
     assert_eq!(app.startup, Startup::Checking);
-    let _ = app.update(Message::StartupChecked(Ok(Some(next_release()))));
+    use iced::futures::{StreamExt, executor::block_on};
+    use iced_test::runtime::{Action, task::into_stream};
+    let mut replies = into_stream(task).unwrap();
+    let Some(Action::Output(checked @ Message::StartupChecked(_))) = block_on(replies.next())
+    else {
+        panic!("Expected a startup check, not an installer or exit");
+    };
+    assert!(block_on(replies.next()).is_none());
+    let _ = app.update(checked);
     assert!(app.startup_offer().is_none());
     assert_eq!(app.busy, Some(Job::Connect));
     let _ = app.update(Message::Completed(Default::default()));
@@ -1519,5 +1527,32 @@ fn startup_and_reboot_review_keep_the_latest_verified_result_in_either_order() {
             let _ = app.update(response);
         }
         assert_eq!(app.startup_offer(), Some(&fresh));
+    }
+}
+
+#[test]
+fn desktop_exits_only_when_windows_confirms_opening_the_agreed_setup() {
+    use iced::futures::{StreamExt, executor::block_on};
+    use iced_test::runtime::{Action, task::into_stream};
+    for (job, launched, quit) in [
+        (Job::InstallRelease(next_release()), true, true),
+        (Job::InstallRelease(next_release()), false, false),
+        (Job::FetchRelease(next_release()), true, false),
+        (Job::Search, true, false),
+    ] {
+        let mut app = App::default();
+        app.page = Page::Updates;
+        app.busy = Some(job);
+        let result = ResultSet {
+            setup_launched: launched,
+            ..Default::default()
+        };
+        let response = app.update(Message::Completed(result.into()));
+        let mut requests = into_stream(response).unwrap();
+        assert_eq!(
+            matches!(block_on(requests.next()), Some(Action::Exit)),
+            quit
+        );
+        assert!(block_on(requests.next()).is_none());
     }
 }
