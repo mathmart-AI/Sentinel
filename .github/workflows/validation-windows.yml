@@ -15,12 +15,18 @@ jobs:
             foreach ($path in 'AppInstaller','DesktopAppInstaller','WindowsUpdate','WindowsUpdate\AU') {
               $key = "$hive\Software\Policies\Microsoft\Windows\$path"
               if (Test-Path $key) { Write-Host "Present: $key" (Get-Item $key).Property }
+              if(Test-Path $key) {
+                foreach($prop in "UseWUServer","DoNotConnectToWindowsUpdateInternetLocations","DisableWindowsUpdateAccess","NoAutoUpdate") {
+                  if($prop -in (Get-Item $key).Property) { Write-Host "$prop :" (Get-ItemPropertyValue $key -Name $prop) }
+                }
+              }
             }
           }
           $mgr=New-Object -ComObject Microsoft.Update.ServiceManager
           $mgr.Services | Select-Object Name,IsManaged
           & $winget pin list --source winget --disable-interactivity
           Write-Host "Winget-only $LASTEXITCODE"
-          & $winget pin list --disable-interactivity
-          Write-Host "All sources $LASTEXITCODE"
+          & $winget pin list --source winget --disable-interactivity
+          Write-Host "Winget-only repeated $LASTEXITCODE"
+          Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Git_is1' -ErrorAction SilentlyContinue | Select-Object DisplayName,DisplayVersion,Publisher | Format-List
           exit 0
