@@ -146,8 +146,8 @@ def check_signer(data, expected):
         path = Path(work) / "setup.exe"
         path.write_bytes(data)
         # No downloaded content, executable paths, or metadata are evaluated as code.
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                                 "$s=Get-AuthenticodeSignature -LiteralPath 'setup.exe'; "
+        result = subprocess.run(["pwsh.exe", "-NoProfile", "-NonInteractive", "-Command",
+                                 "$ErrorActionPreference='Stop'; $s=Get-AuthenticodeSignature -LiteralPath 'setup.exe'; "
                                  "if ($s.Status -ne 'Valid' -or $s.SignatureType -ne 'Authenticode') { exit 1 }; "
                                  "$s.SignerCertificate.Subject"], cwd=work, capture_output=True,
                                 timeout=70, check=True)
@@ -223,8 +223,8 @@ def wifi(baseline):
                         raise ValueError("Unexpected catalog size")
                     (Path(work) / name).write_bytes(archive.read(name))
                     (Path(work) / catalog).write_bytes(archive.read(entry))
-                    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                                    "$c=Get-AuthenticodeSignature -LiteralPath '"+catalog+"'; "
+                    subprocess.run(["pwsh.exe", "-NoProfile", "-NonInteractive", "-Command",
+                                    "$ErrorActionPreference='Stop'; $c=Get-AuthenticodeSignature -LiteralPath '"+catalog+"'; "
                                     "if ($c.Status -ne 'Valid' -or $c.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') { exit 1 }"],
                                    cwd=work, timeout=70, check=True)
             if numeric(version) < numeric(record["version"]):
