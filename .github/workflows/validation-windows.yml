@@ -24,9 +24,24 @@ jobs:
           }
           $mgr=New-Object -ComObject Microsoft.Update.ServiceManager
           $mgr.Services | Select-Object Name,IsManaged
-          & $winget pin list --source winget --disable-interactivity
-          Write-Host "Winget-only $LASTEXITCODE"
-          & $winget pin list --source winget --disable-interactivity
-          Write-Host "Winget-only repeated $LASTEXITCODE"
+          & $winget source export winget --disable-interactivity | Out-Null
+          1..2 | ForEach-Object {
+            $proc=[System.Diagnostics.ProcessStartInfo]::new($winget,'pin list --source winget --disable-interactivity')
+            $proc.UseShellExecute=$false
+            $proc.WorkingDirectory=[Environment]::SystemDirectory
+            $proc.CreateNoWindow=$true
+            $proc.RedirectStandardInput=$true
+            $proc.RedirectStandardOutput=$true
+            $proc.RedirectStandardError=$true
+            $proc.StandardOutputEncoding=[Text.Encoding]::UTF8
+            $p=[Diagnostics.Process]::Start($proc)
+            $p.StandardInput.Close()
+            $text=$p.StandardOutput.ReadToEnd()
+            $p.WaitForExit()
+            Write-Host "Code $($p.ExitCode), stdout characters $($text.Length)"
+            Write-Host "First" ($text.Substring(0,[Math]::Min(650,$text.Length)) | ConvertTo-Json -Compress)
+            Write-Host "Last" ($text.Substring([Math]::Max(0,$text.Length-700)) | ConvertTo-Json -Compress)
+            Write-Host "Alphanumeric rows" (($text -split '[\r\n]+' | Where-Object {$_ -match '[a-zA-Z]'} | Select-Object -Unique -First 14) | ConvertTo-Json -Compress)
+          }
           Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Git_is1' -ErrorAction SilentlyContinue | Select-Object DisplayName,DisplayVersion,Publisher | Format-List
           exit 0
