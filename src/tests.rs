@@ -1220,3 +1220,47 @@ fn interactive_wua_offers_are_eligible_for_quiet_attempt_but_not_firmware() {
     assert_eq!(app.automatic_keys().len(), 3);
     assert!(app.offers.as_ref().unwrap()[2].blocked().is_some());
 }
+
+#[test]
+fn the_same_device_cannot_receive_two_drivers_via_different_ids() {
+    let mut app = demo_app();
+    app.page = Page::Updates;
+    let device = Device {
+        name: "GeForce".into(),
+        class: "Display".into(),
+        version: "32.0.15.6590".into(),
+        hardware: vec![
+            r"PCI\VEN_10DE&DEV_1C03&SUBSYS_00000000".into(),
+            r"PCI\VEN_10DE&DEV_1C03".into(),
+        ],
+        signed: Some(true),
+        problem: Some(0),
+        ..Device::default()
+    };
+    let devices = vec![device];
+    let mut offers = crate::drivers::offers(&devices, 19045, true);
+    let alternative = Offer {
+        id: "alternative".into(),
+        optional: true,
+        title: "Windows Display 32.0.15.7210".into(),
+        driver: Some(Driver {
+            class: "Display".into(),
+            hardware: devices[0].hardware[0].clone(),
+            ..Driver::default()
+        }),
+        ..Offer::default()
+    };
+    let manual = alternative.key();
+    offers.insert(0, alternative);
+    let best = offers[1].key();
+    app.offers = Some(offers);
+    app.devices = Some(devices);
+    assert_eq!(app.automatic_keys(), std::slice::from_ref(&best));
+    let _ = app.update(Message::SelectAll);
+    assert_eq!(app.keys(), [best]);
+    let _ = app.update(Message::Clear);
+    let _ = app.update(Message::Select(manual.clone(), true));
+    let _ = app.update(Message::SelectGroup("Affichage", true));
+    assert_eq!(app.keys(), [manual]);
+    assert!(app.notice.is_some());
+}

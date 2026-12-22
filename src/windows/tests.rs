@@ -97,6 +97,12 @@ fn live_catalog() {
             apps.packages.len()
         );
         assert!(crate::winget::version(&apps.version).is_some());
+        let precise = apps.packages.iter().filter(|p| apps.selectable(p)).count();
+        println!("WinGet · {precise} identifiants sélectionnables");
+        for package in apps.packages.iter().filter(|p| apps.selectable(p)) {
+            let args = package.args().unwrap();
+            assert!(!args.contains(&"--all") && args.contains(&"--exact"));
+        }
     } else {
         let status = result
             .findings

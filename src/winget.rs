@@ -185,11 +185,14 @@ pub fn rows(text: &str, source: Option<&str>) -> Vec<Package> {
                 c.is_control()
                     || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{fffd}')
             })
-            && !line.contains(['\\', '@', '/'])
             && let Some(parts) = cells(head, line)
         {
             let from = parts.get(4).copied().or(source).unwrap_or_default();
             if parts[..4].iter().all(|s| !s.is_empty())
+                && !parts[0].contains(['\\', '@', ':'])
+                && parts[1..]
+                    .iter()
+                    .all(|s| !s.contains(['\\', '@', '/', ':']))
                 && !parts[1].contains(' ')
                 && (parts[1].contains('.') || from == "msstore" || parts[1].ends_with('…'))
             {
@@ -399,6 +402,33 @@ mod tests {
         assert_eq!(extra[0].name, "Lecteur");
         assert_eq!(extra[0].available, "3.0.24");
     }
+    #[test]
+    fn single_source_requires_confirmation_from_the_source_filter() {
+        let line = |name: &str, id: &str, before: &str, after: &str| {
+            format!("{name:<26} {id:<25} {before:<15} {after}\r\n")
+        };
+        let header = line("Nom", "ID", "Version", "Disponible")
+            + "------------------------------------------------------\r\n";
+        let table = header.clone()
+            + &line("Audio/Vidéo", "VideoLAN.VLC", "3.0.23", "3.0.24")
+            + &line("Éditeur", "Vendor.Application…", "1.0", "1.1")
+            + "2 mises à niveau disponibles.\r\n"
+            + &header
+            + &line("Épinglé", "Example.Pinned", "Inconnu", "2.1");
+        let unknown = rows(&table, None);
+        assert_eq!(unknown.len(), 3);
+        assert!(unknown.iter().all(|p| p.args().is_none()));
+        let mut known = rows(&table, Some("winget"));
+        assert!(known[0].args().is_some() && known[1].args().is_none());
+        complete(
+            &mut known,
+            detailed("Éditeur [Vendor.Application.Full]\n Version\u{a0}: 1.0\n winget [1.1]\n"),
+        );
+        assert_eq!(known.len(), 3);
+        assert_eq!(known[1].id, "Vendor.Application.Full");
+        assert!(known.iter().all(Package::is_exact));
+    }
+
     #[test]
     fn search_never_installs_or_accepts_agreements() {
         let options = Options::default();

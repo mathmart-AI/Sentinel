@@ -197,34 +197,51 @@ fn sidebar(app: &App) -> View<'_> {
         }
         let active = app.page == page;
         let tint = if active { MINT } else { PALE };
-        let nav = button(
-            row![
-                icon(symbol, tint, 19),
-                text(name).font(MEDIUM).size(15).color(tint)
-            ]
-            .spacing(12)
-            .align_y(Center),
-        )
-        .width(Fill)
-        .padding([11, 14])
-        .style(move |_, status| button::Style {
-            background: Some(
-                if active {
-                    color!(0x174354)
-                } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                    color!(0x172f4a)
+        let mut link = row![
+            icon(symbol, tint, 19),
+            text(name).font(MEDIUM).size(15).color(tint)
+        ]
+        .spacing(12)
+        .align_y(Center);
+        if page == Page::Updates {
+            let count = app.automatic_keys().len()
+                + app.applications.as_ref().map_or(0, |p| p.packages.len());
+            if app.background_update() {
+                link = link
+                    .push(space::horizontal())
+                    .push(icon(Icon::Clock, MINT, 15));
+            } else if count > 0 {
+                let count = if count > 99 {
+                    "99+".into()
                 } else {
-                    NAV
-                }
-                .into(),
-            ),
-            border: edge(Color::TRANSPARENT, 10.),
-            ..Default::default()
-        })
-        .on_press_maybe(
-            ((app.busy.is_none() || app.background_update()) && app.confirmation.is_none())
-                .then_some(Message::Go(page)),
-        );
+                    count.to_string()
+                };
+                link = link
+                    .push(space::horizontal())
+                    .push(text(count).color(MINT).size(13).font(BOLD));
+            }
+        }
+        let nav = button(link)
+            .width(Fill)
+            .padding([11, 14])
+            .style(move |_, status| button::Style {
+                background: Some(
+                    if active {
+                        color!(0x174354)
+                    } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+                        color!(0x172f4a)
+                    } else {
+                        NAV
+                    }
+                    .into(),
+                ),
+                border: edge(Color::TRANSPARENT, 10.),
+                ..Default::default()
+            })
+            .on_press_maybe(
+                ((app.busy.is_none() || app.background_update()) && app.confirmation.is_none())
+                    .then_some(Message::Go(page)),
+            );
         list = list.push(nav);
     }
     let footer = column![
@@ -783,6 +800,15 @@ fn updates(app: &App) -> View<'_> {
                 ));
             }
         } else {
+            let stamp = crate::dates::timestamp(entry.when);
+            let status = if app.release.is_some() {
+                String::new()
+            } else if entry.details.iter().any(|f| f.title == "Sentinel") {
+                format!("  ·  Sentinel {} à jour", env!("CARGO_PKG_VERSION"))
+            } else {
+                "  ·  Version de Sentinel non vérifiée".into()
+            };
+            body = body.push(note(format!("Dernière recherche : {stamp}{status}")));
             for item in entry.details.iter().filter(|f| {
                 f.level >= Level::Warning
                     && f.title != "Périphériques"
@@ -852,7 +878,7 @@ fn updates(app: &App) -> View<'_> {
                 column![
                     label(format!("Sélection · {count}")),
                     note(format!(
-                        "{selected} pilotes  ·  {} Windows  ·  {} applis",
+                        "Pilotes : {selected}  ·  Windows : {}  ·  Applis : {}",
                         app.selected.len() - selected,
                         app.selected_apps.len()
                     ))
@@ -886,13 +912,20 @@ fn updates(app: &App) -> View<'_> {
             .iter()
             .filter(|p| app.matches_package(p))
             .collect();
-        if preview.status.level >= Level::Warning || filtered.is_empty() {
+        if preview.status.level >= Level::Warning || apps == 0 {
             body = body.push(finding(&preview.status));
+        }
+        if filtered.is_empty() && apps > 0 {
+            return body
+                .push(note(
+                    "Aucun résultat pour ce filtre. Les cases cochées sont conservées.",
+                ))
+                .into();
         }
         let mut table = column![
             row![
                 container(note(format!(
-                    "{} applications · WinGet {}",
+                    "Applications : {} · WinGet {}",
                     filtered.len(),
                     preview.version
                 )))
@@ -992,7 +1025,7 @@ fn updates(app: &App) -> View<'_> {
                     toggle,
                     label(format!("{name}  ·  {}", items.len())),
                     space::horizontal(),
-                    note(format!("{} admissible(s)", eligible.len()))
+                    note(format!("Admissibles : {}", eligible.len()))
                 ]
                 .align_y(Center)
                 .spacing(11),
