@@ -80,7 +80,7 @@ def advance(proc, finish, decline=False):
                 continue
             try:
                 # The default button survives the transition; the old page's
-                # controls do not. Wait for the final button before reading them.
+                # controls do not. The welcome button may say Installer or Suivant.
                 last_button = label(button)
                 state = (main, button, last_button)
                 if ready != state:
@@ -99,7 +99,7 @@ def advance(proc, finish, decline=False):
                         message(boxes[0], 0x00F5)  # BM_CLICK
                         if message(boxes[0], 0x00F0) != 0:
                             raise RuntimeError("Could not uncheck Relancer Sentinel")
-                elif not last_button.startswith("Suivant") or not any(
+                elif not any(
                     "Bienvenue dans Sentinel" in label(h) for h in controls(proc.pid, main)
                 ):
                     continue

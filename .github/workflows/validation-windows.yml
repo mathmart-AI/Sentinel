@@ -131,7 +131,7 @@ jobs:
           $app = Join-Path $root 'Sentinel.exe'
           if ((Test-Path $app) -or (Test-Path $key)) { throw 'Existing installation' }
           $old = Join-Path $env:RUNNER_TEMP 'Sentinel-Setup-5.5.0-x64.exe'
-          Invoke-WebRequest 'https://github.com/mathmart-AI/maintenance-AI/releases/download/v5.5.0/Sentinel-Setup-5.5.0-x64.exe' -OutFile $old -MaximumRetryCount 2
+          Invoke-WebRequest 'https://api.github.com/repositories/1309076352/releases/assets/923796445' -Headers @{ Accept = 'application/octet-stream' } -OutFile $old -MaximumRetryCount 2
           if ((Get-FileHash $old -Algorithm SHA256).Hash -ne 'acf93ed0a9a85cbd4dca52df902470e65add6ac8aade47ee5b2b886a269e8940') {
             throw 'Unexpected previous installer'
           }
@@ -212,7 +212,7 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SentinelMaintenance'
           if ((Test-Path $root) -or (Test-Path $key)) { throw 'Existing installation' }
           $old = Join-Path $env:RUNNER_TEMP 'Sentinel-Setup-5.4.0-x64.exe'
-          Invoke-WebRequest 'https://github.com/mathmart-AI/maintenance-AI/releases/download/v5.4.0/Sentinel-Setup-5.4.0-x64.exe' -OutFile $old -MaximumRetryCount 2
+          Invoke-WebRequest 'https://api.github.com/repositories/1309076352/releases/assets/923517699' -Headers @{ Accept = 'application/octet-stream' } -OutFile $old -MaximumRetryCount 2
           if ((Get-FileHash $old -Algorithm SHA256).Hash -ne 'c71188cff37cb46499f5f19f007a75f726c41fd1430ac930071592f222a67fea') {
             throw 'Unexpected previous installer'
           }
@@ -259,7 +259,7 @@ jobs:
 
   attest:
     needs: [compatibility, native]
-    if: github.ref == 'refs/heads/main' && github.repository == 'mathmart-AI/maintenance-AI'
+    if: github.ref == 'refs/heads/main' && github.repository_id == '1309076352' && github.repository_owner_id == '53969379'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

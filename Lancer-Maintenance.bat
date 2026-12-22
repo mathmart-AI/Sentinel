@@ -10,7 +10,7 @@ if exist "%SentinelRoot%\Sentinel Maintenance\Sentinel.exe" (
 
 echo Sentinel Maintenance v5 n'est pas encore installe.
 echo Lancez le Setup x64, puis ouvrez Sentinel depuis le menu Demarrer.
-echo https://github.com/mathmart-AI/maintenance-AI/releases/latest
+echo https://github.com/mathmart-AI/Sentinel/releases/latest
 echo Le dossier dist contient cet installateur apres compilation. Voir README.md.
 echo Pour le dashboard historique, ouvrez Lancer-Maintenance-v4.bat.
 pause

@@ -849,6 +849,7 @@ fn rendering_important_operation_states() {
     render("Software", &app);
     let _ = app.update(Message::ShowSoftware(false));
     app.release = Some(crate::release::Release {
+        asset_id: 123,
         version: "5.7.0".into(),
         bytes: 3000000,
         sha256: "ab".repeat(32),
@@ -1394,6 +1395,7 @@ fn sentinel_launch_requires_its_own_current_release_and_consent() {
     let mut app = demo_app();
     app.page = Page::Updates;
     let release = crate::release::Release {
+        asset_id: 123,
         version: "5.7.0".into(),
         bytes: 3000000,
         sha256: "01".repeat(32),
@@ -1437,6 +1439,7 @@ fn profile_actions_are_only_offered_after_reading_the_current_account() {
 
 fn next_release() -> crate::release::Release {
     crate::release::Release {
+        asset_id: 123,
         version: "5.7.0".into(),
         bytes: 3_120_000,
         sha256: "ab".repeat(32),

@@ -127,7 +127,7 @@ def package(installer):
         "Vérification manuelle : Mises à jour > Vérifier la version de Sentinel.\r\n"
         "Rapports et traces : %LOCALAPPDATA%\\SentinelMaintenance.\r\n"
         "L’installateur ne possède pas de signature Authenticode. Ne désactivez aucune protection.\r\n"
-        f"https://github.com/mathmart-AI/maintenance-AI/releases/tag/v{VERSION}\r\n"
+        f"https://github.com/mathmart-AI/Sentinel/releases/tag/v{VERSION}\r\n"
     )
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
         bundle.write(installer, installer.name, compress_type=zipfile.ZIP_STORED)

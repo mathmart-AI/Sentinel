@@ -2,7 +2,10 @@
 //! from the network: derive the expected asset from a canonical x.y.z tag.
 use serde::Deserialize;
 
-pub const LATEST: &str = "/repos/mathmart-AI/maintenance-AI/releases/latest";
+// GitHub redirects the old name after a rename. Pin the repository ID for
+// both metadata and downloads instead. Never follow a repository redirect.
+pub const LATEST: &str = "/repositories/1309076352/releases/latest";
+pub const ASSETS: &str = "/repositories/1309076352/releases/assets/";
 #[derive(Deserialize)]
 struct GitHub {
     tag_name: String,
@@ -12,6 +15,8 @@ struct GitHub {
 }
 #[derive(Deserialize)]
 struct Asset {
+    id: u64,
+    url: String,
     name: String,
     browser_download_url: String,
     digest: Option<String>,
@@ -21,6 +26,7 @@ struct Asset {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
+    pub asset_id: u64,
     pub version: String,
     pub bytes: u64,
     pub sha256: String,
@@ -72,12 +78,32 @@ impl Release {
         format!("Sentinel-Setup-{}-x64.exe", self.version)
     }
     pub fn path(&self) -> String {
-        format!(
-            "/mathmart-AI/maintenance-AI/releases/download/v{}/{}",
-            self.version,
-            self.file()
-        )
+        format!("{ASSETS}{}", self.asset_id)
     }
+}
+
+// Check the owner and consistency of the two human-readable URLs, but
+// never use either of them to choose a download host, repository or path.
+fn valid_source(asset: &Asset, version: &str) -> bool {
+    let Some((repo, suffix)) = asset
+        .browser_download_url
+        .strip_prefix("https://github.com/mathmart-AI/")
+        .and_then(|path| path.split_once('/'))
+    else {
+        return false;
+    };
+    asset.id != 0
+        && (1..=100).contains(&repo.len())
+        && !matches!(repo, "." | "..")
+        && repo
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        && suffix == format!("releases/download/v{version}/{}", asset.name)
+        && asset.url
+            == format!(
+                "https://api.github.com/repos/mathmart-AI/{repo}/releases/assets/{}",
+                asset.id
+            )
 }
 
 fn numbers(value: &str) -> Option<[u32; 3]> {
@@ -108,6 +134,7 @@ pub fn check(raw: &[u8], current: &str) -> Result<Option<Release>, String> {
         return Ok(None);
     }
     let mut release = Release {
+        asset_id: 0,
         version: version.into(),
         bytes: 0,
         sha256: String::new(),
@@ -117,11 +144,12 @@ pub fn check(raw: &[u8], current: &str) -> Result<Option<Release>, String> {
     let asset = found.next().ok_or("Setup x64 non publié.")?;
     if found.next().is_some()
         || asset.state != "uploaded"
-        || asset.browser_download_url != format!("https://github.com{}", release.path())
+        || !valid_source(&asset, version)
         || !(100_000..=100_000_000).contains(&asset.size)
     {
         return Err("Setup non vérifiable.".into());
     }
+    release.asset_id = asset.id;
     release.bytes = asset.size;
     release.sha256 = asset
         .digest
@@ -137,14 +165,35 @@ pub fn check(raw: &[u8], current: &str) -> Result<Option<Release>, String> {
 fn release_checks_origin_version_digest_and_size() {
     use serde_json::json;
     let new = Release {
+        asset_id: 123,
         version: "5.10.0".into(),
         bytes: 2_500_000,
         sha256: "1a".repeat(32),
     };
-    let asset = json!({"name":new.file(),"browser_download_url":format!("https://github.com{}",new.path()),"size":new.bytes,"state":"uploaded","digest":format!("sha256:{}",new.sha256)});
+    assert_eq!(LATEST, "/repositories/1309076352/releases/latest");
+    assert_eq!(new.path(), "/repositories/1309076352/releases/assets/123");
+    let asset = json!({
+        "id":123, "url":"https://api.github.com/repos/mathmart-AI/Sentinel/releases/assets/123",
+        "name":new.file(),
+        "browser_download_url":format!("https://github.com/mathmart-AI/Sentinel/releases/download/v5.10.0/{}",new.file()),
+        "size":new.bytes,"state":"uploaded","digest":format!("sha256:{}",new.sha256)
+    });
     let candidate = json!({"tag_name":"v5.10.0","prerelease":false,"draft":false,"assets":[asset]});
     let parse = |doc: &serde_json::Value| check(doc.to_string().as_bytes(), "5.9.9");
-    assert_eq!(parse(&candidate), Ok(Some(new)));
+    assert_eq!(parse(&candidate), Ok(Some(new.clone())));
+    let changed_name = |repo: &str| {
+        let doc = candidate.to_string().replace("mathmart-AI/Sentinel/", repo);
+        check(doc.as_bytes(), "5.9.9")
+    };
+    assert_eq!(changed_name("mathmart-AI/Next.Name-2/"), Ok(Some(new)));
+    for other in [
+        "other/Sentinel/",
+        "mathmart-AI/../",
+        "mathmart-AI/Sentinel/extra/",
+        "mathmart-AI/Test?other/",
+    ] {
+        assert!(changed_name(other).is_err());
+    }
     assert_eq!(check(candidate.to_string().as_bytes(), "5.10.0"), Ok(None));
     assert_eq!(check(candidate.to_string().as_bytes(), "6.0.0"), Ok(None));
     for (field, invalid) in [
@@ -160,6 +209,13 @@ fn release_checks_origin_version_digest_and_size() {
     }
     for (field, invalid) in [
         ("name", json!("other.exe")),
+        (
+            "url",
+            json!("https://api.github.com/repos/mathmart-AI/Other/releases/assets/123"),
+        ),
+        ("id", json!(124)),
+        ("id", json!(-1)),
+        ("id", json!("123")),
         (
             "browser_download_url",
             json!("https://example.com/Setup.exe"),

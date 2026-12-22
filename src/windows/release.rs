@@ -182,7 +182,7 @@ fn download(
         .map_err(err)?;
     progress(format!("Téléchargement de Sentinel {}", release.version));
     http::get(
-        "github.com",
+        "api.github.com",
         &release.path(),
         release.bytes,
         &mut file,
@@ -212,6 +212,7 @@ fn installer_must_match_size_digest_and_internet_zone_and_remain_locked() {
     let temp = tempfile::tempdir().unwrap();
     let data = b"fixture: never run";
     let setup = Release {
+        asset_id: 42,
         version: "5.4.0".into(),
         bytes: data.len() as u64,
         sha256: format!("{:x}", Sha256::digest(data)),
@@ -236,9 +237,26 @@ fn installer_must_match_size_digest_and_internet_zone_and_remain_locked() {
 #[ignore = "CDN publics ; aucune exécution ni installation"]
 fn live_downloads() {
     use crate::{drivers::Family, packages};
+    let mut metadata = Vec::new();
+    http::get(
+        "api.github.com",
+        release::LATEST,
+        1_000_000,
+        &mut metadata,
+        |_| {},
+    )
+    .unwrap();
+    let published = release::check(&metadata, "0.0.0")
+        .unwrap()
+        .expect("Setup stable");
+    println!(
+        "Verified GitHub repository ID: latest {}",
+        published.version
+    );
     let temp = tempfile::tempdir().unwrap();
     let folder = temp.path();
     let setup = Release {
+        asset_id: 922307330,
         version: "5.2.0".into(),
         bytes: 2801608,
         sha256: "1c6b726432f4033c6d7c3d824263928afeb10d871c4192b1aa01df3e7dd4c084".into(),

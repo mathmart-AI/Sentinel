@@ -48,8 +48,12 @@ fn request(
     output: &mut impl Write,
     received: &mut impl FnMut(u64),
 ) -> Result<(), String> {
-    let deadline =
-        Instant::now() + Duration::from_secs(if host == "api.github.com" { 20 } else { 1800 });
+    let metadata = host == "api.github.com" && path == crate::release::LATEST;
+    let asset = host == "api.github.com" && path.starts_with(crate::release::ASSETS);
+    if host == "api.github.com" && !metadata && !asset {
+        return Err("Ressource GitHub inattendue.".into());
+    }
+    let deadline = Instant::now() + Duration::from_secs(if metadata { 20 } else { 1800 });
     // SAFETY: handles are not shared, requests are synchronous. Strings and
     // buffers are kept live for the duration of their respective API calls.
     unsafe {
@@ -60,11 +64,7 @@ fn request(
             PCWSTR::null(),
             0,
         ))?;
-        let timeout = if host == "api.github.com" {
-            5000
-        } else {
-            30000
-        };
+        let timeout = if metadata { 5000 } else { 30000 };
         WinHttpSetTimeouts(session.0, 5000, timeout, timeout, timeout).map_err(err)?;
         let connection = Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), 443, 0))?;
         let req = Handle::new(WinHttpOpenRequest(
@@ -88,7 +88,12 @@ fn request(
         ] {
             WinHttpSetOption(Some(req.0), option, Some(&value.to_ne_bytes())).map_err(err)?;
         }
-        WinHttpSendRequest(req.0, None, None, 0, 0, 0).map_err(err)?;
+        let headers = asset.then(|| {
+            "Accept: application/octet-stream\r\n"
+                .encode_utf16()
+                .collect::<Vec<_>>()
+        });
+        WinHttpSendRequest(req.0, headers.as_deref(), None, 0, 0, 0).map_err(err)?;
         WinHttpReceiveResponse(req.0, null_mut()).map_err(err)?;
         let mut status = 0u32;
         let mut len = 4;
@@ -101,7 +106,7 @@ fn request(
             null_mut(),
         )
         .map_err(err)?;
-        if host == "github.com" && status == 302 {
+        if asset && status == 302 {
             let mut url = vec![0u16; 8192];
             let mut bytes = (url.len() * 2) as u32;
             WinHttpQueryHeaders(
@@ -116,7 +121,10 @@ fn request(
             let location = String::from_utf16(&url[..(bytes as usize / 2)]).map_err(err)?;
             let next = location
                 .strip_prefix("https://release-assets.githubusercontent.com")
-                .filter(|p| p.starts_with('/') && !p.contains(['\\', '\r', '\n', '\0']))
+                .filter(|p| {
+                    p.starts_with("/github-production-release-asset/1309076352/")
+                        && !p.contains(['\\', '\r', '\n', '\0'])
+                })
                 .ok_or("Redirection GitHub inattendue.")?;
             return request(
                 "release-assets.githubusercontent.com",
