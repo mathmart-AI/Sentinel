@@ -25,6 +25,16 @@ class RoadmapTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             roadmap.plan(self.md.replace("/issues/3)", "/issues/4)"))
 
+    def test_completed_flags_preserve_dates_and_validate_the_same_ids(self):
+        pending = self.md.replace(":done, v", ":v")
+        self.assertEqual(roadmap.plan(pending), self.rows)
+        done = pending.replace(":v", ":done, v")
+        self.assertEqual(roadmap.plan(done), self.rows)
+        with self.assertRaises(ValueError):
+            roadmap.plan(done.replace("done, v58,", "done, v59,"))
+        with self.assertRaises(ValueError):
+            roadmap.plan(done.replace(self.rows["1"][1], "2099-12-31"))
+
     def test_only_changed_dates_in_this_project(self):
         self.assertEqual(roadmap.changes(self.project, self.rows), [])
         self.items[0]["start"] = None
