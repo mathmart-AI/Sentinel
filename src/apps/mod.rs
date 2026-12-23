@@ -41,6 +41,11 @@ pub enum Identity {
 pub enum Size {
     Estimated(u64),
     File(u64),
+    Folder {
+        bytes: u64,
+        allocated: u64,
+        partial: bool,
+    },
     Unknown,
 }
 

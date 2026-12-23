@@ -658,6 +658,15 @@ fn live_fixture() {
     let p = load().expect("MSI absent de l’inventaire.");
     assert_eq!(p.name, "Atlas Inventory Fixture");
     assert_eq!(p.location.as_deref(), Some(dir.as_path()));
+    assert!(matches!(measure(&p).unwrap(),Size::Folder{bytes,partial:false,..} if bytes>0));
+    let portable_dir = tempfile::tempdir().unwrap();
+    let local_copy = portable_dir.path().join("DemoPortable.exe");
+    std::fs::copy(std::env::current_exe().unwrap(), &local_copy).unwrap();
+    let portable_row = portable(&local_copy).unwrap();
+    assert!(matches!(portable_row.size,Size::File(n) if n>0));
+    assert!(portable_row.request(Action::Repair).is_none());
+    assert!(portable(&file).is_err());
+    println!("MSI folder measured; portable file inventoried without running it.");
     if p.msi.is_none() {
         for name in [
             "State",
@@ -713,7 +722,7 @@ fn files_in_use(path: &Path) -> Result<bool, String> {
     };
     const FAILED: &str =
         "Occupation des fichiers non vérifiable. Réessayez après fermeture des applications.";
-    let tree = crate::storage::measure_cache(path, 4096, |_| true).map_err(|_| FAILED)?;
+    let tree = crate::storage::measure_folder(path, 4096, |_| true).map_err(|_| FAILED)?;
     let names = tree
         .nodes
         .iter()
@@ -763,4 +772,23 @@ fn files_in_use(path: &Path) -> Result<bool, String> {
         let _ = RmEndSession(id);
         result
     }
+}
+
+pub fn measure(product: &Product) -> Result<Size, String> {
+    let path = product
+        .location
+        .as_deref()
+        .ok_or("Emplacement non déclaré.")?;
+    // Do not turn a software record into a scan of a whole disk, user
+    // profile, Windows or a network location. This never runs elevated.
+    if !managed_folder(path) {
+        return Err("Mesure limitée aux dossiers locaux d’applications dans Program Files. Utilisez Stockage pour un autre emplacement.".into());
+    }
+    let tree = crate::storage::measure_folder(path, 100_000, |_| true)?;
+    let size = tree.nodes[0].size;
+    Ok(Size::Folder {
+        bytes: size.bytes,
+        allocated: size.allocated,
+        partial: tree.skipped.partial() || tree.skipped.excluded > 0,
+    })
 }

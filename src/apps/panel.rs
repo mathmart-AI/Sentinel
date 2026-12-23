@@ -9,6 +9,7 @@ pub const PAGE: usize = 12;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Work {
     Collect,
+    Measure,
     Pick,
     Apply,
 }
@@ -18,6 +19,8 @@ pub enum Event {
     Refresh,
     Pick,
     Forget(usize),
+    Measure(usize),
+    Compatible(bool),
     Query(String),
     Filter(Option<Source>),
     Page(usize),
@@ -34,6 +37,7 @@ pub enum Event {
 #[derive(Clone, Debug)]
 pub enum Outcome {
     Inventory(Inventory),
+    Size(Identity, Size),
     Pick(Option<Product>),
     Applied(Report, Result<Inventory, String>),
 }
@@ -47,6 +51,7 @@ pub struct Panel {
     pub error: Option<String>,
     pub query: String,
     pub source: Option<Source>,
+    pub compatible: bool,
     pub page: usize,
     pub details: Option<usize>,
     pub selected: HashSet<Identity>,
@@ -62,6 +67,9 @@ use crate::windows::apps as native;
 mod native {
     use super::*;
     pub fn collect(_: &[PathBuf], _: &dyn Fn(String)) -> Result<Inventory, String> {
+        Err("Windows requis.".into())
+    }
+    pub fn measure(_: &Product) -> Result<Size, String> {
         Err("Windows requis.".into())
     }
     pub fn pick() -> Result<Option<Product>, String> {
@@ -93,18 +101,22 @@ impl Panel {
             .iter()
             .enumerate()
             .filter(|(_, p)| {
-                self.source.is_none_or(|source| {
-                    p.source() == source || (source == Source::Winget && p.winget.is_some())
-                }) && (q.is_empty()
-                    || [
-                        p.name.as_str(),
-                        &p.publisher,
-                        &p.version,
-                        p.winget.as_deref().unwrap_or_default(),
-                        &p.arch,
-                    ]
-                    .iter()
-                    .any(|v| v.to_lowercase().contains(&q)))
+                (!self.compatible
+                    || p.request(Action::Repair).is_some()
+                    || p.request(Action::Remove).is_some())
+                    && self.source.is_none_or(|source| {
+                        p.source() == source || (source == Source::Winget && p.winget.is_some())
+                    })
+                    && (q.is_empty()
+                        || [
+                            p.name.as_str(),
+                            &p.publisher,
+                            &p.version,
+                            p.winget.as_deref().unwrap_or_default(),
+                            &p.arch,
+                        ]
+                        .iter()
+                        .any(|v| v.to_lowercase().contains(&q)))
             })
             .map(|(i, _)| i)
             .collect()
@@ -161,6 +173,12 @@ impl Panel {
         };
         self.step.clear();
         let data = match result {
+            Ok(Outcome::Size(id, size)) => {
+                if let Some(p) = self.data.rows.iter_mut().find(|p| p.id == id) {
+                    p.size = size;
+                }
+                return;
+            }
             Ok(Outcome::Pick(value)) => {
                 if let Some(p) = value
                     && let Identity::Portable(path) = &p.id
@@ -174,6 +192,7 @@ impl Panel {
                         self.data.rows.push(p);
                     }
                     self.query.clear();
+                    self.compatible = false;
                     self.source = Some(Source::Portable);
                     self.reset_filter();
                 }
@@ -186,7 +205,7 @@ impl Panel {
             Ok(Outcome::Inventory(data)) => Ok(data),
             Err(e) => Err(e),
         };
-        if work == Work::Pick {
+        if matches!(work, Work::Pick | Work::Measure) {
             self.error = data.err();
             return;
         }
@@ -247,6 +266,21 @@ impl Panel {
                 return self.task(Work::Pick, |_, _| native::pick().map(Outcome::Pick));
             }
             Pick => self.error = Some("Limite de 100 portables par session.".into()),
+            Compatible(v) => {
+                self.compatible = v;
+                self.reset_filter();
+            }
+            Measure(i) => {
+                if let Some(p) = self.data.rows.get(i).cloned()
+                    && p.location.is_some()
+                    && p.source() != Source::Portable
+                {
+                    return self.task(Work::Measure, move |_, notify| {
+                        notify(format!("Mesure du dossier · {}", p.name));
+                        Ok(Outcome::Size(p.id.clone(), native::measure(&p)?))
+                    });
+                }
+            }
             Forget(i) => {
                 if let Some(Identity::Portable(path)) = self.data.rows.get(i).map(|p| &p.id) {
                     self.portables.retain(|p| p != path);

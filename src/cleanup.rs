@@ -399,7 +399,7 @@ pub fn preview(local: &Path, now: SystemTime) -> io::Result<Preview> {
                 summary.truncated = true;
                 break;
             }
-            let Ok(tree) = crate::storage::measure_cache(&dir, remaining + 1, |part| {
+            let Ok(tree) = crate::storage::measure_folder(&dir, remaining + 1, |part| {
                 root == 0 && temp_component(part)
             }) else {
                 stats.excluded += 1;

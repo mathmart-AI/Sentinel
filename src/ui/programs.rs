@@ -35,6 +35,16 @@ fn size(p: &Product) -> String {
     match p.size {
         Size::Estimated(v) => format!("{} estimés", bytes(v)),
         Size::File(v) => format!("{} · fichier", bytes(v)),
+        Size::Folder {
+            bytes: len,
+            allocated,
+            partial,
+        } => format!(
+            "{} · {} alloués{}",
+            bytes(len),
+            bytes(allocated),
+            if partial { " · partiel" } else { "" }
+        ),
         Size::Unknown => "Taille inconnue".into(),
     }
 }
@@ -203,6 +213,10 @@ pub(super) fn view(app: &App) -> View<'_> {
         .size(14)
         .padding(10),
         filters,
+        checkbox(p.compatible)
+            .label("Modifications compatibles uniquement")
+            .text_size(14)
+            .on_toggle_maybe(idle.then_some(|v| send(Event::Compatible(v)))),
         note(format!(
             "{} résultat(s) sur {} entrées · {} sélectionnée(s)",
             count,
@@ -280,6 +294,10 @@ pub(super) fn view(app: &App) -> View<'_> {
         .spacing(9);
         if open {
             line = line.push(detail(row));
+            if row.location.is_some() && row.source() != Source::Portable {
+                line=line.push(action("Mesurer le dossier",idle.then_some(send(Event::Measure(i))),false))
+                    .push(note("Peut inclure des fichiers partagés. La mesure ne prédit pas l’espace récupérable."));
+            }
             if row.source() == Source::Portable {
                 line = line.push(action(
                     "Retirer de la liste uniquement",
