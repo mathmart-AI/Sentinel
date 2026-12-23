@@ -1664,17 +1664,35 @@ fn maintenance(app: &App) -> View<'_> {
     }
     let mut clean=column![
         label("Fichiers temporaires et caches"),
-        note("Fichiers de plus de 7 jours du compte actuel. Fermez Edge et Chrome avant le nettoyage. Cookies, téléchargements et mots de passe exclus."),
+        note("Au moins 7 jours · compte actuel. Fermez vos navigateurs. Sessions, cookies, identifiants, téléchargements et caches de shaders exclus."),
         launch(app,"Estimer l’espace",Job::PreviewCleanup,false),
     ].spacing(12);
     if let Some(preview) = &app.cleanup {
-        let mut total_selected = 0;
+        let mut total_selected = 0u64;
         let mut selected_count = 0;
+        if preview.count() > 0 {
+            clean = clean.push(
+                row![
+                    action(
+                        "Tout sélectionner",
+                        app.idle().then_some(Message::CleanupAll(true)),
+                        false
+                    ),
+                    action(
+                        "Tout désélectionner",
+                        app.idle().then_some(Message::CleanupAll(false)),
+                        false
+                    )
+                ]
+                .spacing(8),
+            );
+        }
         for (i, (_, name)) in TARGETS.iter().enumerate() {
+            let stats = &preview.stats[i];
             let (n, total) = preview.counts[i];
             let enabled = app.cleanup_enabled[i];
             if enabled {
-                total_selected += total;
+                total_selected = total_selected.saturating_add(total);
                 selected_count += n;
             }
             let toggle = checkbox(enabled)
@@ -1693,6 +1711,24 @@ fn maintenance(app: &App) -> View<'_> {
                 .spacing(8)
                 .align_y(Center),
             );
+            let profiles = if i == 0 {
+                String::new()
+            } else {
+                format!("{} profil(s) · ", stats.profiles)
+            };
+            let oldest = if n == 0 {
+                String::new()
+            } else {
+                format!(
+                    " · plus ancien : {} j · {} alloués",
+                    stats.oldest_days,
+                    bytes(stats.allocated)
+                )
+            };
+            clean = clean.push(note(format!(
+                "{profiles}{} récents · {} exclus{oldest}",
+                stats.recent, stats.excluded
+            )));
         }
         if preview.count() != 0 {
             clean = clean.push(action(

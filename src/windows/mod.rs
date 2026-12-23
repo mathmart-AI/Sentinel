@@ -358,14 +358,14 @@ pub fn execute_with_holds(
                 } else {
                     Level::Info
                 },
-                "Espace récupérable",
+                "Données éligibles (gain non garanti)",
                 format!(
                     "{} · Fichiers trouvés · {}     Éléments ignorés · {}    {}",
                     bytes(preview.size()),
                     preview.count(),
                     preview.skipped,
                     if preview.truncated {
-                        "Limite de 100 000 fichiers atteinte."
+                        "Estimation partielle : limite de fichiers, de dossiers ou de profils atteinte."
                     } else {
                         ""
                     }
@@ -373,7 +373,25 @@ pub fn execute_with_holds(
             );
             out.cleanup = Some(preview);
         }
-        Job::Cleanup(preview) => return Ok(cleanup::clean(&local()?, preview, SystemTime::now())),
+        Job::Cleanup(preview) => {
+            return Ok(cleanup::clean_checked(
+                &local()?,
+                preview,
+                SystemTime::now(),
+                |executable| {
+                    let cim = wmi::WMIConnection::new().ok()?;
+                    let active = inventory::query(&cim, "SELECT Name FROM Win32_Process").ok()?;
+                    if active.is_empty() {
+                        return None;
+                    }
+                    Some(
+                        active.iter().any(|row| {
+                            inventory::field(row, "Name").eq_ignore_ascii_case(executable)
+                        }),
+                    )
+                },
+            ));
+        }
     }
     Ok(out)
 }
