@@ -211,20 +211,7 @@ mod tests {
             p.arch = "x64".into();
             app.programs.data.rows.push(p);
         }
-        app.storage.volumes = vec![
-            storage::Volume {
-                root: r"C:\".into(),
-                total: 512 << 30,
-                free: 123 << 30,
-            },
-            storage::Volume {
-                root: r"D:\".into(),
-                total: 1024 << 30,
-                free: 650 << 30,
-            },
-        ];
-        app.storage.input = r"C:\".into();
-        for page in [Page::Home, Page::Programs, Page::Storage] {
+        for page in [Page::Home, Page::Programs] {
             app.page = page;
             let mut sim = iced_test::Simulator::with_size(
                 iced::Settings::default(),

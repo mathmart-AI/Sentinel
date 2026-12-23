@@ -202,7 +202,9 @@ fn storage_render_with_real_inventory_at_both_sizes() {
     tree.root = PathBuf::from(r"D:\Bibliothèque");
     let mut app = App::default();
     app.page = Page::Storage;
-    app.admin = Some(true);
+    if !crate::store::ENABLED {
+        app.admin = Some(true);
+    }
     let p = &mut app.storage;
     p.input = tree.root.display().to_string();
     p.volumes = vec![
@@ -218,6 +220,21 @@ fn storage_render_with_real_inventory_at_both_sizes() {
         },
     ];
     p.tree = Some(Arc::new(tree));
+    if let Some(dir) = std::env::var_os("SENTINEL_STORE_IMAGES")
+        && crate::store::ENABLED
+    {
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1440., 900.),
+            app.view(),
+        );
+        assert!(
+            sim.snapshot(&crate::ui::theme())
+                .unwrap()
+                .matches_image(PathBuf::from(dir).join("Storage"))
+                .unwrap()
+        );
+    }
     for tab in [Tab::Folders, Tab::Largest, Tab::Changes, Tab::Duplicates] {
         app.storage.tab = tab;
         for (w, h) in [(880, 580), (1150, 775)] {

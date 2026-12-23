@@ -47,6 +47,15 @@ class StoreTests(unittest.TestCase):
                    if label == "StoreLogo" else logos.get(label))
             self.assertEqual(ref, f"Assets\\{label}.png")
 
+    def test_disable_only_resource_pack_splitting(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = Path(root) / "config.xml"
+            config.write_text('<resources><index root="."/><packaging>'
+                              '<autoResourcePackage qualifier="Scale"/></packaging></resources>',
+                              encoding="utf-8")
+            msix.single_index(config)
+            self.assertEqual([e.tag for e in ET.parse(config).getroot()], ["index"])
+
     def test_refuse_unexpected_or_substituted_payload(self):
         with tempfile.TemporaryDirectory() as root:
             tmp = Path(root)

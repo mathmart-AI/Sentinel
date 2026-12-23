@@ -1834,6 +1834,13 @@ fn history(app: &App) -> View<'_> {
             note(r"%LOCALAPPDATA%\SentinelMaintenance")
         ]
         .spacing(12)
+        .align_y(Center),
+        row![
+            light("Confidentialité", Message::Open(Destination::Privacy)),
+            light("Assistance", Message::Open(Destination::Support)),
+            note("Liens externes · GitHub")
+        ]
+        .spacing(10)
         .align_y(Center)
     ]
     .spacing(14);

@@ -109,12 +109,22 @@ def validate_package(path, stage):
             raise ValueError("Index des ressources manquant")
 
 
+def single_index(config):
+    """Do not generate loose scale-specific PRIs meant for resource packs."""
+    doc = ET.parse(config)
+    root = doc.getroot()
+    for group in root.findall("{*}packaging"):
+        root.remove(group)
+    doc.write(config, encoding="utf-8", xml_declaration=True)
+
+
 def pack(stage, output, tools):
     # Keep the PRI configuration, verification copy and temporary signature
     # outside the package. MakeAppx semantic validation is always enabled.
     config = stage.parent / "priconfig.xml"
     subprocess.run([tools / "makepri.exe", "createconfig", "/cf", config, "/dq", "fr-FR",
                     "/o"], check=True)
+    single_index(config)
     subprocess.run([tools / "makepri.exe", "new", "/pr", stage, "/cf", config,
                     "/mn", stage / "AppxManifest.xml", "/of", stage / "resources.pri",
                     "/o"], check=True)
