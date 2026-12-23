@@ -11,6 +11,39 @@ pub use compare::{Difference, Matches};
 pub use panel::{Message, PAGE_SIZE, Panel, Tab, Work};
 pub use scan::{Control, Progress, scan};
 
+/// Reuse the read-only scanner for known per-user cache directories. The
+/// cleanup planner independently rechecks candidates with stricter rules.
+pub(crate) fn measure_cache(
+    path: &Path,
+    max: usize,
+    visit: impl Fn(&std::ffi::OsStr) -> bool,
+) -> Result<Tree, String> {
+    scan::filtered_inventory(path.to_path_buf(), &Control::default(), |_| {}, max, visit)
+}
+
+pub(crate) fn available_space(path: &Path) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        native::available_space(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        None
+    }
+}
+pub(crate) fn allocation(file: &File) -> io::Result<u64> {
+    #[cfg(windows)]
+    {
+        Ok(native::inspect(file)?.allocated)
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(file.metadata()?.blocks().saturating_mul(512))
+    }
+}
+
 #[cfg(not(windows))]
 mod native {
     use super::*;

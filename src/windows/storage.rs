@@ -76,6 +76,17 @@ fn normal_name(name: &std::ffi::OsStr) -> bool {
     })
 }
 
+pub fn available_space(path: &Path) -> Option<u64> {
+    if !local(path) {
+        return None;
+    }
+    let mut free = 0;
+    let folder = HSTRING::from(path.as_os_str());
+    // SAFETY: local directory and writable output live through the call.
+    unsafe { GetDiskFreeSpaceExW(&folder, Some(&mut free), None, None) }.ok()?;
+    Some(free)
+}
+
 pub fn volumes() -> Vec<Volume> {
     let mask = unsafe { GetLogicalDrives() };
     (b'A'..=b'Z')
@@ -128,7 +139,7 @@ pub fn info(path: &Path, read: bool) -> io::Result<(Info, Option<File>)> {
     Ok((data, read.then_some(file)))
 }
 
-fn inspect(file: &File) -> io::Result<Info> {
+pub(crate) fn inspect(file: &File) -> io::Result<Info> {
     let handle = HANDLE(file.as_raw_handle());
     let mut basic = BY_HANDLE_FILE_INFORMATION::default();
     let mut standard = FILE_STANDARD_INFO::default();

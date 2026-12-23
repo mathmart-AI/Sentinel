@@ -100,8 +100,22 @@ pub fn scan(
 pub(super) fn inventory(
     root: PathBuf,
     control: &Control,
+    progress: impl FnMut(Progress),
+    limit: usize,
+) -> Result<Tree, String> {
+    filtered_inventory(root, control, progress, limit, |_| true)
+}
+
+fn totals_skipped(skipped: &Skipped) -> usize {
+    (skipped.aliases + skipped.unavailable + skipped.denied + skipped.excluded) as usize
+}
+
+pub(super) fn filtered_inventory(
+    root: PathBuf,
+    control: &Control,
     mut progress: impl FnMut(Progress),
     limit: usize,
+    visit_folder: impl Fn(&std::ffi::OsStr) -> bool,
 ) -> Result<Tree, String> {
     let start = Instant::now();
     check_directory(&root).map_err(|e| e.to_string())?;
@@ -154,7 +168,7 @@ pub(super) fn inventory(
             continue;
         };
         let parent = *parent;
-        if tree.nodes.len() >= limit {
+        if tree.nodes.len() + totals_skipped(&tree.skipped) >= limit {
             tree.skipped.limited = true;
             break;
         }
@@ -177,6 +191,10 @@ pub(super) fn inventory(
             continue;
         }
         let name = entry.file_name();
+        if meta.is_dir() && !visit_folder(&name) {
+            tree.skipped.excluded += 1;
+            continue;
+        }
         name_bytes += name.len();
         if name_bytes > MAX_NAMES {
             tree.skipped.limited = true;

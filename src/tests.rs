@@ -331,8 +331,8 @@ fn cleanup_only_deletes_previewed_unchanged_files() {
     let (_keep, path) = tmp();
     fs::create_dir(path.join("Temp")).unwrap();
     let temp = path.join("Temp");
-    let file = temp.join("old");
-    let changed = temp.join("changed");
+    let file = temp.join("old.tmp");
+    let changed = temp.join("changed.tmp");
     let cookie = path.join("Google/Chrome/User Data/Default/Network/Cookies");
     fs::create_dir_all(cookie.parent().unwrap()).unwrap();
     for f in [&file, &changed, &cookie] {
@@ -346,27 +346,37 @@ fn cleanup_only_deletes_previewed_unchanged_files() {
     assert_eq!(preview.size(), 8);
     assert!(file.exists());
     fs::write(&changed, "12345").unwrap();
-    fs::write(temp.join("added"), "later").unwrap();
+    fs::write(temp.join("added.tmp"), "later").unwrap();
     let result = cleanup::clean(&path, &preview, later);
     assert_eq!(result.level(), Level::Warning);
     assert!(!file.exists());
-    assert!(changed.exists() && cookie.exists() && temp.join("added").exists());
+    assert!(changed.exists() && cookie.exists() && temp.join("added.tmp").exists());
 }
 
 #[test]
 fn cleanup_only_removes_selected_categories_after_preview() {
     let (_keep, path) = tmp();
-    for (suffix, _) in cleanup::TARGETS {
-        let dir = path.join(suffix);
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("cached"), "abc").unwrap();
+    let sample = |i: usize| {
+        let root = path.join(cleanup::TARGETS[i].0);
+        match i {
+            0 => root.join("cached.tmp"),
+            5 => root.join(
+                "1a2b3c4d.default-release/cache2/entries/0123456789ABCDEF0123456789ABCDEF01234567",
+            ),
+            _ => root.join("Default/Cache/Cache_Data/8899aabbccddeeff_0"),
+        }
+    };
+    for i in 0..cleanup::TARGETS.len() {
+        let file = sample(i);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "abc").unwrap();
     }
     let later = SystemTime::now() + Duration::from_secs(8 * 86400);
     let mut app = App::default();
     app.page = Page::Maintenance;
     app.busy = Some(Job::PreviewCleanup);
     let preview = cleanup::preview(&path, later).unwrap();
-    assert_eq!(preview.count(), 3);
+    assert_eq!(preview.count(), cleanup::TARGETS.len());
     let _ = app.update(Message::Completed(
         ResultSet {
             cleanup: Some(preview.clone()),
@@ -374,9 +384,11 @@ fn cleanup_only_removes_selected_categories_after_preview() {
         }
         .into(),
     ));
-    assert_eq!(app.cleanup_enabled, [true, true, true]);
-    let _ = app.update(Message::CleanupTarget(0, false));
-    let _ = app.update(Message::CleanupTarget(2, false));
+    assert_eq!(app.cleanup_enabled, [false; 6]);
+    let _ = app.update(Message::CleanupAll(true));
+    assert_eq!(app.cleanup_enabled, [true; 6]);
+    let _ = app.update(Message::CleanupAll(false));
+    let _ = app.update(Message::CleanupTarget(1, true));
     let _ = app.update(Message::Request(Job::Cleanup(preview)));
     assert!(app.confirmation.is_none());
     let _ = app.update(Message::RequestCleanup);
@@ -386,8 +398,8 @@ fn cleanup_only_removes_selected_categories_after_preview() {
     assert_eq!(selected.count(), 1);
     assert_eq!(selected.size(), 3);
     assert_eq!(cleanup::clean(&path, selected, later).level(), Level::Ok);
-    for (i, (suffix, _)) in cleanup::TARGETS.iter().enumerate() {
-        assert_eq!(path.join(suffix).join("cached").exists(), i != 1);
+    for i in 0..cleanup::TARGETS.len() {
+        assert_eq!(sample(i).exists(), i != 1);
     }
 }
 
@@ -428,7 +440,7 @@ fn cleanup_refuses_hardlinks() {
     let (_keep, path) = tmp();
     fs::create_dir(path.join("Temp")).unwrap();
     fs::write(path.join("keep"), "real").unwrap();
-    fs::hard_link(path.join("keep"), path.join("Temp/link")).unwrap();
+    fs::hard_link(path.join("keep"), path.join("Temp/link.tmp")).unwrap();
     assert_eq!(
         cleanup::preview(&path, SystemTime::now() + Duration::from_secs(8 * 86400))
             .unwrap()
@@ -451,7 +463,7 @@ fn cleanup_refuses_redirected_ancestor_root_and_child() {
     assert!(summary.skipped > 0);
     fs::remove_file(path.join("Temp")).unwrap();
     fs::create_dir(path.join("Temp")).unwrap();
-    std::os::unix::fs::symlink(&outside, path.join("Temp/link")).unwrap();
+    std::os::unix::fs::symlink(&outside, path.join("Temp/link.tmp")).unwrap();
     assert_eq!(cleanup::preview(&path, later).unwrap().count(), 0);
     assert!(outside.join("keep").exists());
 }
@@ -1957,4 +1969,94 @@ fn an_expired_hold_is_removed_in_an_idle_session_but_not_during_consent() {
     let _ = app.update(Message::Cancel);
     let _ = app.update(Message::Tick);
     assert_eq!(app.held_count(), 0);
+}
+
+#[test]
+fn cleanup_limits_multiple_browser_profiles_to_known_cache_leaves() {
+    let (_keep, path) = tmp();
+    let files = [
+        "Temp/working/trace.tmp",
+        "Google/Chrome/User Data/Default/Cache/Cache_Data/8899aabbccddeeff_1",
+        "Google/Chrome/User Data/Profile 20/Cache/Cache_Data/f_000013",
+        "Mozilla/Firefox/Profiles/1ab2cd3e.travail/cache2/entries/0123456789ABCDEF0123456789ABCDEF01234567",
+    ];
+    let protected = [
+        "Temp/notes",
+        "Temp/photo.jpg",
+        "Temp/Recovery/important.tmp",
+        "Temp/Saved Games/game.tmp",
+        "Temp/D3DSCache/shader.cache",
+        "Temp/Sessions/session.tmp",
+        "Google/Chrome/User Data/Default/Network/Cookies",
+        "Google/Chrome/User Data/Default/History",
+        "Google/Chrome/User Data/Profile 20/Login Data",
+        "Google/Chrome/User Data/Profile 20/Sessions/Session_12",
+        "Google/Chrome/User Data/Profile 20/Cache/Cache_Data/index",
+        "Google/Chrome/User Data/Profile 20/Cache/Cache_Data/data/f_123456",
+        "Google/Chrome/User Data/Profile 20/Cache/Cache_Data/f_NOTHEX",
+        "Google/Chrome/User Data/Profile 20/Code Cache/js/1234567890abcdef_0",
+        "Google/Chrome/User Data/Other/Cache/Cache_Data/1234567890abcdef_0",
+        "Mozilla/Firefox/Profiles/1ab2cd3e.travail/sessionstore.jsonlz4",
+        "Mozilla/Firefox/Profiles/1ab2cd3e.travail/logins.json",
+        "Mozilla/Firefox/Profiles/1ab2cd3e.travail/cache2/entries/cookies.sqlite",
+        "Mozilla/Firefox/Profiles/other/cache2/entries/0123456789ABCDEF0123456789ABCDEF01234567",
+    ];
+    for f in files.iter().chain(protected.iter()) {
+        let p = path.join(f);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, b"data").unwrap();
+    }
+    let fresh = cleanup::preview(&path, SystemTime::now()).unwrap();
+    assert_eq!(fresh.count(), 0);
+    assert_eq!(fresh.stats[2].recent, 2);
+    let when = SystemTime::now() + Duration::from_secs(8 * 86400);
+    let view = cleanup::preview(&path, when).unwrap();
+    assert_eq!(view.count(), files.len());
+    assert_eq!(view.size(), 16);
+    assert_eq!(view.stats[2].profiles, 2);
+    assert_eq!(view.stats[2].oldest_days, 8);
+    assert_eq!(view.stats[5].profiles, 1);
+    let browsers = view.selected([false, false, true, false, false, true]);
+    let blocked = cleanup::clean_checked(&path, &browsers, when, |name| match name {
+        "chrome.exe" => Some(true),
+        "firefox.exe" => None,
+        _ => panic!("unexpected process"),
+    });
+    assert_eq!(blocked.findings.len(), 2);
+    assert_eq!(blocked.level(), Level::Warning);
+    assert!(files.iter().all(|f| path.join(f).exists()));
+    let report = cleanup::clean(&path, &view, when);
+    assert_eq!(report.level(), Level::Ok);
+    assert_eq!(report.findings.len(), 3);
+    for f in files {
+        assert!(!path.join(f).exists(), "{f}");
+    }
+    for f in protected {
+        assert_eq!(fs::read(path.join(f)).unwrap(), b"data", "{f}");
+    }
+    assert_eq!(cleanup::preview(&path, when).unwrap().count(), 0);
+    assert_eq!(cleanup::clean(&path, &view, when).level(), Level::Warning);
+}
+
+#[test]
+fn cleanup_refuses_replaced_object_even_with_same_length_and_date() {
+    let (_keep, path) = tmp();
+    let temp = path.join("Temp");
+    fs::create_dir(&temp).unwrap();
+    let file = temp.join("test.tmp");
+    fs::write(&file, b"original").unwrap();
+    let stamp = fs::metadata(&file).unwrap().modified().unwrap();
+    let later = SystemTime::now() + Duration::from_secs(8 * 86400);
+    let view = cleanup::preview(&path, later).unwrap();
+    assert_eq!(view.count(), 1);
+    fs::rename(&file, path.join("elsewhere")).unwrap();
+    fs::write(&file, b"replaced").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
+    assert_eq!(cleanup::clean(&path, &view, later).level(), Level::Warning);
+    assert_eq!(fs::read(file).unwrap(), b"replaced");
 }

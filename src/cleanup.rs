@@ -9,23 +9,31 @@ use std::time::{Duration, SystemTime};
 
 const WEEK: Duration = Duration::from_secs(7 * 86400);
 const MAX_FILES: usize = 100_000;
-pub const TARGETS: [(&str, &str); 3] = [
+const MAX_PROFILES: usize = 100;
+pub const TARGETS: [(&str, &str); 6] = [
     ("Temp", "Fichiers temporaires"),
-    (
-        "Microsoft/Edge/User Data/Default/Cache/Cache_Data",
-        "Cache Edge · profil par défaut",
-    ),
-    (
-        "Google/Chrome/User Data/Default/Cache/Cache_Data",
-        "Cache Chrome · profil par défaut",
-    ),
+    ("Microsoft/Edge/User Data", "Cache Microsoft Edge"),
+    ("Google/Chrome/User Data", "Cache Google Chrome"),
+    ("BraveSoftware/Brave-Browser/User Data", "Cache Brave"),
+    ("Vivaldi/User Data", "Cache Vivaldi"),
+    ("Mozilla/Firefox/Profiles", "Cache Firefox"),
 ];
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    pub profiles: usize,
+    pub recent: usize,
+    pub excluded: usize,
+    pub oldest_days: u64,
+    pub allocated: u64,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Preview {
     pub counts: [(usize, u64); TARGETS.len()],
     pub skipped: usize,
     pub truncated: bool,
+    pub stats: Arc<[Stats; TARGETS.len()]>,
     files: Arc<Vec<Candidate>>,
 }
 
@@ -34,6 +42,7 @@ struct Candidate {
     root: usize,
     path: PathBuf,
     bytes: u64,
+    allocated: u64,
     modified: SystemTime,
     identity: (u64, u64),
 }
@@ -43,7 +52,9 @@ impl Preview {
         self.files.len()
     }
     pub fn size(&self) -> u64 {
-        self.counts.iter().map(|(_, n)| n).sum()
+        self.counts
+            .iter()
+            .fold(0u64, |sum, (_, n)| sum.saturating_add(*n))
     }
     pub fn selected(&self, enabled: [bool; TARGETS.len()]) -> Self {
         let mut subset = self.clone();
@@ -53,6 +64,7 @@ impl Preview {
         for (i, flag) in enabled.iter().enumerate() {
             if !flag {
                 subset.counts[i] = (0, 0);
+                Arc::make_mut(&mut subset.stats)[i] = Stats::default();
             }
         }
         subset.files = Arc::new(
@@ -91,7 +103,7 @@ pub fn safe_directory(path: &Path) -> io::Result<()> {
     {
         return Err(io::Error::other("Seuls les chemins locaux sont acceptés"));
     }
-    for ancestor in path.ancestors() {
+    for ancestor in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
         let meta = fs::symlink_metadata(ancestor)?;
         if is_link(&meta) || !meta.is_dir() {
             return Err(io::Error::other("Dossier redirigé ou invalide"));
@@ -135,7 +147,7 @@ fn open_target(path: &Path, delete: bool) -> io::Result<(File, (u64, u64))> {
         } else {
             (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE).0
         })
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .custom_flags((FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OPEN_NO_RECALL).0)
         .open(path)?;
     let handle = HANDLE(file.as_raw_handle());
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
@@ -145,7 +157,13 @@ fn open_target(path: &Path, delete: bool) -> io::Result<(File, (u64, u64))> {
     }
     if info.nNumberOfLinks != 1
         || info.dwFileAttributes
-            & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_SYSTEM).0
+            & (FILE_ATTRIBUTE_REPARSE_POINT
+                | FILE_ATTRIBUTE_READONLY
+                | FILE_ATTRIBUTE_SYSTEM
+                | FILE_ATTRIBUTE_OFFLINE
+                | FILE_ATTRIBUTE_RECALL_ON_OPEN
+                | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)
+                .0
             != 0
     {
         return Err(io::Error::other("Fichier protégé ou lié"));
@@ -199,6 +217,7 @@ fn inspect(
             root,
             path: path.into(),
             bytes: meta.len(),
+            allocated: crate::storage::allocation(&file)?,
             modified,
             identity,
         },
@@ -206,84 +225,235 @@ fn inspect(
     )))
 }
 
+const FIREFOX: usize = 5;
+
+fn cache_path(root: usize, base: &Path, name: &str) -> Option<PathBuf> {
+    if name.len() > 120
+        || name.ends_with(['.', ' '])
+        || name.contains([':', '/', '\\'])
+        || name.chars().any(char::is_control)
+    {
+        return None;
+    }
+    if root == FIREFOX {
+        let (salt, profile) = name.split_once('.')?;
+        if salt.len() != 8
+            || !salt.bytes().all(|c| c.is_ascii_alphanumeric())
+            || profile.is_empty()
+            || profile.starts_with('.')
+        {
+            return None;
+        }
+        Some(base.join(name).join("cache2/entries"))
+    } else if root > 0
+        && root < FIREFOX
+        && (name == "Default"
+            || name.strip_prefix("Profile ").is_some_and(|n| {
+                !n.is_empty() && n.len() <= 6 && n.bytes().all(|c| c.is_ascii_digit())
+            }))
+    {
+        Some(base.join(name).join("Cache/Cache_Data"))
+    } else {
+        None
+    }
+}
+
+fn temp_component(part: &std::ffi::OsStr) -> bool {
+    let Some(name) = part.to_str() else {
+        return false;
+    };
+    let lower = name.to_ascii_lowercase();
+    !name.starts_with(['.', '$'])
+        && !name.contains(':')
+        && !matches!(
+            lower.as_str(),
+            "cookies"
+                | "history"
+                | "login data"
+                | "local state"
+                | "session storage"
+                | "sessions"
+                | "saved games"
+                | "saves"
+                | "savegames"
+                | "shadercache"
+                | "d3dscache"
+                | "dxcache"
+                | "glcache"
+                | "downloads"
+                | "backup"
+                | "backups"
+                | "recovery"
+                | "profiles"
+                | "userdata"
+        )
+}
+
+fn eligible_path(root: usize, local: &Path, path: &Path) -> bool {
+    let Some((suffix, _)) = TARGETS.get(root) else {
+        return false;
+    };
+    let base = local.join(suffix);
+    let Ok(relative) = path.strip_prefix(&base) else {
+        return false;
+    };
+    if relative
+        .components()
+        .any(|c| !matches!(c, Component::Normal(_)))
+    {
+        return false;
+    }
+    if root == 0 {
+        // Keep personal documents, recovery files, downloads and other apps'
+        // state even if left in a temporary directory.
+        return relative.components().all(|c| temp_component(c.as_os_str()))
+            && path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| {
+                    matches!(
+                        ext.to_ascii_lowercase().as_str(),
+                        "tmp" | "temp" | "cache" | "etl" | "log" | "dmp"
+                    )
+                });
+    }
+    let Some(profile) = relative
+        .components()
+        .next()
+        .and_then(|c| c.as_os_str().to_str())
+    else {
+        return false;
+    };
+    let Some(cache) = cache_path(root, &base, profile) else {
+        return false;
+    };
+    // Cache leaves only. Never descend into profiles, sessions, databases,
+    // Code Cache, shader caches or extensions, even for nested lookalikes.
+    if path.parent() != Some(&cache) {
+        return false;
+    }
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let hex = |s: &str, len: usize| s.len() == len && s.bytes().all(|c| c.is_ascii_hexdigit());
+    if root == FIREFOX {
+        hex(name, 40)
+    } else {
+        name.split_once('_')
+            .is_some_and(|(key, suffix)| hex(key, 16) && matches!(suffix, "0" | "1" | "s"))
+            || name.strip_prefix("f_").is_some_and(|k| hex(k, 6))
+    }
+}
+
+fn directories(local: &Path, root: usize, stats: &mut Stats, truncated: &mut bool) -> Vec<PathBuf> {
+    let base = local.join(TARGETS[root].0);
+    if let Err(e) = safe_directory(&base) {
+        if e.kind() != io::ErrorKind::NotFound {
+            stats.excluded += 1;
+        }
+        return vec![];
+    }
+    if root == 0 {
+        return vec![base];
+    }
+    let Ok(entries) = fs::read_dir(&base) else {
+        stats.excluded += 1;
+        return vec![];
+    };
+    let mut list = Vec::new();
+    for (i, entry) in entries.enumerate() {
+        if i >= 4096 || list.len() >= MAX_PROFILES {
+            *truncated = true;
+            break;
+        }
+        let Ok(entry) = entry else {
+            stats.excluded += 1;
+            continue;
+        };
+        let Some(dir) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| cache_path(root, &base, name))
+        else {
+            continue;
+        };
+        match safe_directory(&dir) {
+            Ok(()) => list.push(dir),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(_) => stats.excluded += 1,
+        }
+    }
+    list.sort();
+    list
+}
+
 pub fn preview(local: &Path, now: SystemTime) -> io::Result<Preview> {
     safe_directory(local)?;
     let mut summary = Preview::default();
     let mut found = Vec::new();
-    for (root, (suffix, _)) in TARGETS.iter().enumerate() {
-        let base = local.join(suffix);
-        match safe_directory(&base) {
-            Ok(()) => (),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(_) => {
-                summary.skipped += 1;
-                continue;
+    let mut remaining = MAX_FILES;
+    for root in 0..TARGETS.len() {
+        let stats = &mut Arc::make_mut(&mut summary.stats)[root];
+        for dir in directories(local, root, stats, &mut summary.truncated) {
+            if remaining == 0 {
+                summary.truncated = true;
+                break;
             }
-        }
-        let mut stack = vec![base];
-        while let Some(dir) = stack.pop() {
-            if safe_directory(&dir).is_err() {
-                summary.skipped += 1;
-                continue;
-            }
-            let Ok(entries) = fs::read_dir(dir) else {
-                summary.skipped += 1;
+            let Ok(tree) = crate::storage::measure_cache(&dir, remaining + 1, |part| {
+                root == 0 && temp_component(part)
+            }) else {
+                stats.excluded += 1;
                 continue;
             };
-            for entry in entries {
-                if found.len() >= MAX_FILES {
-                    summary.truncated = true;
-                    break;
-                }
-                let Ok(entry) = entry else {
-                    summary.skipped += 1;
-                    continue;
-                };
-                let path = entry.path();
-                let Ok(meta) = fs::symlink_metadata(&path) else {
-                    summary.skipped += 1;
-                    continue;
-                };
-                if is_link(&meta) {
-                    summary.skipped += 1;
+            remaining = remaining.saturating_sub(tree.nodes.len() - 1);
+            let skipped = tree.skipped;
+            stats.excluded +=
+                (skipped.denied + skipped.unavailable + skipped.aliases + skipped.excluded)
+                    as usize;
+            remaining = remaining.saturating_sub(
+                (skipped.denied + skipped.unavailable + skipped.aliases + skipped.excluded)
+                    as usize,
+            );
+            summary.truncated |= skipped.limited;
+            stats.profiles += 1;
+            for (i, node) in tree.nodes.iter().enumerate().skip(1) {
+                if node.folder.is_some() {
                     continue;
                 }
-                if meta.is_dir() {
-                    stack.push(path);
+                let path = tree.path(i);
+                if !eligible_path(root, local, &path) {
+                    stats.excluded += 1;
                     continue;
                 }
-                if !meta.is_file()
-                    || !meta
-                        .modified()
-                        .is_ok_and(|t| now.duration_since(t).unwrap_or_default() >= WEEK)
-                {
+                let age = now.duration_since(node.modified).unwrap_or_default();
+                if age < WEEK {
+                    stats.recent += 1;
                     continue;
                 }
                 match inspect(root, &path, now, false) {
-                    Ok(Some((item, _))) => {
+                    Ok(Some((item, _)))
+                        if item.identity == (node.id.0, node.id.1)
+                            && item.modified == node.modified
+                            && item.bytes == node.size.bytes =>
+                    {
                         summary.counts[root].0 += 1;
-                        summary.counts[root].1 += item.bytes;
+                        summary.counts[root].1 = summary.counts[root].1.saturating_add(item.bytes);
+                        stats.allocated = stats.allocated.saturating_add(item.allocated);
+                        stats.oldest_days = stats.oldest_days.max(age.as_secs() / 86_400);
                         found.push(item);
                     }
-                    Ok(None) => (),
-                    Err(_) => summary.skipped += 1,
+                    _ => stats.excluded += 1,
                 }
             }
-            if summary.truncated {
-                break;
-            }
         }
-        if summary.truncated {
-            break;
-        }
+        summary.skipped += stats.excluded;
     }
     summary.files = Arc::new(found);
     Ok(summary)
 }
 
 fn remove(local: &Path, item: &Candidate, now: SystemTime) -> io::Result<()> {
-    let root = local.join(TARGETS[item.root].0);
-    if !item.path.starts_with(&root) {
+    if !eligible_path(item.root, local, &item.path) {
         return Err(io::Error::other("Chemin hors périmètre"));
     }
     safe_directory(
@@ -320,26 +490,62 @@ fn remove(local: &Path, item: &Candidate, now: SystemTime) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn clean(local: &Path, preview: &Preview, now: SystemTime) -> ResultSet {
+    clean_checked(local, preview, now, |_| Some(false))
+}
+
+pub fn clean_checked(
+    local: &Path,
+    preview: &Preview,
+    now: SystemTime,
+    running: impl Fn(&str) -> Option<bool>,
+) -> ResultSet {
+    const PROCESS: [&str; TARGETS.len()] = [
+        "",
+        "msedge.exe",
+        "chrome.exe",
+        "brave.exe",
+        "vivaldi.exe",
+        "firefox.exe",
+    ];
     let mut result = ResultSet::default();
-    let mut count = 0usize;
-    let mut size = 0u64;
-    for item in preview.files.iter() {
-        match remove(local, item, now) {
-            Ok(()) => {
-                count += 1;
-                size += item.bytes;
-            }
-            Err(error) => {
-                #[cfg(test)]
-                eprintln!("Suppression de la cible de test refusée : {error}");
-                #[cfg(not(test))]
-                let _ = error;
+    for (root, (_, title)) in TARGETS.iter().enumerate() {
+        let (expected, _) = preview.counts[root];
+        if expected == 0 {
+            continue;
+        }
+        if root != 0 {
+            let state = running(PROCESS[root]);
+            if state != Some(false) {
+                let reason = if state.is_some() {
+                    "navigateur encore ouvert, y compris en arrière-plan"
+                } else {
+                    "impossible de vérifier si le navigateur est fermé"
+                };
+                result.push(Level::Warning,*title,format!("{expected} fichier(s) conservé(s) : {reason}. Fermez-le puis refaites une estimation."));
+                continue;
             }
         }
+        let before = crate::storage::available_space(local);
+        let mut count = 0usize;
+        let mut size = 0u64;
+        let mut allocated = 0u64;
+        for item in preview.files.iter().filter(|item| item.root == root) {
+            if remove(local, item, now).is_ok() {
+                count += 1;
+                size = size.saturating_add(item.bytes);
+                allocated = allocated.saturating_add(item.allocated);
+            }
+        }
+        let change = match before.zip(crate::storage::available_space(local)) {
+            Some((b, a)) if a >= b => format!("+{}", bytes(a - b)),
+            Some((b, a)) => format!("−{}", bytes(b - a)),
+            None => "non mesurée".into(),
+        };
+        let omitted = expected.saturating_sub(count);
+        result.push(if omitted==0 {Level::Ok} else {Level::Warning}, *title,
+            format!("{count} supprimé(s) · {} de données, {} alloués. Ignorés (modifiés, occupés ou inaccessibles) : {omitted}. Variation d’espace libre du disque : {change} (toutes activités).", bytes(size),bytes(allocated)));
     }
-    let omitted = preview.count() - count;
-    result.push(if omitted==0 {Level::Ok} else {Level::Warning},"Fichiers supprimés",
-        format!("Supprimés · {count} pour {} de données. Ignorés car modifiés, occupés ou inaccessibles · {omitted}.", bytes(size)));
     result
 }

@@ -20,6 +20,11 @@ Cette procédure sépare les essais de lecture des opérations qui modifient un 
 
 13. Sous **Mises à jour**, vérifiez l’horodatage UTC du catalogue signé. Sans lancer d’installation, conservez une sélection et passez une échéance de six heures (ou mettez la VM en veille plus de six heures). La sélection doit rester intacte. Utilisez **Actualiser** pour recalculer la liste. Sur une VM sans connexion, distinguez le cache non expiré, l’index de secours et les sources Windows indisponibles.
 
+## Depuis la 5.9 · nettoyage ciblé
+
+- Testez `cargo test --locked cleanup_` : profils jetables, six catégories, âge, conservation des sessions, cache actif ou état inconnu, fichiers liés, verrouillés, en lecture seule ou remplacés. Vérifiez le second inventaire. Les tests ne visent jamais les vrais profils.
+- Dans une VM sur un compte jetable, vérifiez l’estimation puis l’annulation sans effet. Ne sélectionnez qu’une catégorie : vérifiez la variation d’espace libre et la conservation des éléments non cochés. Répétez avec un navigateur ouvert. [Périmètre et limites](nettoyage.md).
+
 ## Depuis la 5.8 · stockage et ZIP local
 
 Utilisez un dossier de test non synchronisé et des fichiers sans valeur. L’analyse ne doit pas nécessiter l’assistant administrateur. Voir le [guide des commandes et limites](stockage.md).

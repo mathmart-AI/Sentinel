@@ -71,6 +71,7 @@ pub enum Message {
     AcceptAndInstall,
     Close,
     CleanupTarget(usize, bool),
+    CleanupAll(bool),
     RequestCleanup,
     Detail(Option<usize>),
     PreviewSupport,
@@ -1023,7 +1024,7 @@ impl App {
             self.startup_page = 0;
         }
         if let Some(cleanup) = result.cleanup.take() {
-            self.cleanup_enabled = cleanup.counts.map(|(count, _)| count > 0);
+            self.cleanup_enabled = [false; crate::cleanup::TARGETS.len()];
             self.cleanup = Some(cleanup);
         }
         self.notice = None;
@@ -1312,6 +1313,11 @@ impl App {
                     return top();
                 }
                 return self.start(job);
+            }
+            CleanupAll(enabled) => {
+                if let Some(preview) = &self.cleanup {
+                    self.cleanup_enabled = preview.counts.map(|(count, _)| enabled && count > 0);
+                }
             }
             CleanupTarget(i, enabled) => {
                 if let Some(flag) = self.cleanup_enabled.get_mut(i) {
