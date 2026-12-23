@@ -1,23 +1,25 @@
-# Sentinel Maintenance 5.9
+# Sentinel Maintenance 6.0
 
 [Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Feuille de route et calendrier](ROADMAP.md) · [Jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Assistance](SUPPORT.md) · [Sécurité](SECURITY.md) · [Contribuer](CONTRIBUTING.md)
 
-**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v5.9.0/Sentinel-Setup-5.9.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v5.9.0/Sentinel-5.9.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v5.9.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
+**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.0/Sentinel-Setup-6.0.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.0/Sentinel-6.0.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
 
-Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser la v5.
+Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser Sentinel 6.0.
 
-**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
+**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. Vous pouvez passer directement de la 5.7, 5.8 ou 5.9 à la 6.0, sans installer les versions intermédiaires. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
 
 **Déjà sur la 5.4 ou la 5.5 ?** Le dépôt a été renommé. Fermez Sentinel, téléchargez le Setup ci-dessus et lancez-le une fois, sans désinstaller l’ancienne version. Laissez **Relancer Sentinel** coché et cliquez sur **Terminer**. [Guide 5.6 : mise à niveau, démarrage et analyses](docs/guide-5.6.md).
 
-**Depuis la 5.8** · [Stockage et ZIP de diagnostic](docs/stockage.md) : choisissez un disque ou un dossier, repérez les fichiers volumineux et les copies identiques. Les déplacements et la mise à la corbeille de fichiers personnels compatibles demandent une confirmation par fichier. Depuis 5.7 ou 5.8 Preview 1, la mise à niveau se fait directement dans Sentinel.
+**Depuis la 5.8** · [Stockage et ZIP de diagnostic](docs/stockage.md) : choisissez un disque ou un dossier, repérez les fichiers volumineux et les copies identiques. Les déplacements et la mise à la corbeille de fichiers personnels compatibles demandent une confirmation par fichier. La 5.8 Preview 1 peut aussi rejoindre le canal stable depuis Sentinel.
 
 **Depuis la 5.9** · [Nettoyage ciblé](docs/nettoyage.md) : comparez les six catégories, choisissez celles à traiter et contrôlez le bilan de chacune.
 
+**Depuis la 6.0** · [Applications](docs/applications.md) : recherchez les logiciels de bureau, MSIX, WinGet et portables, mesurez un dossier compatible et prévisualisez la réparation ou le retrait de produits MSI vérifiés. Les autres fiches restent en lecture seule.
+
 ## Sur le PC Windows
 
-1. Téléchargez **Sentinel-Setup-5.9.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v5.9.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v5.9.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
-2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-5.9.0-x64.exe -Algorithm SHA256` aux empreintes publiées. Pour vérifier la [provenance GitHub](https://github.com/mathmart-AI/Sentinel/attestations), utilisez `gh attestation verify .\Sentinel-Setup-5.9.0-x64.exe -R mathmart-AI/Sentinel --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Procédure de vérification](docs/publication.md).
+1. Téléchargez **Sentinel-Setup-6.0.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v6.0.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.0.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
+2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-6.0.0-x64.exe -Algorithm SHA256` aux empreintes publiées. Pour vérifier la [provenance GitHub](https://github.com/mathmart-AI/Sentinel/attestations), utilisez `gh attestation verify .\Sentinel-Setup-6.0.0-x64.exe -R mathmart-AI/Sentinel --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Procédure de vérification](docs/publication.md).
 3. Fermez toute version de Sentinel déjà ouverte. Double-cliquez sur le Setup et autorisez l’installation pour le PC. À la fin de l’installation, cochez **Ouvrir Sentinel** ou utilisez le raccourci du menu Démarrer ou du Bureau. L’installation ne lance aucun nettoyage, aucune mise à jour ni optimisation.
 4. Ouvrez Sentinel normalement, puis acceptez la demande Windows pour cette session. **Lancer le bilan** donne un résumé rapide. **Diagnostics → Diagnostic complet** enregistre un rapport local, sans modifier les réglages.
 5. Pour rechercher des virus, ouvrez **Sécurité → Analyse rapide**. Dans **Mises à jour**, choisissez **Tout mettre à jour** pour le lot global, ou cochez uniquement les pilotes, paquets Windows et applications souhaités puis cliquez sur **Installer la sélection**. Vérifiez le récapitulatif et les accords avant de confirmer.
@@ -188,6 +190,6 @@ python3 installer/package.py --target x86_64-pc-windows-gnu --verify
 
 ## Versions précédentes
 
-- `Lancer-Maintenance.bat` ouvre la v5 installée. Sans v5, il donne les instructions et s’arrête.
+- `Lancer-Maintenance.bat` ouvre Sentinel installé. Sans installation, il donne les instructions et s’arrête.
 - [La v4.2 PowerShell et Node.js](docs/SENTINEL-v4.md) reste indépendante à la racine avec son propre lanceur `Lancer-Maintenance-v4.bat`.
-- La v5 couvre les fonctions décrites ci-dessus. Les commandes automatisées en lot, les gestionnaires de paquets tiers, les remédiations de sécurité AutoFix, l’audit IOC détaillé, les réinitialisations réseau et les exports HTML/Prometheus de la v4 n’ont pas été repris à l’identique. N’exécutez pas deux moteurs de maintenance simultanément. Si un profil v4 est actif, restaurez-le depuis la v4 avant la première application d’un profil v5.
+- La version Rust couvre les fonctions décrites ci-dessus. Les commandes automatisées en lot, les gestionnaires de paquets tiers, les remédiations de sécurité AutoFix, l’audit IOC détaillé, les réinitialisations réseau et les exports HTML/Prometheus de la v4 n’ont pas été repris à l’identique. N’exécutez pas deux moteurs de maintenance simultanément. Si un profil v4 est actif, restaurez-le depuis la v4 avant la première application d’un profil dans la version Rust.

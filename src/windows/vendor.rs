@@ -81,8 +81,8 @@ pub(super) fn installed(apps: &[App]) -> Vec<Installed> {
     result
 }
 
-// No caller-supplied paths. Read an embedded version resource as data, not code.
-fn version_data(path: &Path) -> Option<(u16, String)> {
+// Read an embedded version resource as data, not code. Callers verify the local path.
+pub(super) fn version_data(path: &Path) -> Option<(u16, String)> {
     use windows::{
         Win32::Storage::FileSystem::{
             GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,

@@ -27,7 +27,9 @@ def plan(markdown):
             raise ValueError(f"Vérifier la ligne #{issue}.")
         # Mermaid end dates are exclusive; the table and project dates are inclusive.
         key = "v" + title.split()[0].replace(".", "")
-        if f":{key}, {start}, {end + timedelta(days=1)}" not in markdown:
+        # A completed milestone has a Mermaid "done" flag before the same ID.
+        suffix = f"{key}, {start}, {end + timedelta(days=1)}"
+        if not re.search(r":(?:done, )?" + re.escape(suffix) + r"$", markdown, re.MULTILINE):
             raise ValueError(f"Dates du diagramme et du tableau différentes pour #{issue}.")
         rows[issue] = (title, start.isoformat(), end.isoformat())
     if set(rows) != set("123456"):

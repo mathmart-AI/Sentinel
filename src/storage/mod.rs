@@ -11,9 +11,9 @@ pub use compare::{Difference, Matches};
 pub use panel::{Message, PAGE_SIZE, Panel, Tab, Work};
 pub use scan::{Control, Progress, scan};
 
-/// Reuse the read-only scanner for known per-user cache directories. The
+/// Bounded, read-only measure for local cache and application directories. The
 /// cleanup planner independently rechecks candidates with stricter rules.
-pub(crate) fn measure_cache(
+pub(crate) fn measure_folder(
     path: &Path,
     max: usize,
     visit: impl Fn(&std::ffi::OsStr) -> bool,

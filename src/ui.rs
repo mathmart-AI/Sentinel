@@ -1,3 +1,4 @@
+mod programs;
 mod startup;
 mod storage;
 use crate::{
@@ -137,6 +138,7 @@ fn launch<'a>(app: &App, s: impl text::IntoFragment<'a>, job: Job, primary: bool
 enum Icon {
     Home,
     Storage,
+    Programs,
     Startup,
     Pulse,
     Chip,
@@ -152,6 +154,7 @@ enum Icon {
 
 fn icon<'a>(kind: Icon, tone: Color, size: u16) -> View<'a> {
     let path = match kind {
+        Icon::Programs => "M3 4h18v16H3z M3 9h18 M7 6.5h.3 M10 6.5h.3 M8 9v11",
         Icon::Storage => {
             "M6 4h12l4 10v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5z M2 14h20 M6 17h1 M10 17h1"
         }
@@ -184,11 +187,12 @@ fn icon<'a>(kind: Icon, tone: Color, size: u16) -> View<'a> {
         .into()
 }
 
-const NAVIGATION: [(Page, Icon); 10] = [
+const NAVIGATION: [(Page, Icon); 11] = [
     (Page::Home, Icon::Home),
     (Page::Diagnostics, Icon::Pulse),
     (Page::Devices, Icon::Chip),
     (Page::Updates, Icon::Download),
+    (Page::Programs, Icon::Programs),
     (Page::Protection, Icon::Shield),
     (Page::Startup, Icon::Startup),
     (Page::Profiles, Icon::Sliders),
@@ -219,6 +223,7 @@ fn sidebar(app: &App) -> View<'_> {
         .align_y(Center);
         if (app.busy.is_some() && app.operation_page() == page)
             || (page == Page::Storage && app.storage.running())
+            || (page == Page::Programs && app.programs.running())
         {
             link = link
                 .push(space::horizontal())
@@ -244,7 +249,7 @@ fn sidebar(app: &App) -> View<'_> {
         }
         let nav = button(link)
             .width(Fill)
-            .padding([7, 14])
+            .padding([6, 14])
             .style(move |_, status| button::Style {
                 background: Some(
                     if active {
@@ -504,6 +509,9 @@ pub fn view(app: &App) -> View<'_> {
                 .spacing(10),
             ));
         }
+        if app.page != Page::Programs && app.programs.running() {
+            body = body.push(programs::progress(app));
+        }
         if app.page != Page::Storage && app.storage.running() {
             body = body.push(storage::progress(app));
         }
@@ -514,6 +522,7 @@ pub fn view(app: &App) -> View<'_> {
             Page::Protection => protection(app),
             Page::Startup => startup::view(app),
             Page::Storage => storage::view(app),
+            Page::Programs => programs::view(app),
             Page::Diagnostics => diagnostics(app),
             Page::Profiles => profiles(app),
             Page::Maintenance => maintenance(app),
@@ -988,7 +997,8 @@ fn updates(app: &App) -> View<'_> {
         if app.show_software {
             body = body.push(text_input("Rechercher un logiciel, un éditeur ou une version",&app.update_query)
                 .padding(10).size(14).on_input(Message::SearchUpdates))
-                .push(note("Logiciels de bureau déclarés dans Windows, y compris ceux sans offre connue. Cette liste ne permet pas de conclure qu’ils sont à jour."));
+                .push(note("Logiciels de bureau déclarés dans Windows, y compris ceux sans offre connue. Cette liste ne permet pas de conclure qu’ils sont à jour."))
+                .push(light("Ouvrir l’inventaire complet",Message::Go(Page::Programs)));
             let mut rows = column![].spacing(12);
             let mut found = 0;
             for item in app.software.iter().filter(|s| s.matches(&app.update_query)) {

@@ -76,6 +76,7 @@ pub enum Scan {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum AdminTask {
+    Product(crate::apps::Request),
     Install(Vec<String>),
     InstallAll(Vec<String>),
     Applications {
@@ -101,6 +102,11 @@ pub enum AdminTask {
 
 impl AdminTask {
     pub fn validate(&self) -> Result<(), String> {
+        if let Self::Product(req) = self
+            && !req.valid()
+        {
+            return Err("Référence Windows Installer invalide.".into());
+        }
         if let Self::Install(keys) | Self::InstallAll(keys) | Self::Applications { keys, .. } = self
         {
             validate_keys(keys)?;
@@ -114,6 +120,7 @@ impl AdminTask {
     }
     pub fn title(&self) -> &'static str {
         match self {
+            Self::Product(req) => req.action.label(),
             Self::Install(_) | Self::InstallAll(_) => "Installation des mises à jour",
             Self::Applications { .. } => "Mise à jour des applications",
             Self::RepairAll { .. } => "Tout corriger",
@@ -134,6 +141,7 @@ impl AdminTask {
     }
     pub fn explanation(&self) -> &'static str {
         match self {
+            Self::Product(req) => req.action.effect(),
             Self::Applications { .. } => "Applications vérifiées dans la source Microsoft WinGet.",
             Self::Install(_) | Self::InstallAll(_) => {
                 "Sentinel revérifie les offres et le point de restauration avant tout pilote. L’écran ou le réseau peuvent être coupés. Enregistrez votre travail. Les installations sont demandées en mode silencieux, sans redémarrage automatique."
