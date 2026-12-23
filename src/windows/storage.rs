@@ -36,14 +36,42 @@ pub fn local(path: &Path) -> bool {
     let Prefix::Disk(letter) = prefix.kind() else {
         return false;
     };
-    if path
-        .components()
-        .any(|c| matches!(c, Component::Normal(name) if name.as_encoded_bytes().contains(&b':')))
+    if !path.is_absolute()
+        || path.components().any(|c| {
+            matches!(c, Component::ParentDir)
+                || matches!(c, Component::Normal(name) if !normal_name(name))
+        })
     {
         return false;
     }
     // DRIVE_REMOVABLE / DRIVE_FIXED. No UNC, optical or mapped network paths.
     matches!(unsafe { GetDriveTypeW(&drive(letter)) }, 2 | 3)
+}
+
+// Exclude names that Win32 could interpret differently when passed back
+// to Explorer (devices, alternate streams and trailing punctuation).
+fn normal_name(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    if name.ends_with([' ', '.']) || name.contains([':', '\0']) {
+        return false;
+    }
+    let base = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    !matches!(
+        base.as_str(),
+        "CON" | "NUL" | "AUX" | "PRN" | "CONIN$" | "CONOUT$"
+    ) && !["COM", "LPT"].iter().any(|prefix| {
+        base.strip_prefix(prefix).is_some_and(|suffix| {
+            suffix.chars().count() == 1
+                && suffix.contains([
+                    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '¹', '²', '³',
+                ])
+        })
+    })
 }
 
 pub fn volumes() -> Vec<Volume> {
@@ -75,6 +103,9 @@ pub fn offline(meta: &Metadata) -> bool {
 /// Metadata handles do not need permission to read the contents. A duplicate
 /// comparison separately requests read access and denies concurrent writes.
 pub fn info(path: &Path, read: bool) -> io::Result<(Info, Option<File>)> {
+    if path.file_name().is_some_and(|name| !normal_name(name)) {
+        return Err(io::Error::other("Nom de fichier ambigu."));
+    }
     let file = OpenOptions::new()
         .access_mode(if read {
             FILE_GENERIC_READ.0
@@ -194,5 +225,39 @@ pub fn reveal(path: &Path) -> Result<(), String> {
         let result = SHOpenFolderAndSelectItems(pidl, None, 0).map_err(err);
         CoTaskMemFree(Some(pidl.cast()));
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_nonlocal_and_ambiguous_names_before_lookup() {
+        for path in [
+            r"relative",
+            r"C:foo",
+            r"\\example\share",
+            r"\\?\C:\Data",
+            r"\\.\pipe\name",
+            r"C:\a\..\b",
+            r"C:\file:data",
+            r"C:\dir.\name",
+            r"C:\NUL.txt",
+            r"C:\aux ",
+            r"C:\CoM1",
+            r"C:\LPT².doc",
+        ] {
+            assert!(!local(Path::new(path)), "{path}");
+        }
+        for name in [
+            "auxiliary",
+            "lpt-a",
+            "conseils.txt",
+            "été 2027.iso",
+            "com10",
+            ".config",
+        ] {
+            assert!(normal_name(name.as_ref()), "{name}");
+        }
     }
 }

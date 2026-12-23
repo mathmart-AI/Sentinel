@@ -1,3 +1,4 @@
+use super::compare::Snapshot;
 use super::*;
 use iced::{Task, futures::channel::mpsc};
 use std::sync::Arc;
@@ -65,7 +66,7 @@ pub enum Message {
 pub enum Outcome {
     Volumes(Vec<Volume>),
     Picked(Option<PathBuf>),
-    Scanned(Arc<Tree>, Option<Arc<Difference>>),
+    Scanned(Arc<Tree>, Option<Arc<Snapshot>>, Option<Arc<Difference>>),
     Largest(Vec<usize>),
     Compared(Arc<Matches>),
     Revealed,
@@ -77,6 +78,7 @@ pub struct Panel {
     pub input: String,
     pub tree: Option<Arc<Tree>>,
     pub changes: Option<Arc<Difference>>,
+    baseline: Option<Arc<Snapshot>>,
     pub matches: Option<Arc<Matches>>,
     pub folder: usize,
     pub selected: Option<usize>,
@@ -186,6 +188,7 @@ impl Panel {
         };
         match self.tab {
             Tab::Folders => tree.children(self.folder).len(),
+            Tab::Largest if !self.filtered => 0,
             Tab::Largest => self.largest.len(),
             Tab::Changes => self.changes.as_ref().map_or(0, |diff| diff.changes.len()),
             Tab::Duplicates => self.matches.as_ref().map_or(0, |m| m.groups.len()),
@@ -240,7 +243,10 @@ impl Panel {
             }
             Ok(Outcome::Picked(Some(path))) => self.input = path.display().to_string(),
             Ok(Outcome::Picked(None) | Outcome::Revealed) => (),
-            Ok(Outcome::Scanned(tree, changes)) => {
+            Ok(Outcome::Scanned(tree, snapshot, changes)) => {
+                if snapshot.is_some() {
+                    self.baseline = snapshot;
+                }
                 self.tree = Some(tree);
                 self.changes = changes;
                 self.folder = 0;
@@ -285,7 +291,7 @@ impl Panel {
         }
         let folder = self.folder;
         match msg {
-            Refresh => {
+            Refresh if available => {
                 return self.task(Work::Volumes, |_, _| {
                     Ok(Outcome::Volumes(native::volumes()))
                 });
@@ -301,14 +307,16 @@ impl Panel {
             }
             Scan if available && !self.input.trim().is_empty() => {
                 let root = PathBuf::from(self.input.trim());
-                let previous = self.tree.clone();
+                let previous = self.baseline.clone();
                 return self.task(Work::Scan, move |control, report| {
                     let tree = scan(root, control, report)?;
-                    let changes = previous
-                        .as_deref()
-                        .and_then(|b| tree.difference(b))
+                    let snapshot = tree.snapshot().map(Arc::new);
+                    let changes = snapshot
+                        .as_ref()
+                        .zip(previous.as_ref())
+                        .and_then(|(current, old)| current.difference(old))
                         .map(Arc::new);
-                    Ok(Outcome::Scanned(Arc::new(tree), changes))
+                    Ok(Outcome::Scanned(Arc::new(tree), snapshot, changes))
                 });
             }
             Visit(i)
@@ -348,15 +356,15 @@ impl Panel {
                 }
             }
             Extension(s) => {
-                self.extension = s;
+                self.extension = s.chars().take(255).collect();
                 self.filtered = false;
             }
             Minimum(s) => {
-                self.minimum = s;
+                self.minimum = s.chars().take(24).collect();
                 self.filtered = false;
             }
             Age(s) => {
-                self.age = s;
+                self.age = s.chars().take(24).collect();
                 self.filtered = false;
             }
             Apply if self.tab == self::Tab::Largest => {

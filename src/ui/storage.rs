@@ -21,8 +21,16 @@ fn compact(name: &std::ffi::OsStr, limit: usize) -> String {
 }
 
 fn date(value: SystemTime) -> String {
-    let utc = time::OffsetDateTime::from(value);
-    crate::dates::timestamp(utc.to_offset(crate::dates::local_now().offset()))
+    // NTFS can represent dates later than the calendar supported by time.
+    let nanos = match value.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(d) => d.as_nanos() as i128,
+        Err(e) => -(e.duration().as_nanos() as i128),
+    };
+    time::OffsetDateTime::from_unix_timestamp_nanos(nanos)
+        .ok()
+        .and_then(|utc| utc.checked_to_offset(crate::dates::local_now().offset()))
+        .map(crate::dates::timestamp)
+        .unwrap_or_else(|| "Date indisponible".into())
 }
 
 pub(super) fn progress(app: &App) -> View<'_> {
@@ -82,12 +90,12 @@ pub(super) fn progress(app: &App) -> View<'_> {
 
 fn source(app: &App) -> View<'_> {
     let p = &app.storage;
-    let enabled = app.busy.is_none();
+    let enabled = app.idle();
     let mut content = column![
         row![
             label("Disques locaux"),
             space::horizontal(),
-            light("Actualiser", send(Event::Refresh))
+            action("Actualiser", enabled.then_some(send(Event::Refresh)), false)
         ]
         .align_y(Center)
     ]
@@ -266,8 +274,7 @@ fn results<'a>(app: &'a App, tree: &'a Tree) -> View<'a> {
     };
     let mut header = column![
         row![
-            label(tree.root.display().to_string()),
-            space::horizontal(),
+            container(label(tree.root.display().to_string())).width(Fill),
             note(format!(
                 "{} · {:.1} s",
                 date(tree.at),
@@ -558,7 +565,11 @@ fn tiles(tree: &Tree, folder: usize) -> Vec<Tile> {
     let mut tiles = Vec::new();
     for &i in tree.children(folder).iter().take(8) {
         let size = tree.nodes[i].size.bytes;
-        if size == 0 || size.saturating_mul(25) < total {
+        if size == 0
+            || (!tiles.is_empty()
+                && size.saturating_mul(25) < total
+                && (tiles.len() >= 3 || size.saturating_mul(50) < total))
+        {
             break;
         }
         other = other.saturating_sub(size);
@@ -665,5 +676,37 @@ fn partition(tree: &Tree, tiles: &[Tile], w: f32, h: f32) -> View<'static> {
                 .clip(true)
         ]
         .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn map_preserves_total_and_largest_item_when_no_single_file_dominates() {
+        let temp = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        let root = temp.path().canonicalize().unwrap();
+        #[cfg(windows)]
+        let root = temp.path().to_path_buf();
+        for i in 0..40 {
+            std::fs::write(root.join(format!("test-{i}")), b"fixture").unwrap();
+        }
+        let tree = crate::storage::scan(root, &crate::storage::Control::default(), |_| {}).unwrap();
+        let tiles = tiles(&tree, 0);
+        assert_eq!(tiles[0].target, Some(tree.children(0)[0]));
+        assert_eq!(
+            tiles.iter().map(|t| t.weight).sum::<u64>(),
+            tree.nodes[0].size.bytes
+        );
+        assert!(tiles.last().unwrap().target.is_none());
+    }
+
+    #[test]
+    fn dates_outside_calendar_are_not_rendered_as_valid_dates() {
+        let future = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(300_000_000_000);
+        assert_eq!(date(future), "Date indisponible");
+        assert_ne!(date(SystemTime::now()), "Date indisponible");
     }
 }

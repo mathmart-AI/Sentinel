@@ -54,7 +54,10 @@ pub struct Progress {
 
 impl Skipped {
     fn error(&mut self, e: io::Error) {
-        if e.kind() == io::ErrorKind::PermissionDenied {
+        // windows-rs may wrap ERROR_ACCESS_DENIED as its HRESULT.
+        if e.kind() == io::ErrorKind::PermissionDenied
+            || e.raw_os_error() == Some(0x80070005u32 as i32)
+        {
             self.denied += 1;
         } else {
             self.unavailable += 1;

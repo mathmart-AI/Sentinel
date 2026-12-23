@@ -130,11 +130,7 @@ fn light<'a>(s: impl text::IntoFragment<'a>, msg: Message) -> View<'a> {
 // Cached pages remain usable during long operations. Disable controls
 // that would request a second operation, but keep navigation and filters.
 fn launch<'a>(app: &App, s: impl text::IntoFragment<'a>, job: Job, primary: bool) -> View<'a> {
-    action(
-        s,
-        app.busy.is_none().then_some(Message::Request(job)),
-        primary,
-    )
+    action(s, app.idle().then_some(Message::Request(job)), primary)
 }
 
 #[derive(Copy, Clone)]
@@ -283,8 +279,7 @@ fn sidebar(app: &App) -> View<'_> {
     } else {
         action(
             "Activer les droits",
-            (app.busy.is_none() && app.confirmation.is_none())
-                .then_some(Message::Request(Job::Connect)),
+            (app.idle() && app.confirmation.is_none()).then_some(Message::Request(Job::Connect)),
             false,
         )
     };
@@ -455,11 +450,7 @@ pub fn view(app: &App) -> View<'_> {
             WARM,
         ));
     }
-    if app.review_on_open
-        && app.page == Page::Home
-        && app.busy.is_none()
-        && app.confirmation.is_none()
-    {
+    if app.review_on_open && app.page == Page::Home && app.idle() && app.confirmation.is_none() {
         body = body.push(card(column![
             label("Après le redémarrage"),
             note("Une installation précédente demandait un redémarrage. Vérifiez les mises à jour restantes quand vous le souhaitez."),
@@ -602,11 +593,7 @@ fn home(app: &App) -> View<'_> {
         row![
             heading("Vue d’ensemble", "Bilan et entretien du PC."),
             space::horizontal(),
-            action(
-                "Tout corriger",
-                app.busy.is_none().then_some(Message::Repair),
-                true
-            )
+            action("Tout corriger", app.idle().then_some(Message::Repair), true)
         ]
         .align_y(Center),
         container(hero).padding([23, 26]).style(|_| surface(
@@ -855,8 +842,7 @@ fn updates(app: &App) -> View<'_> {
     let apps = app.applications.as_ref().map_or(0, |p| p.packages.len());
     let automatic = app.automatic_keys();
     let count = app.selected.len() + app.selected_apps.len();
-    let ready =
-        app.busy.is_none() && !app.restart && (!automatic.is_empty() || app.can_upgrade_apps());
+    let ready = app.idle() && !app.restart && (!automatic.is_empty() || app.can_upgrade_apps());
     let mut body = column![
         row![
             text("Mises à jour").size(28).font(BOLD),
@@ -1055,8 +1041,7 @@ fn updates(app: &App) -> View<'_> {
     } else {
         tools = tools.push(action(
             "Applis disponibles",
-            (app.busy.is_none() && !app.restart && app.can_upgrade_apps())
-                .then_some(Message::AppsOnly),
+            (app.idle() && !app.restart && app.can_upgrade_apps()).then_some(Message::AppsOnly),
             false,
         ));
     }
@@ -1076,8 +1061,7 @@ fn updates(app: &App) -> View<'_> {
                 action("Effacer", (count > 0).then_some(Message::Clear), false),
                 action(
                     "Installer la sélection",
-                    (app.busy.is_none() && count > 0 && !app.restart)
-                        .then_some(Message::InstallSelected),
+                    (app.idle() && count > 0 && !app.restart).then_some(Message::InstallSelected),
                     true
                 )
             ]
@@ -1391,10 +1375,10 @@ fn profiles(app: &App) -> View<'_> {
     let mut prefs = column![
         label("Options de maintenance"),
         note("Enregistrées pour ce compte. Elles s’appliquent aux prochains lots, indépendamment du profil de jeu."),
-        checkbox(app.options.optional).label("Inclure les mises à jour facultatives compatibles").text_size(14).on_toggle_maybe(app.busy.is_none().then_some(Message::Optional)),
-        checkbox(app.options.apps.unknown).label("Inclure les versions inconnues (réinstallation possible)").text_size(14).on_toggle_maybe(app.busy.is_none().then_some(Message::Unknown)),
-        checkbox(app.options.apps.pinned).label("Inclure les applications épinglées sans blocage strict").text_size(14).on_toggle_maybe(app.busy.is_none().then_some(Message::Pinned)),
-        checkbox(app.options.quick_scan).label("Inclure l’analyse rapide dans « Tout corriger »").text_size(14).on_toggle_maybe(app.busy.is_none().then_some(Message::QuickScan)),
+        checkbox(app.options.optional).label("Inclure les mises à jour facultatives compatibles").text_size(14).on_toggle_maybe(app.idle().then_some(Message::Optional)),
+        checkbox(app.options.apps.unknown).label("Inclure les versions inconnues (réinstallation possible)").text_size(14).on_toggle_maybe(app.idle().then_some(Message::Unknown)),
+        checkbox(app.options.apps.pinned).label("Inclure les applications épinglées sans blocage strict").text_size(14).on_toggle_maybe(app.idle().then_some(Message::Pinned)),
+        checkbox(app.options.quick_scan).label("Inclure l’analyse rapide dans « Tout corriger »").text_size(14).on_toggle_maybe(app.idle().then_some(Message::QuickScan)),
     ].spacing(10);
     for change in &app.preferences {
         prefs = prefs.push(
@@ -1603,14 +1587,10 @@ fn diagnostic_results<'a>(app: &'a App, entry: &'a Entry) -> View<'a> {
         }
     }
     let actions = row![
-        action(
-            "Tout corriger",
-            app.busy.is_none().then_some(Message::Repair),
-            true
-        ),
+        action("Tout corriger", app.idle().then_some(Message::Repair), true),
         action(
             "Nouveau diagnostic",
-            app.busy.is_none().then_some(Message::DiagnosticsMenu),
+            app.idle().then_some(Message::DiagnosticsMenu),
             false
         )
     ]
@@ -1674,11 +1654,7 @@ fn maintenance(app: &App) -> View<'_> {
         row![
             heading("Entretien", "Windows, fichiers temporaires et stockage."),
             space::horizontal(),
-            action(
-                "Tout corriger",
-                app.busy.is_none().then_some(Message::Repair),
-                true
-            )
+            action("Tout corriger", app.idle().then_some(Message::Repair), true)
         ]
         .align_y(Center)
     ]
@@ -1705,7 +1681,7 @@ fn maintenance(app: &App) -> View<'_> {
                 .label(*name)
                 .text_size(14)
                 .on_toggle_maybe(
-                    (app.busy.is_none() && n > 0)
+                    (app.idle() && n > 0)
                         .then_some(move |enabled| Message::CleanupTarget(i, enabled)),
                 );
             clean = clean.push(
@@ -1721,7 +1697,7 @@ fn maintenance(app: &App) -> View<'_> {
         if preview.count() != 0 {
             clean = clean.push(action(
                 format!("Nettoyer · {}", bytes(total_selected)),
-                (app.busy.is_none() && selected_count > 0).then_some(Message::RequestCleanup),
+                (app.idle() && selected_count > 0).then_some(Message::RequestCleanup),
                 true,
             ));
         }
@@ -1786,7 +1762,7 @@ fn history(app: &App) -> View<'_> {
                     light("Copier le rapport", Message::Copy(i)),
                     action(
                         "Préparer un ZIP",
-                        app.busy.is_none().then_some(Message::PreviewSupport),
+                        app.idle().then_some(Message::PreviewSupport),
                         false
                     )
                 ]

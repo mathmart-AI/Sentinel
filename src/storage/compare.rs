@@ -1,6 +1,10 @@
 use super::*;
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, io::Read, time::Instant};
+use std::{
+    collections::{BinaryHeap, HashMap},
+    io::Read,
+    time::Instant,
+};
 
 #[derive(Debug)]
 pub struct Change {
@@ -18,63 +22,87 @@ pub struct Difference {
     pub count: usize,
 }
 
+/// A session reference only keeps first-level totals, not a second file tree.
+#[derive(Debug)]
+pub struct Snapshot {
+    root: PathBuf,
+    id: Identity,
+    at: SystemTime,
+    totals: Counts,
+    partial: bool,
+    items: HashMap<OsString, u64>,
+}
+
 impl Tree {
-    /// Compare direct children, including the recursive size of each folder.
-    /// The previous tree can be dropped as soon as these rows are computed.
-    pub fn difference(&self, before: &Tree) -> Option<Difference> {
-        if self.root != before.root
-            || self.nodes[0].id != before.nodes[0].id
-            || self.skipped.cancelled
-            || before.skipped.cancelled
-        {
+    pub(super) fn snapshot(&self) -> Option<Snapshot> {
+        if self.skipped.cancelled || self.skipped.limited {
             return None;
         }
-        let mut old: HashMap<_, _> = before
+        let items = self
             .children(0)
             .iter()
             .map(|&i| {
-                let item = &before.nodes[i];
-                (&item.name, item.size.bytes)
+                let node = &self.nodes[i];
+                (node.name.clone(), node.size.bytes)
             })
             .collect();
-        let mut changes = Vec::new();
-        for &i in self.children(0) {
-            let item = &self.nodes[i];
-            let then = old.remove(&item.name).unwrap_or_default();
-            if then != item.size.bytes {
-                changes.push(Change {
-                    name: item.name.clone(),
-                    before: then,
-                    after: item.size.bytes,
-                });
+        Some(Snapshot {
+            root: self.root.clone(),
+            id: self.nodes[0].id,
+            at: self.at,
+            totals: self.nodes[0].size,
+            partial: self.skipped.partial(),
+            items,
+        })
+    }
+}
+
+impl Snapshot {
+    pub(super) fn difference(&self, before: &Self) -> Option<Difference> {
+        if self.root != before.root || self.id != before.id {
+            return None;
+        }
+        let mut count = 0;
+        let mut top = BinaryHeap::new();
+        let current = self
+            .items
+            .iter()
+            .map(|(name, &n)| (name, before.items.get(name).copied().unwrap_or(0), n));
+        let gone = before
+            .items
+            .iter()
+            .filter(|(name, _)| !self.items.contains_key(*name))
+            .map(|(name, &n)| (name, n, 0));
+        for (name, old, new) in current.chain(gone) {
+            if old == new {
+                continue;
+            }
+            count += 1;
+            top.push((std::cmp::Reverse(new.abs_diff(old)), name, old, new));
+            if top.len() > 100 {
+                top.pop();
             }
         }
-        changes.extend(
-            old.into_iter()
-                .filter(|(_, n)| *n > 0)
-                .map(|(name, before)| Change {
-                    name: name.clone(),
-                    before,
-                    after: 0,
-                }),
-        );
-        let count = changes.len();
-        changes.sort_unstable_by(|a, b| {
-            b.after
-                .abs_diff(b.before)
-                .cmp(&a.after.abs_diff(a.before))
-                .then_with(|| a.name.cmp(&b.name))
-        });
-        changes.truncate(100);
+        let changes = top
+            .into_sorted_vec()
+            .into_iter()
+            .map(|(_, name, before, after)| Change {
+                name: name.clone(),
+                before,
+                after,
+            })
+            .collect();
         Some(Difference {
             at: before.at,
-            total_before: before.nodes[0].size,
-            partial: self.skipped.partial() || before.skipped.partial(),
+            total_before: before.totals,
+            partial: self.partial || before.partial,
             changes,
             count,
         })
     }
+}
 
+impl Tree {
     fn checked(&self, i: usize, read: bool) -> io::Result<(PathBuf, Option<File>)> {
         let node = self
             .nodes
@@ -255,7 +283,8 @@ impl Tree {
                     result.skipped += 1;
                     continue;
                 }
-                if (group.is_none() && result.groups.len() >= MAX_GROUPS) || count + 2 > MAX_COPIES
+                if (group.is_none() && result.groups.len() >= MAX_GROUPS)
+                    || count + 1 + usize::from(group.is_none()) > MAX_COPIES
                 {
                     result.limited = true;
                     break 'sizes;
@@ -275,5 +304,80 @@ impl Tree {
             std::cmp::Reverse(size(&g[0]).saturating_mul((g.len() - 1) as u64))
         });
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snapshot(items: HashMap<OsString, u64>) -> Snapshot {
+        Snapshot {
+            root: PathBuf::from("Sample"),
+            id: Identity(1, 2),
+            at: SystemTime::now(),
+            totals: Counts::default(),
+            partial: false,
+            items,
+        }
+    }
+
+    #[test]
+    fn large_snapshot_keeps_only_the_hundred_largest_absolute_deltas() {
+        let first = snapshot(
+            (0..50_000)
+                .map(|k| (OsString::from(format!("a{k}")), k + 1))
+                .collect(),
+        );
+        let next = snapshot(
+            (0..50_000)
+                .map(|k| (OsString::from(format!("b{k}")), 2 * (k + 1)))
+                .collect(),
+        );
+        let diff = next.difference(&first).unwrap();
+        assert_eq!(diff.count, 100_000);
+        assert_eq!(diff.changes.len(), 100);
+        assert_eq!(diff.changes[0].after, 100_000);
+        assert_eq!(diff.changes[99].after, 99_802);
+        assert!(
+            diff.changes
+                .windows(2)
+                .all(|pair| pair[0].after > pair[1].after)
+        );
+    }
+
+    #[test]
+    fn refuses_changed_identity_or_timestamp_even_with_equal_length() {
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        let root = dir.path().canonicalize().unwrap();
+        #[cfg(windows)]
+        let root = dir.path().to_path_buf();
+        let file = root.join("original.bin");
+        fs::write(&file, b"1234").unwrap();
+        let tree = scan(root.clone(), &Control::default(), |_| {}).unwrap();
+        assert!(tree.checked(1, false).is_ok());
+        fs::rename(&file, root.join("backup.bin")).unwrap();
+        fs::write(&file, b"abcd").unwrap();
+        File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(tree.nodes[1].modified)
+            .unwrap();
+        assert!(tree.checked(1, false).is_err());
+        let tree = scan(root, &Control::default(), |_| {}).unwrap();
+        let i = tree
+            .nodes
+            .iter()
+            .position(|n| n.name == "original.bin")
+            .unwrap();
+        File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(tree.nodes[i].modified - Duration::from_secs(60))
+            .unwrap();
+        assert!(tree.checked(i, false).is_err());
     }
 }

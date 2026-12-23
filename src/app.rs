@@ -361,6 +361,10 @@ fn work(
 }
 
 impl App {
+    pub fn idle(&self) -> bool {
+        self.busy.is_none() && !self.storage.running()
+    }
+
     fn boot() -> (Self, Task<Message>) {
         let app = Self::new();
         #[cfg(all(windows, not(test)))]
@@ -1063,9 +1067,14 @@ impl App {
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         use Message::*;
         if let Storage(event) = msg {
+            use crate::storage::Message as Event;
             let available =
                 self.busy.is_none() && self.confirmation.is_none() && self.page == Page::Storage;
-            use crate::storage::Message as Event;
+            if (self.page != Page::Storage || self.confirmation.is_some())
+                && !matches!(event, Event::Finish(_) | Event::Progress(_))
+            {
+                return Task::none();
+            }
             let reposition = available
                 && matches!(
                     event,
@@ -1075,7 +1084,29 @@ impl App {
                         | Event::Compare
                         | Event::Scan
                 );
+            let report_completion = self.page != Page::Storage
+                && matches!(event, Event::Finish(_))
+                && matches!(
+                    self.storage.work,
+                    Some(crate::storage::Work::Scan | crate::storage::Work::Duplicates)
+                );
             let task = self.storage.update(event, available).map(Storage);
+            if report_completion {
+                self.completed_page = Some(Page::Storage);
+                self.notice = Some(if let Some(e) = &self.storage.error {
+                    Finding::new(
+                        Level::Warning,
+                        "Lecture du stockage interrompue",
+                        e.as_str(),
+                    )
+                } else {
+                    Finding::new(
+                        Level::Info,
+                        "Lecture du stockage terminée",
+                        "Consultez les résultats et les éventuelles exclusions dans Stockage.",
+                    )
+                });
+            }
             return if reposition {
                 Task::batch([task, top()])
             } else {
@@ -1443,7 +1474,7 @@ impl App {
                 return self.select_candidates(candidates);
             }
             SetProfile(p) => self.profile = Some(p),
-            PreviewSupport if self.page == Page::History => {
+            PreviewSupport if self.page == Page::History && self.idle() => {
                 if let Some(entry) = self.detail.and_then(|i| self.entries.get(i)) {
                     self.support = Some(crate::support::Preview::from_entry(entry));
                     self.notice = None;
@@ -1451,7 +1482,7 @@ impl App {
                 }
             }
             CancelSupport => self.support = None,
-            SaveSupport if self.page == Page::History => {
+            SaveSupport if self.page == Page::History && self.idle() => {
                 if let Some(preview) = self.support.as_ref() {
                     let Some(dir) = self.archive.as_deref() else {
                         return self.reject("Le dossier des rapports est indisponible.");

@@ -141,14 +141,21 @@ fn photos_require_same_root_and_reveal_additions_changes_and_removals() {
     fs::rename(root.join("old"), root.join("new")).unwrap();
     fs::write(root.join("dir/a"), b"123456789").unwrap();
     let mut after = measure(&root);
-    let diff = after.difference(&before).unwrap();
+    let before = before.snapshot().unwrap();
+    let diff = after.snapshot().unwrap().difference(&before).unwrap();
     assert_eq!(diff.count, 3);
     assert_eq!(diff.changes[0].name, "dir");
     assert_eq!(diff.changes[0].before, 2);
     assert_eq!(diff.changes[0].after, 9);
-    assert!(measure(&root.join("dir")).difference(&before).is_none());
+    assert!(
+        measure(&root.join("dir"))
+            .snapshot()
+            .unwrap()
+            .difference(&before)
+            .is_none()
+    );
     after.skipped.cancelled = true;
-    assert!(after.difference(&before).is_none());
+    assert!(after.snapshot().is_none());
 }
 
 #[test]
@@ -226,4 +233,53 @@ fn storage_render_with_real_inventory_at_both_sizes() {
             }
         }
     }
+}
+
+fn deliver(app: &mut crate::app::App, task: iced::Task<crate::app::Message>) {
+    use iced::futures::{StreamExt, executor::block_on};
+    use iced_test::runtime::{Action, task};
+    let mut actions = task::into_stream(task).unwrap();
+    while let Some(action) = block_on(actions.next()) {
+        if let Action::Output(event) = action {
+            let _ = app.update(event);
+        }
+    }
+}
+
+#[test]
+fn worker_result_survives_navigation_and_an_interrupted_scan_keeps_the_baseline() {
+    use crate::app::{App, Message as Event, Page};
+    let (_temp, root) = fixture();
+    fs::write(root.join("x"), b"1234").unwrap();
+    let mut app = App::default();
+    let _ = app.update(Event::Go(Page::Storage));
+    let _ = app.update(Event::Storage(Message::Path(root.display().to_string())));
+    let task = app.update(Event::Storage(Message::Scan));
+    assert_eq!(app.storage.work, Some(Work::Scan));
+    let _ = app.update(Event::Go(Page::History));
+    let _ = app.update(Event::Request(crate::model::Job::Overview));
+    assert!(app.busy.is_none() && app.notice.is_some());
+    deliver(&mut app, task);
+    assert_eq!(app.page, Page::History);
+    assert!(!app.storage.running());
+    assert_eq!(app.storage.tree.as_ref().unwrap().nodes[0].size.bytes, 4);
+    let _ = app.update(Event::Go(Page::Storage));
+    let task = app.update(Event::Storage(Message::Scan));
+    let _ = app.update(Event::Storage(Message::Pause));
+    let _ = app.update(Event::Storage(Message::Stop));
+    deliver(&mut app, task);
+    assert!(!app.storage.running());
+    fs::write(root.join("x"), b"1234567").unwrap();
+    let task = app.update(Event::Storage(Message::Scan));
+    deliver(&mut app, task);
+    let diff = app.storage.changes.as_ref().unwrap();
+    assert_eq!(diff.total_before.bytes, 4);
+    assert_eq!(diff.changes[0].after, 7);
+    let task = app.update(Event::Storage(Message::Tab(Tab::Largest)));
+    deliver(&mut app, task);
+    assert_eq!(app.storage.largest.len(), 1);
+    let _ = app.update(Event::Storage(Message::Tab(Tab::Duplicates)));
+    let task = app.update(Event::Storage(Message::Compare));
+    deliver(&mut app, task);
+    assert!(app.storage.matches.as_ref().unwrap().groups.is_empty());
 }
