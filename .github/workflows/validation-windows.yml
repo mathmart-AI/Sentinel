@@ -59,6 +59,32 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
       - name: Tests natifs et rendu logiciel
         run: cargo test --locked
+      - name: Inventaire et produit MSI témoin sur machine jetable
+        timeout-minutes: 5
+        env:
+          SENTINEL_TEST_PRODUCT: '{CBA392DE-9593-4E3A-911F-7C585E5358FC}'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable runner required' }
+          $dir = Join-Path $env:ProgramFiles 'AtlasInventoryFixture-5358FC'
+          $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$env:SENTINEL_TEST_PRODUCT"
+          if ((Test-Path $dir) -or (Test-Path $key)) { throw 'Fixture already present' }
+          $wix = Join-Path $env:WIX 'bin'
+          $obj = Join-Path $env:RUNNER_TEMP 'SentinelInventory.wixobj'
+          $msi = Join-Path $env:RUNNER_TEMP 'SentinelInventory.msi'
+          & (Join-Path $wix 'candle.exe') -nologo -out $obj 'tests\fixtures\SentinelInventory.wxs'
+          if ($LASTEXITCODE) { throw 'Fixture compilation failed' }
+          & (Join-Path $wix 'light.exe') -nologo -out $msi $obj
+          if ($LASTEXITCODE) { throw 'Fixture linking failed' }
+          $installed = Start-Process "$env:SystemRoot\System32\msiexec.exe" -ArgumentList "/i ""$msi"" /qn /norestart" -PassThru -Wait
+          if ($installed.ExitCode -ne 0) { throw "Fixture installation failed: $($installed.ExitCode)" }
+          foreach ($case in 'live_inventory','live_fixture') {
+            $result = cargo test --locked "windows::apps::$case" -- --exact --ignored --nocapture
+            $code = $LASTEXITCODE
+            $result | Write-Output
+            if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) { throw "Native test failed: $case" }
+          }
+          if ((Test-Path $key) -or (Test-Path (Join-Path $dir 'fixture.txt'))) { throw 'Fixture removal failed' }
       - name: Déplacement et corbeille sur fichier témoin de la VM
         run: |
           $result = cargo test --locked windows::storage::change::tests::live_file_actions -- --exact --ignored --nocapture

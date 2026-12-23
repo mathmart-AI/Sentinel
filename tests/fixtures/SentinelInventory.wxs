@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- Disposable runner only: one plain text file, no launched program. -->
+  <Product Id="{CBA392DE-9593-4E3A-911F-7C585E5358FC}" Name="Atlas Inventory Fixture"
+           Language="1033" Version="1.0.0" Manufacturer="Atlas Test Lab"
+           UpgradeCode="{94FF0D7D-6A4D-4C8D-BAF8-39CBA4D424E9}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="AtlasInventoryFixture-5358FC">
+          <Component Id="Document" Guid="{4157D477-929D-485D-A99C-4D007DB504DE}" Win64="yes">
+            <File Id="Artifact" Name="fixture.txt" Source="tests\fixtures\inventory.txt" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Main" Title="Inventory" Level="1"><ComponentRef Id="Document" /></Feature>
+    <CustomAction Id="RecordLocation" Property="ARPINSTALLLOCATION" Value="[INSTALLDIR]" />
+    <InstallExecuteSequence>
+      <Custom Action="RecordLocation" After="CostFinalize">NOT REMOVE</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

@@ -1,4 +1,5 @@
 //! Windows APIs live here. Each operation runs on a dedicated worker thread.
+pub(crate) mod apps;
 mod drivers;
 mod elevation;
 mod events;
@@ -432,6 +433,7 @@ fn install_system(
 fn elevated(task: &AdminTask, progress: &Progress) -> ResultSet {
     let mut result = ResultSet::default();
     let action = match task {
+        AdminTask::Product(req) => apps::apply_checked(req, &mut result),
         AdminTask::Applications { keys, options } => {
             winget::elevated(keys, *options, &mut result, progress)
         }

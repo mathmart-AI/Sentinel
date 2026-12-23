@@ -9,9 +9,9 @@ use ::windows::{
             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoTaskMemFree,
         },
         UI::Shell::{
-            FOS_DONTADDTORECENT, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_NODEREFERENCELINKS,
-            FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
-            SHOpenFolderAndSelectItems, SHParseDisplayName, SIGDN_FILESYSPATH,
+            FOS_DONTADDTORECENT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR,
+            FOS_NODEREFERENCELINKS, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog,
+            IFileOpenDialog, SHOpenFolderAndSelectItems, SHParseDisplayName, SIGDN_FILESYSPATH,
         },
     },
     core::{HSTRING, w},
@@ -196,6 +196,10 @@ pub(crate) fn inspect(file: &File) -> io::Result<Info> {
 }
 
 pub fn pick() -> Result<Option<PathBuf>, String> {
+    picker(true)
+}
+
+pub(super) fn picker(folder: bool) -> Result<Option<PathBuf>, String> {
     let _com = Apartment::new(COINIT_APARTMENTTHREADED)?;
     // SAFETY: this worker owns an STA; objects drop before the apartment.
     unsafe {
@@ -204,7 +208,11 @@ pub fn pick() -> Result<Option<PathBuf>, String> {
         picker
             .SetOptions(
                 picker.GetOptions().map_err(err)?
-                    | FOS_PICKFOLDERS
+                    | if folder {
+                        FOS_PICKFOLDERS
+                    } else {
+                        FOS_FILEMUSTEXIST
+                    }
                     | FOS_FORCEFILESYSTEM
                     | FOS_PATHMUSTEXIST
                     | FOS_DONTADDTORECENT
@@ -213,7 +221,11 @@ pub fn pick() -> Result<Option<PathBuf>, String> {
             )
             .map_err(err)?;
         picker
-            .SetTitle(w!("Choisir un dossier local à analyser"))
+            .SetTitle(if folder {
+                w!("Choisir un dossier local à analyser")
+            } else {
+                w!("Choisir une application portable (.exe) · aucun lancement")
+            })
             .map_err(err)?;
         if let Err(e) = picker.Show(None) {
             if e.code() == ERROR_CANCELLED.to_hresult() {

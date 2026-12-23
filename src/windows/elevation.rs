@@ -344,9 +344,9 @@ fn serve(
         if unsafe { WaitForSingleObject(HANDLE(parent.as_raw_handle()), 0) } != WAIT_TIMEOUT {
             break;
         }
-        if matches!(task, AdminTask::Applications { .. }) && !same_account {
+        if matches!(task, AdminTask::Applications { .. } | AdminTask::Product(_)) && !same_account {
             send(Reply::Rejected(
-                "WinGet nécessite une session administrateur du même compte.".into(),
+                "Cette opération nécessite une session administrateur du même compte.".into(),
             ))?;
             continue;
         }

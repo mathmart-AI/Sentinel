@@ -25,6 +25,7 @@ pub enum Page {
     Diagnostics,
     Profiles,
     Storage,
+    Programs,
     Maintenance,
     History,
 }
@@ -40,6 +41,7 @@ impl Page {
             Self::Diagnostics => "Diagnostics",
             Self::Profiles => "Profils",
             Self::Storage => "Stockage",
+            Self::Programs => "Applications",
             Self::Maintenance => "Entretien",
             Self::History => "Historique",
         }
@@ -86,6 +88,7 @@ pub enum Message {
     StartupFilter(crate::startup::Filter),
     StartupPage(usize),
     Storage(crate::storage::Message),
+    Programs(crate::apps::Event),
     DiagnosticsMenu,
     Repair,
     Category(Category),
@@ -119,6 +122,7 @@ pub struct App {
     pub admin: Option<bool>,
     pub page: Page,
     pub storage: crate::storage::Panel,
+    pub programs: crate::apps::Panel,
     pub busy: Option<Job>,
     // Keep ownership of the operation separate from the page being viewed.
     pub origin: Option<Page>,
@@ -363,7 +367,7 @@ fn work(
 
 impl App {
     pub fn idle(&self) -> bool {
-        self.busy.is_none() && !self.storage.running()
+        self.busy.is_none() && !self.storage.running() && !self.programs.running()
     }
 
     fn boot() -> (Self, Task<Message>) {
@@ -415,6 +419,7 @@ impl App {
             && self.busy.is_none()
             && self.confirmation.is_none()
             && !self.storage.running()
+            && !self.programs.running()
         {
             self.release.as_ref()
         } else {
@@ -647,7 +652,8 @@ impl App {
                 return Err("Actualisez les versions de Sentinel.".into());
             }
             Job::Admin(
-                AdminTask::InstallAll(_)
+                AdminTask::Product(_)
+                | AdminTask::InstallAll(_)
                 | AdminTask::Applications { .. }
                 | AdminTask::RepairAll { .. },
             ) => {
@@ -750,6 +756,9 @@ impl App {
     }
 
     fn start(&mut self, job: Job) -> Task<Message> {
+        if self.programs.running() {
+            return self.reject("Attendez la fin de la tâche dans Applications.");
+        }
         if self.storage.running() {
             return self.reject("Attendez la fin de la lecture ou arrêtez-la dans Stockage.");
         }
@@ -1067,10 +1076,55 @@ impl App {
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         use Message::*;
+        if let Programs(event) = msg {
+            use crate::apps::{Event, Work};
+            let available = self.busy.is_none()
+                && !self.storage.running()
+                && self.confirmation.is_none()
+                && self.page == Page::Programs;
+            if !available && !matches!(event, Event::Progress(_) | Event::Finished(_)) {
+                return Task::none();
+            }
+            let reposition = matches!(
+                event,
+                Event::Page(_) | Event::Review(_) | Event::Confirm | Event::Cancel | Event::Refresh
+            );
+            let finished = matches!(event, Event::Finished(_)) && self.programs.running();
+            let changed = finished && self.programs.work == Some(Work::Apply);
+            let task = self
+                .programs
+                .update(event, available, self.admin == Some(true) && !self.restart)
+                .map(Programs);
+            if changed {
+                self.restart |= self.programs.report.as_ref().is_some_and(|r| r.restart);
+                self.applications = None;
+                self.selected_apps.clear();
+                self.software.clear();
+                #[cfg(all(windows, not(test)))]
+                {
+                    self.admin = crate::windows::session();
+                }
+            }
+            if finished && self.page != Page::Programs {
+                self.completed_page = Some(Page::Programs);
+                self.notice = Some(Finding::new(
+                    Level::Info,
+                    "Applications · tâche terminée",
+                    "Consultez les résultats et les éventuelles exclusions dans Applications.",
+                ));
+            }
+            return if reposition {
+                Task::batch([task, top()])
+            } else {
+                task
+            };
+        }
         if let Storage(event) = msg {
             use crate::storage::Message as Event;
-            let available =
-                self.busy.is_none() && self.confirmation.is_none() && self.page == Page::Storage;
+            let available = self.busy.is_none()
+                && !self.programs.running()
+                && self.confirmation.is_none()
+                && self.page == Page::Storage;
             if (self.page != Page::Storage || self.confirmation.is_some())
                 && !matches!(event, Event::Finish(_) | Event::Progress(_))
             {
@@ -1147,6 +1201,12 @@ impl App {
             return window::oldest().and_then(|id| window::minimize(id, true));
         }
         if let Close = msg {
+            if self.programs.plan.take().is_some() {
+                return top();
+            }
+            if self.programs.work == Some(crate::apps::Work::Apply) {
+                return self.reject("Une installation est en cours. Réduisez la fenêtre ou demandez l’arrêt entre deux produits.");
+            }
             if self.storage.plan.take().is_some() {
                 return top();
             }
@@ -1258,12 +1318,22 @@ impl App {
             Go(page) => {
                 self.completed_page = None;
                 self.storage.plan = None;
+                self.programs.plan = None;
                 self.support = None;
                 self.notice = None;
                 self.page = page;
                 self.detail = None;
-                if cfg!(all(windows, not(test))) && !self.storage.running() {
+                if cfg!(all(windows, not(test)))
+                    && !self.storage.running()
+                    && !self.programs.running()
+                {
                     match page {
+                        Page::Programs if !self.programs.loaded => {
+                            return Task::batch([
+                                top(),
+                                self.update(Programs(crate::apps::Event::Refresh)),
+                            ]);
+                        }
                         Page::Storage if self.storage.volumes.is_empty() => {
                             return Task::batch([
                                 top(),
@@ -1297,6 +1367,9 @@ impl App {
                 return top();
             }
             Request(job) => {
+                if self.programs.running() {
+                    return self.reject("Attendez la fin de la tâche dans Applications.");
+                }
                 if self.storage.running() {
                     return self
                         .reject("Attendez la fin de la lecture ou arrêtez-la dans Stockage.");
@@ -1560,10 +1633,10 @@ impl App {
             }
             #[cfg(windows)]
             CatalogStatus(_) => (),
-            Storage(_) | StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates
-            | Minimize | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_)
-            | Completed(_) | Close | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_)
-            | Optional(_) => (),
+            Programs(_) | Storage(_) | StartupChecked(_) | RemindLater | UpdateSentinel(_)
+            | ReviewUpdates | Minimize | Tick | Confirm | Cancel | AcceptAndInstall
+            | Progress(_) | Completed(_) | Close | IncludeApps(_) | Unknown(_) | Pinned(_)
+            | QuickScan(_) | Optional(_) => (),
         }
         Task::none()
     }

@@ -139,6 +139,22 @@ fn invoke(args: &[&str], preview: bool) -> Result<(Option<i32>, String), String>
     Ok((status.code(), String::from_utf8_lossy(&bytes).into_owned()))
 }
 
+pub(super) fn installed() -> Result<Vec<crate::apps::Listing>, String> {
+    verify_source()?;
+    let (code, text) = invoke(
+        &["list", "--source", "winget", "--disable-interactivity"],
+        true,
+    )?;
+    if code != Some(0) || text.len() >= 2 * 1024 * 1024 {
+        return Err("Relevé des logiciels WinGet indisponible ou incomplet.".into());
+    }
+    let list = crate::apps::parse_list(&text);
+    if list.is_empty() {
+        return Err("Aucune correspondance fiable dans la liste WinGet.".into());
+    }
+    Ok(list)
+}
+
 fn current_version() -> Result<String, String> {
     let (code, text) = invoke(&["--version"], true)?;
     if code == Some(0)

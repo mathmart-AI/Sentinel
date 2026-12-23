@@ -431,7 +431,7 @@ pub fn version(text: &str) -> Option<String> {
 // WinGet reports a table in console *columns*, not UTF-8 bytes. Infer the
 // column boundaries from its header and verify each separator in the row.
 // Don't guess IDs from free text (names, localized status lines, errors).
-fn cells<'a>(header: &str, line: &'a str) -> Option<Vec<&'a str>> {
+pub(crate) fn cells<'a>(header: &str, line: &'a str) -> Option<Vec<&'a str>> {
     let offsets: Vec<_> = header
         .match_indices(|c: char| !c.is_whitespace())
         .filter(|(i, _)| *i == 0 || header[..*i].ends_with(char::is_whitespace))
