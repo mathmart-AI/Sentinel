@@ -1,0 +1,56 @@
+name: Contrôles de Sentinel
+
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinel-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests du catalogue et de la distribution sur données fictives
+        run: |
+          python -m unittest discover -s installer -p 'test_release_channel.py'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest discover -s catalog
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node catalog/test_sign.mjs
+      - name: Contrats historiques PowerShell 5.1
+        shell: powershell
+        run: |
+          foreach ($check in 'StaticValidation','CoreSelfTest','CleanupSelfTest','GamingSelfTest') {
+            powershell.exe -NoProfile -NonInteractive -File ".\tests\Invoke-$check.ps1"
+            if ($LASTEXITCODE -ne 0) { throw "$check failed" }
+          }
+      - name: Dashboard historique
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts --no-audit
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test
+      - name: Format, Clippy et tests Rust x64
+        run: |
+          cargo fmt --all -- --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo clippy --locked --all-targets -- -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked

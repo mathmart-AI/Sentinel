@@ -1,0 +1,109 @@
+# Feuille de route de Sentinel
+
+**Base publiée : [5.7.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v5.7.0).** Cible : Windows 10 et 11 x64. Ce document décrit des propositions, pas les fonctions de la version installée.
+
+[Suivi des jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Tickets de planification](https://github.com/mathmart-AI/Sentinel/issues?q=is%3Aissue%20label%3Aroadmap) · [Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Décisions sur le moniteur](docs/moniteur.md)
+
+## Calendrier proposé
+
+Les dates sont des fenêtres de travail indicatives, en heure suisse. Elles comprennent conception, développement et validation. Une version n’est publiée qu’après validation. Les correctifs urgents de la stable passent avant ce calendrier.
+
+```mermaid
+gantt
+    title Sentinel · premier cycle 2027
+    dateFormat YYYY-MM-DD
+    axisFormat %d/%m
+    section Espace disque
+    5.8 Stockage                   :v58, 2027-01-04, 2027-02-13
+    5.9 Nettoyage                  :v59, 2027-02-15, 2027-03-13
+    section Outils
+    6.0 Applications               :v60, 2027-03-15, 2027-04-17
+    6.1 Moniteur                   :v61, 2027-04-19, 2027-05-22
+    section Suivi
+    6.2 Jeu                        :v62, 2027-05-24, 2027-06-26
+    6.3 Chronologie                :v63, 2027-06-28, 2027-07-24
+```
+
+| Version | Début | Fin visée incluse | Résultat pour l’utilisateur |
+| --- | --- | --- | --- |
+| [5.8 · Stockage et espace disque](https://github.com/mathmart-AI/Sentinel/issues/1) | 04/01/2027 | 12/02/2027 | Identifier les fichiers qui prennent de la place, puis choisir quoi déplacer ou mettre à la corbeille. |
+| [5.9 · Nettoyage ciblé](https://github.com/mathmart-AI/Sentinel/issues/2) | 15/02/2027 | 12/03/2027 | Récupérer de l’espace sans effacer de données personnelles ni de sessions. |
+| [6.0 · Applications et désinstallation](https://github.com/mathmart-AI/Sentinel/issues/3) | 15/03/2027 | 16/04/2027 | Retrouver les logiciels installés et comprendre ce qu’un retrait va changer. |
+| [6.1 · Moniteur matériel](https://github.com/mathmart-AI/Sentinel/issues/4) | 19/04/2027 | 21/05/2027 | Suivre le PC en direct sans logiciel tiers obligatoire. |
+| [6.2 · Jeu et performances mesurées](https://github.com/mathmart-AI/Sentinel/issues/5) | 24/05/2027 | 25/06/2027 | Comparer une session de jeu avant et après un profil, et restaurer l’état initial. |
+| [6.3 · Chronologie et restauration](https://github.com/mathmart-AI/Sentinel/issues/6) | 28/06/2027 | 23/07/2027 | Comprendre ce qui a changé avant un incident et savoir ce qu’il est possible d’annuler. |
+
+## Pourquoi cet ordre ?
+
+Le premier livrable est **une analyse en lecture seule** : comprendre où est l’espace avant de proposer de le libérer. Le nettoyage et l’inventaire reprendront cette mesure. Le moniteur fournit les mesures pour comparer les profils de jeu. La chronologie réunira ensuite les résultats. Si la charge dépasse la fenêtre prévue, décaler les fonctions facultatives plutôt que les contrôles de sécurité.
+
+### 5.8 · Stockage et espace disque
+
+- Lister les volumes et scanner un disque ou un dossier sans bloquer la navigation : progression, pause, arrêt, accès refusés et résultats partiels visibles.
+- Afficher une arborescence triée, une carte proportionnelle, les 100 fichiers les plus lourds et des filtres par extension, âge et taille. Distinguer taille logique et espace alloué.
+- Comparer deux photos locales de l’occupation et repérer les doublons par taille, empreinte puis comparaison octet par octet. Ne jamais présélectionner la dernière copie.
+- Avant action, revérifier identité et date, montrer les chemins et la taille, refuser les zones protégées et les changements de cible. Ouvrir, déplacer ou envoyer à la corbeille après confirmation ; aucun repli sur la suppression définitive.
+- Préparer un ZIP de diagnostic expurgé sur demande, avec aperçu local et sans envoi automatique.
+
+**Recette :** Disque NTFS de test, SSD et HDD, liens physiques et jonctions, fichiers compressés, OneDrive non hydraté, chemin long, cible remplacée, corbeille indisponible. Mesurer durée, pic mémoire, annulation et espace réellement libéré.
+
+### 5.9 · Nettoyage ciblé
+
+- Étendre le périmètre actuel de Temp et des caches Chrome/Edge aux profils multiples et à Firefox, Brave et Vivaldi. Étudier les miniatures et les temporaires système séparément.
+- Réutiliser le moteur de mesure 5.8. Montrer taille, ancienneté, exclusions et gain réel par catégorie ; conserver sept jours par défaut pour les temporaires.
+- Préserver les cookies, mots de passe, profils, sauvegardes de jeux et caches de shaders par défaut. Ne pas purger AppData en bloc ni fermer d’application.
+- Si des règles distantes sont utiles, définir un format signé distinct. Seules des catégories connues localement peuvent être activées ; aucun chemin ou script distant.
+
+**Recette :** Comparer l’estimation et l’exécution sur des profils factices. Fichiers récents, liés, verrouillés, modifiés ou inaccessibles : ignorer et expliquer. Vérifier la conservation des sessions.
+
+### 6.0 · Applications et désinstallation
+
+- Rapprocher logiciels classiques, applications du Store et WinGet en conservant les éditions, architectures et installations utilisateur ou machine distinctes. Signaler les versions incertaines.
+- Afficher éditeur, version, taille mesurée ou estimée, emplacement et provenance. Proposer l’ajout explicite des applications portables.
+- Préparer les réparations et désinstallations par lot via des mécanismes reconnus. Prévisualiser les effets, signaler les fichiers occupés et contrôler le résultat par logiciel.
+- Afficher les restes probables séparément après action ; aucune exécution arbitraire issue du registre ni suppression automatique de composants partagés.
+
+**Recette :** Cas x86 et x64 côte à côte, application ouverte, installateur interactif, redémarrage demandé, erreur partielle et annulation de lot. Contrôler qu’un second inventaire reflète l’état réel.
+
+### 6.1 · Moniteur matériel
+
+- Mesurer CPU, mémoire, disques et réseau avec les API Windows. Afficher GPU et mémoire vidéo lorsque le pilote les fournit.
+- Tracer les courbes et le maximum récent par composant, horodater chaque valeur et expliciter les mesures indisponibles ou périmées.
+- Étudier températures, ventilateurs, santé des disques et batterie. Garder HWiNFO optionnel, sous réserve de licence et sans lancement forcé.
+- Limiter la charge, ralentir ou suspendre la collecte lorsque la vue n’est pas visible. Ne pas demander une élévation supplémentaire pour les courbes de base.
+
+**Recette :** Comparer au Gestionnaire des tâches sur PC fixe et portable, GPU intégré et dédié, avec et sans fournisseur de capteurs. Vérifier veille, reprise, perte du fournisseur, consommation et mémoire sur une heure.
+
+### 6.2 · Jeu et performances mesurées
+
+- Inventorier les bibliothèques de jeux choisies et leur occupation. Confier les déplacements au lanceur compatible.
+- Proposer un profil par jeu sur activation explicite. Restaurer les réglages à la sortie et prévoir la reprise en cas d’arrêt inattendu.
+- Évaluer PresentMon pour la mesure facultative des temps d’image et des FPS. Afficher méthode, durée, percentiles et limites de comparaison.
+- Permettre une sauvegarde locale des sauvegardes de jeux reconnues avec aperçu de la restauration et gestion des conflits cloud.
+
+**Recette :** Deux sessions comparables, jeu inconnu, échec de mesure et interruption brutale. Contrôler la restauration des réglages et des sauvegardes sur jeu de test ; aucune diminution des protections Windows.
+
+### 6.3 · Chronologie et restauration
+
+- Regrouper erreurs Windows, pilotes, mises à jour, profils et mesures de stockage dans une chronologie locale. Distinguer corrélation et cause confirmée.
+- Lister les actions réversibles avec sauvegarde disponible, aperçu et vérification après restauration. Expliquer les actions irréversibles.
+- Ajouter des diagnostics réseau en lecture seule et des indications d’état de prise en charge selon l’édition de Windows, la build et les informations disponibles sur les mises à jour étendues.
+- Réutiliser l’export expurgé pour partager une période choisie sans envoyer de données en arrière-plan.
+
+**Recette :** Rejouer des événements artificiels avec fuseaux horaires distincts, sources absentes, conflits de restauration et sauvegarde manquante. Vérifier qu’aucun événement Windows n’est effacé.
+
+## Règles communes de livraison
+
+- Navigation et réduction possibles pendant une analyse. Pas de maintenance ni de téléchargement d’un installateur au démarrage sans accord.
+- Une mesure absente est inconnue, pas nulle. Conserver les protections Windows et ne jamais contourner une demande d’autorisation.
+- Prévisualiser les effets d’une action, confirmer les changements, mesurer le résultat et conserver une voie de restauration quand elle existe. Une mise à la corbeille n’est pas un gain immédiat d’espace libre.
+- Tests automatisés et compilation x64, puis vérifications sur Windows 10 et 11 et matériel pertinent. Une VM Windows Server ne valide pas tous les capteurs. Voir [la recette](docs/validation-windows.md).
+- Pour une stable : Setup x64, ZIP contenant le même Setup, empreintes, provenance, essai depuis la version précédente et contrôle du canal GitHub. [Mode opératoire](docs/publication.md).
+
+## À arbitrer après le premier cycle
+
+- Recherche périodique d’une nouvelle version de Sentinel pendant une session longue, avec temporisation, choix « Plus tard » respecté et absence de relance en boucle. Aujourd’hui : à l’ouverture et sur demande. Le catalogue applicatif et pilotes est un canal séparé.
+- Alertes de manque d’espace, icône de notification, libération locale des fichiers cloud par le fournisseur et entretien planifié uniquement sur demande.
+- Pas de nettoyage général du registre, d’arrêt automatique de services ni de promesse de gain en FPS.
+
+Mettre à jour cette page, les jalons et la vue de planification ensemble lorsqu’une fenêtre change. Les tickets portent le détail d’avancement ; les [releases](https://github.com/mathmart-AI/Sentinel/releases) font foi pour ce qui a été livré.

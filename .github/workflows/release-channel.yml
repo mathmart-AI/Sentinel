@@ -1,0 +1,78 @@
+name: Canal stable de Sentinel
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      expected_tag:
+        description: "Tag stable attendu, par exemple v5.7.0 (vide : dernière stable)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinel-stable-${{ github.event.release.tag_name || inputs.expected_tag || 'latest' }}
+  cancel-in-progress: false
+
+jobs:
+  distribution:
+    if: >-
+      github.repository_id == '1309076352' && github.repository_owner_id == '53969379' &&
+      ((github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      tag: ${{ steps.channel.outputs.tag }}
+      revision: ${{ steps.checkout.outputs.commit }}
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Tester le contrat de distribution hors ligne
+        run: python3 -m unittest discover -s installer -p 'test_release_channel.py'
+      - name: Contrôler la dernière stable, les fichiers et les attestations
+        id: channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_TAG: ${{ github.event.release.tag_name || inputs.expected_tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$EXPECTED_TAG" ]]; then
+            EXPECTED_TAG="$(gh api repositories/1309076352/releases/latest --jq .tag_name)"
+          fi
+          python3 installer/release_channel.py --expected-tag="$EXPECTED_TAG" --attempts 4
+          echo "tag=$EXPECTED_TAG" >> "$GITHUB_OUTPUT"
+          echo "Setup et ZIP vérifiés : $EXPECTED_TAG." >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    needs: distribution
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      SENTINEL_EXPECTED_TAG: ${{ needs.distribution.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.distribution.outputs.revision }}
+          persist-credentials: false
+      - name: Détecter la mise à jour et vérifier le Setup avec le client, sans l’exécuter
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:SENTINEL_EXPECTED_TAG) { throw 'Tag manquant' }
+          $result = cargo test --locked windows::release::live_stable_channel -- --exact --ignored --nocapture
+          $code = $LASTEXITCODE
+          $result | Write-Output
+          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) {
+            throw 'Test Windows non exécuté ou échoué'
+          }
+          "Canal Windows : $env:SENTINEL_EXPECTED_TAG détectée et vérifiée sans installation." >> $env:GITHUB_STEP_SUMMARY

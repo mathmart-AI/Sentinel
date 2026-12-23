@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Signaler un problème de sécurité en privé
+    url: https://github.com/mathmart-AI/Sentinel/security/advisories/new
+    about: Ne publiez pas les détails dans une issue.
+  - name: Aide à l’installation et au diagnostic
+    url: https://github.com/mathmart-AI/Sentinel/wiki
+    about: Installation, mises à jour, profils et emplacement des journaux.

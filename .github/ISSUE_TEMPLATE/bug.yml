@@ -1,0 +1,38 @@
+name: Signaler un dysfonctionnement
+description: Décrire un problème reproductible de Sentinel sous Windows.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ce ticket sera **public**. Ne joignez ni archive de journaux ni donnée personnelle.
+        Pour la sécurité, utilisez le [signalement privé](https://github.com/mathmart-AI/Sentinel/security/advisories/new).
+  - type: input
+    id: sentinel
+    attributes:
+      label: Version de Sentinel
+      placeholder: 5.7.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Version de Windows et architecture
+      description: Édition et build si connues. Ne pas joindre de capture contenant un nom de compte.
+      placeholder: Windows 11 x64
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Étapes pour reproduire le problème
+      description: Précisez la page, les choix et la dernière action effectuée.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Résultat attendu et résultat observé
+      description: Recopiez seulement le message utile en masquant les informations privées.
+    validations:
+      required: true

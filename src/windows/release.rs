@@ -234,6 +234,40 @@ fn installer_must_match_size_digest_and_internet_zone_and_remain_locked() {
 }
 
 #[test]
+#[ignore = "Canal stable public de Sentinel ; le Setup reste dans un dossier temporaire"]
+fn live_stable_channel() {
+    let mut metadata = Vec::new();
+    http::get(
+        "api.github.com",
+        release::LATEST,
+        1_000_000,
+        &mut metadata,
+        |_| {},
+    )
+    .unwrap();
+    let published = release::check(&metadata, "5.6.0")
+        .unwrap()
+        .expect("Une version plus récente doit être détectée depuis la 5.6");
+    if let Ok(expected) = std::env::var("SENTINEL_EXPECTED_TAG")
+        && !expected.is_empty()
+    {
+        assert_eq!(format!("v{}", published.version), expected);
+    }
+    assert_eq!(
+        release::check(&metadata, &published.version).unwrap(),
+        None,
+        "Ne pas reproposer la même version"
+    );
+    let temp = tempfile::tempdir().unwrap();
+    download(&published, temp.path(), &|_| {}).unwrap();
+    let _locked = verified_file(&temp.path().join(published.file()), &published).unwrap();
+    println!(
+        "Sentinel 5.6.0 -> {} : Setup et marquage Internet vérifiés, sans lancement.",
+        published.version
+    );
+}
+
+#[test]
 #[ignore = "CDN publics ; aucune exécution ni installation"]
 fn live_downloads() {
     use crate::{drivers::Family, packages};

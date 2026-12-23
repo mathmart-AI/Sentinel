@@ -1,0 +1,21 @@
+name: Proposer une amélioration
+description: Décrire un usage ou une fonction à proposer pour Windows 10 ou 11.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Vérifiez les [étapes prévues](https://github.com/mathmart-AI/Sentinel/blob/main/ROADMAP.md) avant de proposer un ajout.
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Quel problème voulez-vous résoudre ?
+      description: Donnez un exemple concret, sans données personnelles.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Quel résultat devrait fournir Sentinel ?
+      description: Précisez ce qui doit rester facultatif, être confirmé ou pouvoir être annulé.
+    validations:
+      required: true

@@ -1,5 +1,7 @@
 # Sentinel Maintenance 5.7
 
+[Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Feuille de route et calendrier](ROADMAP.md) · [Jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Assistance](SUPPORT.md) · [Sécurité](SECURITY.md) · [Contribuer](CONTRIBUTING.md)
+
 **[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v5.7.0/Sentinel-Setup-5.7.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v5.7.0/Sentinel-5.7.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v5.7.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
 
 Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser la v5.
@@ -155,6 +157,8 @@ Le bilan de recherche détaille jusqu’à 100 offres Windows et pilotes, 200 of
 Avant de désinstaller Sentinel, utilisez **Démarrage → Gérables → Restaurer** pour rétablir les lancements souhaités. Restaurez aussi, si nécessaire, les réglages de jeu et préférences de chaque compte depuis **Profils**. Fermez Sentinel puis retirez-le dans **Paramètres → Applications**. Les données de chaque compte et les modifications de Windows restent en place. La désinstallation ne retire pas les pilotes ou mises à jour déjà installés.
 
 ## Compiler et tester
+
+Les [contrôles automatiques Windows](https://github.com/mathmart-AI/Sentinel/actions/workflows/ci.yml) vérifient les changements. La [procédure de publication](docs/publication.md) distingue la validation de l’installateur du [contrôle de la dernière stable](https://github.com/mathmart-AI/Sentinel/actions/workflows/release-channel.yml).
 
 Sur un poste de développement Windows x64, prévoyez Rust stable (1.93 ou plus récent), l’outillage C++ MSVC avec le SDK Windows, Python 3.11+, NSIS 3 Unicode récent et 7-Zip pour `--verify`. Exécutez depuis la racine dans un terminal de développement. Ces outils ne sont pas requis sur le PC à entretenir.
 
