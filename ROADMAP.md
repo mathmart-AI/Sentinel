@@ -106,4 +106,17 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 - Alertes de manque d’espace, icône de notification, libération locale des fichiers cloud par le fournisseur et entretien planifié uniquement sur demande.
 - Pas de nettoyage général du registre, d’arrêt automatique de services ni de promesse de gain en FPS.
 
-Mettre à jour cette page, les jalons et la vue de planification ensemble lorsqu’une fenêtre change. Les tickets portent le détail d’avancement ; les [releases](https://github.com/mathmart-AI/Sentinel/releases) font foi pour ce qui a été livré.
+## Maintenir le calendrier
+
+Les tickets portent le détail d’avancement ; les [releases](https://github.com/mathmart-AI/Sentinel/releases) font foi pour ce qui a été livré. Pour décaler un lot, modifier le tableau et le diagramme (fin exclusive pour la frise, donc le lendemain de la fin incluse), puis les jalons, les textes des tickets et le wiki.
+
+Pour le premier cycle, [l’outil de synchronisation](tools/roadmap.py) reprend les dates du tableau pour les six tickets déjà liés au projet de l’équipe. Sans option, il reste entièrement local. Les deux autres modes nécessitent GitHub CLI récent avec accès au projet : lecture pour `--check`, écriture pour `--apply`. Aucune clé à stocker dans ce dépôt.
+
+```sh
+python3 tools/roadmap.py
+python3 tools/roadmap.py --check
+# Seulement après avoir relu les changements :
+python3 tools/roadmap.py --apply
+```
+
+`--check` renvoie un code non nul si des écarts subsistent ou si la lecture échoue. `--apply` écrit uniquement les champs **Début** et **Fin prévue** différents sur les six tickets et nomme le projet s’il porte encore le titre par défaut. Il ne change ni visibilité, ni rôle, ni statut, ni contenu des tickets. Dans la vue **Calendrier 2027**, choisir ces deux champs comme début et fin et enregistrer les réglages de la vue si nécessaire.

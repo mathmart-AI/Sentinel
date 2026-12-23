@@ -25,8 +25,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Tests du catalogue et de la distribution sur données fictives
+      - name: Calendrier, catalogue et distribution sans publication
         run: |
+          python -m unittest discover -s tools
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m unittest discover -s installer -p 'test_release_channel.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m unittest discover -s catalog

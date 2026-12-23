@@ -14,6 +14,7 @@ cargo test --locked
 python3 -m unittest discover -s catalog
 node catalog/test_sign.mjs
 python3 -m unittest discover -s installer -p 'test_release_channel.py'
+python3 -m unittest discover -s tools
 ```
 
 Hors Windows, compiler aussi pour Windows x64 selon le [README](README.md). Ne jamais exécuter de maintenance réelle sur le poste de développement. Les essais des fournisseurs, de l’installateur et de mise à niveau sont réservés aux [environnements de validation](docs/validation-windows.md). Voir [AGENTS.md](AGENTS.md) pour les tests v4 et le format UTF-8 BOM / CRLF des scripts PowerShell.
