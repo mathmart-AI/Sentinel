@@ -169,7 +169,7 @@ jobs:
           if (@(InstalledProcesses).Count -ne 0) { throw 'Silent setup opened the desktop' }
           $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
-      - name: Mise à jour intégrée depuis la 5.7 et la 5.8, relance et réduction de la fenêtre
+      - name: Mise à jour intégrée depuis les versions 5.7, 5.8 et 5.9, relance et réduction de la fenêtre
         timeout-minutes: 8
         run: |
           $ErrorActionPreference = 'Stop'
@@ -185,11 +185,12 @@ jobs:
           $versions = @(
             @{ version = '5.7.0'; asset = '924665499'; hash = '3deaea44f4014cb18ee9d6f41f0ccc7486cabbc8ca078c3c0d2cb64fd2b04cdf' }
             @{ version = '5.8.0'; asset = '930423459'; hash = '88cf0e8958bcd2baa642d0746e37b6a3a561bf993006161022136868bc0abc8d' }
+            @{ version = '5.9.0'; asset = '930507224'; hash = 'cbe6720a2e6d666698c7ac3d88dbe96ceb261486ac55c0a45443e4c604a43e0b' }
           )
           foreach ($previous in $versions) {
             $version = $previous.version
             if ((Test-Path $app) -or (Test-Path $key)) { throw 'Existing installation' }
-            $old = Join-Path $env:RUNNER_TEMP "Sentinel-Setup-$version-x64.exe"
+            $old = Join-Path $env:RUNNER_TEMP "Sentinel-Setup-${version}-x64.exe"
             Invoke-WebRequest "https://api.github.com/repositories/1309076352/releases/assets/$($previous.asset)" -Headers @{ Accept = 'application/octet-stream' } -OutFile $old -MaximumRetryCount 2
             if ((Get-FileHash $old -Algorithm SHA256).Hash -ne $previous.hash) {
               throw 'Unexpected previous installer'

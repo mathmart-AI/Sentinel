@@ -4,7 +4,9 @@
 
 [Suivi des jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Tickets de planification](https://github.com/mathmart-AI/Sentinel/issues?q=is%3Aissue%20label%3Aroadmap) · [Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Décisions sur le moniteur](docs/moniteur.md)
 
-## Calendrier proposé
+**Guides des versions 5.8 à 6.0** · [Stockage](docs/stockage.md) · [Nettoyage](docs/nettoyage.md) · [Applications](docs/applications.md) · [Vérifications sur PC](docs/validation-windows.md)
+
+## Calendrier initial
 
 Les dates sont des fenêtres de travail indicatives, en heure suisse. Elles comprennent conception, développement et validation. Une version n’est publiée qu’après validation. Les correctifs urgents de la stable passent avant ce calendrier.
 
@@ -14,10 +16,10 @@ gantt
     dateFormat YYYY-MM-DD
     axisFormat %d/%m
     section Espace disque
-    5.8 Stockage                   :v58, 2027-01-04, 2027-02-13
-    5.9 Nettoyage                  :v59, 2027-02-15, 2027-03-13
+    5.8 Stockage                   :done, v58, 2027-01-04, 2027-02-13
+    5.9 Nettoyage                  :done, v59, 2027-02-15, 2027-03-13
     section Outils
-    6.0 Applications               :v60, 2027-03-15, 2027-04-17
+    6.0 Applications               :done, v60, 2027-03-15, 2027-04-17
     6.1 Moniteur                   :v61, 2027-04-19, 2027-05-22
     section Suivi
     6.2 Jeu                        :v62, 2027-05-24, 2027-06-26

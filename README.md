@@ -4,13 +4,13 @@
 
 **[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.0/Sentinel-Setup-6.0.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.0/Sentinel-6.0.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
 
-Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser la v5.
+Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser Sentinel 6.0.
 
-**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
+**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. Vous pouvez passer directement de la 5.7, 5.8 ou 5.9 à la 6.0, sans installer les versions intermédiaires. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
 
 **Déjà sur la 5.4 ou la 5.5 ?** Le dépôt a été renommé. Fermez Sentinel, téléchargez le Setup ci-dessus et lancez-le une fois, sans désinstaller l’ancienne version. Laissez **Relancer Sentinel** coché et cliquez sur **Terminer**. [Guide 5.6 : mise à niveau, démarrage et analyses](docs/guide-5.6.md).
 
-**Depuis la 5.8** · [Stockage et ZIP de diagnostic](docs/stockage.md) : choisissez un disque ou un dossier, repérez les fichiers volumineux et les copies identiques. Les déplacements et la mise à la corbeille de fichiers personnels compatibles demandent une confirmation par fichier. Depuis 5.7 ou 5.8 Preview 1, la mise à niveau se fait directement dans Sentinel.
+**Depuis la 5.8** · [Stockage et ZIP de diagnostic](docs/stockage.md) : choisissez un disque ou un dossier, repérez les fichiers volumineux et les copies identiques. Les déplacements et la mise à la corbeille de fichiers personnels compatibles demandent une confirmation par fichier. La 5.8 Preview 1 peut aussi rejoindre le canal stable depuis Sentinel.
 
 **Depuis la 5.9** · [Nettoyage ciblé](docs/nettoyage.md) : comparez les six catégories, choisissez celles à traiter et contrôlez le bilan de chacune.
 
