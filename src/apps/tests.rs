@@ -284,3 +284,87 @@ fn application_controls_render_at_minimum_size_and_confirm_explicitly() {
     let _ = app.update(event);
     assert!(app.programs.plan.is_none() && !app.programs.running());
 }
+
+#[test]
+fn application_history_keeps_outcomes_but_not_paths_or_replayable_actions() {
+    let mut app = App::default();
+    app.programs.work = Some(Work::Apply);
+    app.page = Page::History;
+    let report = Report {
+        action: Some(Action::Remove),
+        lines: vec![Line {
+            name: "Nom local témoin".into(),
+            message: "Retrait confirmé.".into(),
+            success: true,
+            remainder: Some(PathBuf::from(r"C:\Program Files\PrivateFolder")),
+        }],
+        skipped: 1,
+        trace: Some("operation-12345678901234567890123.log".into()),
+        ..Default::default()
+    };
+    let _ = app.update(Message::Programs(Event::Finished(Box::new(Ok(
+        panel::Outcome::Applied(report, Ok(Inventory::default())),
+    )))));
+    let entry = app.entries.first().unwrap();
+    assert_eq!(entry.status, crate::model::Level::Warning);
+    assert_eq!(entry.task, "Désinstallation des applications");
+    assert!(entry.text().contains("Nom local témoin"));
+    assert!(entry.text().contains("opération(s) non lancée(s)"));
+    assert!(!entry.text().contains("PrivateFolder"));
+    assert!(entry.details.iter().all(|d| d.follow_up.is_none()));
+    let export = crate::support::Preview::from_entry(entry);
+    assert!(export.text().contains("Catégorie : Applications"));
+    assert!(!export.text().contains("Nom local témoin"));
+    assert!(!export.text().contains("PrivateFolder"));
+}
+
+#[test]
+fn compatible_filter_preserves_selection_and_winget_includes_associations() {
+    let mut p = Panel::default();
+    p.data = inventory();
+    p.data.rows[0].msi = None;
+    p.data.combine(vec![listing("Outil 1", "Vendor.One")]);
+    let send = |p: &mut Panel, msg| {
+        let _ = p.update(msg, true, true);
+    };
+    send(&mut p, Event::Toggle(1, true));
+    send(&mut p, Event::Filter(Some(Source::Winget)));
+    assert_eq!(p.matching(), [0]);
+    send(&mut p, Event::Compatible(true));
+    assert!(p.matching().is_empty());
+    send(&mut p, Event::Filter(None));
+    assert_eq!(p.matching(), [1]);
+    assert_eq!(p.selected.len(), 1);
+    p.invalidate();
+    assert!(p.selected.is_empty() && !p.loaded);
+}
+
+#[test]
+fn sort_and_review_selected_products_across_pages() {
+    let mut p = Panel::default();
+    p.data.rows = (1..=16).map(fixture).collect();
+    p.data.rows[1].size = Size::Estimated(1024);
+    p.data.rows[14].size = Size::Folder {
+        bytes: 5000,
+        allocated: 8192,
+        partial: false,
+    };
+    let send = |p: &mut Panel, msg| {
+        let _ = p.update(msg, true, true);
+    };
+    send(&mut p, Event::Toggle(0, true));
+    send(&mut p, Event::Page(1));
+    send(&mut p, Event::Toggle(14, true));
+    send(&mut p, Event::BySize(true));
+    assert_eq!(p.page, 0);
+    assert_eq!(&p.matching()[..2], &[14, 1]);
+    send(&mut p, Event::SelectedOnly(true));
+    assert_eq!(p.matching(), [14, 0]);
+    send(&mut p, Event::Query("Outil 15".into()));
+    assert_eq!(p.matching(), [14]);
+    send(&mut p, Event::Review(Action::Remove));
+    assert_eq!(p.plan.as_ref().unwrap().rows.len(), 2);
+    send(&mut p, Event::Cancel);
+    send(&mut p, Event::Clear);
+    assert!(!p.selected_only && p.selected.is_empty());
+}

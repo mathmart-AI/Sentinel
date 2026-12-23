@@ -126,6 +126,8 @@ def package(installer):
         "Une offre déjà tentée peut rester en pause jusqu’à 24 h. Cochez-la individuellement pour réessayer.\r\n"
         "Réglez les options des lots dans Profils. Après un redémarrage demandé, choisissez Vérifier maintenant sur l’accueil.\r\n"
         "Pendant une analyse : Réduire laisse Sentinel ouvert. Changez de page et cliquez sur Voir le suivi pour revenir.\r\n"
+        "Applications : inventoriez les logiciels, consultez Détails, puis vérifiez la sélection avant toute action MSI.\r\n"
+        "Entretien : estimez les caches, choisissez les catégories et confirmez seulement si la suppression définitive est souhaitée.\r\n"
         "Stockage : choisissez un disque ou un dossier local puis Analyser. Les doublons sont recherchés sur demande.\r\n"
         "Démarrage > Gérables : désactivez ou restaurez les applications compatibles de votre compte après confirmation.\r\n"
         "Les indices à examiner ne prouvent pas une infection. Consultez Sécurité pour vérifier votre antivirus.\r\n"

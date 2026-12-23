@@ -1,4 +1,4 @@
-# Validation de Sentinel v5 sur Windows
+# Validation de Sentinel sur Windows
 
 Cette procédure sépare les essais de lecture des opérations qui modifient un vrai PC. Une compilation croisée ne valide ni une session Windows ni le catalogue de pilotes de votre machine.
 
@@ -19,6 +19,12 @@ Cette procédure sépare les essais de lecture des opérations qui modifient un 
 12. Pendant une lecture, changez de page, réduisez puis restaurez la fenêtre. Une seconde opération doit être refusée. **Voir le suivi** doit rejoindre la page de départ. Laissez se terminer l’analyse sur une autre page : la consultation ne doit pas être interrompue, le bon rapport doit être conservé.
 
 13. Sous **Mises à jour**, vérifiez l’horodatage UTC du catalogue signé. Sans lancer d’installation, conservez une sélection et passez une échéance de six heures (ou mettez la VM en veille plus de six heures). La sélection doit rester intacte. Utilisez **Actualiser** pour recalculer la liste. Sur une VM sans connexion, distinguez le cache non expiré, l’index de secours et les sources Windows indisponibles.
+
+## Depuis la 6.0 · applications
+
+- **Applications → Actualiser** : comparer plusieurs logiciels présents dans les deux vues, une application du Store et une application du compte. Vérifier les filtres, les fiches non modifiables et la distinction entre tailles déclarées et mesurées. Ajouter puis retirer de la liste un portable de test. Vérifier que le fichier est intact et n’a pas été exécuté.
+- **Sur une VM jetable uniquement**, tester un MSI factice, son verrouillage, l’annulation de l’aperçu et le nouveau contrôle du produit. Les workflows compilent la fixture WiX du dépôt ; `live_fixture` ne s’exécute que sur le runner GitHub prévu. Aucun essai de désinstallation sur le PC de développement.
+- Vérifier le passage depuis les versions stables 5.7 et ultérieures directement vers 6.0 avec le Setup, la relance d’une seule fenêtre et la réduction/restauration. La disponibilité du canal se vérifie après publication ; le test d’installation exerce le mode intégré de l’installateur avec les binaires réels. [Guide Applications](applications.md).
 
 ## Depuis la 5.9 · nettoyage ciblé
 

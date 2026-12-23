@@ -902,6 +902,28 @@ impl App {
         }
     }
 
+    fn remember(&mut self, entry: &Entry) {
+        if let Some(dir) = &self.archive {
+            if let Err(e) = history::record(dir, entry) {
+                self.notice = Some(Finding::error("Rapport non enregistré", e));
+            }
+        } else if cfg!(all(windows, not(test))) {
+            self.notice = Some(Finding::error(
+                "Rapport non enregistré",
+                "Dossier local inaccessible.",
+            ));
+        }
+        if self.page == Page::History {
+            self.detail = self
+                .detail
+                .and_then(|i| i.checked_add(1))
+                .filter(|&i| i < 30);
+        }
+        self.entries.insert(0, entry.clone());
+        self.entries.truncate(30);
+        self.held_apps = crate::winget::recent_attempts(&self.entries, crate::dates::local_now());
+    }
+
     fn finish(&mut self, mut result: ResultSet) {
         let destination = if matches!(self.busy, Some(Job::RepairAll { .. })) {
             Page::Maintenance
@@ -1045,26 +1067,7 @@ impl App {
         self.previous_steps.clear();
         let entry = Entry::from_result(job.title(), &result);
         if !matches!(job, Job::ReadProfiles | Job::PreviewCleanup) {
-            if let Some(dir) = &self.archive {
-                if let Err(e) = history::record(dir, &entry) {
-                    self.notice = Some(Finding::error("Rapport non enregistré", e));
-                }
-            } else if cfg!(all(windows, not(test))) {
-                self.notice = Some(Finding::error(
-                    "Rapport non enregistré",
-                    "Dossier local inaccessible.",
-                ));
-            }
-            if self.page == Page::History {
-                self.detail = self
-                    .detail
-                    .and_then(|i| i.checked_add(1))
-                    .filter(|&i| i < 30);
-            }
-            self.entries.insert(0, entry.clone());
-            self.entries.truncate(30);
-            self.held_apps =
-                crate::winget::recent_attempts(&self.entries, crate::dates::local_now());
+            self.remember(&entry);
         }
         if destination != self.page && self.notice.is_none() {
             self.completed_page = Some(destination);
@@ -1094,12 +1097,21 @@ impl App {
             );
             let finished = matches!(event, Event::Finished(_)) && self.programs.running();
             let changed = finished && self.programs.work == Some(Work::Apply);
+            if matches!(event, Event::Confirm) {
+                self.programs.archive.clone_from(&self.archive);
+            }
             let task = self
                 .programs
                 .update(event, available, self.admin == Some(true) && !self.restart)
                 .map(Programs);
             if changed {
                 self.restart |= self.programs.report.as_ref().is_some_and(|r| r.restart);
+                if let Some(report) = &self.programs.report
+                    && let Some(action) = report.action
+                {
+                    let entry = Entry::from_result(action.title(), &report.history());
+                    self.remember(&entry);
+                }
                 self.applications = None;
                 self.selected_apps.clear();
                 self.software.clear();
@@ -1108,7 +1120,7 @@ impl App {
                     self.admin = crate::windows::session();
                 }
             }
-            if finished && self.page != Page::Programs {
+            if finished && self.page != Page::Programs && self.notice.is_none() {
                 self.completed_page = Some(Page::Programs);
                 self.notice = Some(Finding::new(
                     Level::Info,

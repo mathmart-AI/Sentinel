@@ -21,6 +21,8 @@ pub enum Event {
     Forget(usize),
     Measure(usize),
     Compatible(bool),
+    BySize(bool),
+    SelectedOnly(bool),
     Query(String),
     Filter(Option<Source>),
     Page(usize),
@@ -52,11 +54,14 @@ pub struct Panel {
     pub query: String,
     pub source: Option<Source>,
     pub compatible: bool,
+    pub by_size: bool,
+    pub selected_only: bool,
     pub page: usize,
     pub details: Option<usize>,
     pub selected: HashSet<Identity>,
     pub plan: Option<Plan>,
     pub report: Option<Report>,
+    pub archive: Option<PathBuf>,
     stop: Arc<AtomicBool>,
     portables: Vec<PathBuf>,
 }
@@ -82,6 +87,7 @@ mod native {
 
 impl Panel {
     pub fn invalidate(&mut self) {
+        self.selected_only = false;
         self.loaded = false;
         self.data = Inventory::default();
         self.plan = None;
@@ -96,14 +102,16 @@ impl Panel {
     }
     pub fn matching(&self) -> Vec<usize> {
         let q = self.query.trim().to_lowercase();
-        self.data
+        let mut rows: Vec<usize> = self
+            .data
             .rows
             .iter()
             .enumerate()
             .filter(|(_, p)| {
-                (!self.compatible
-                    || p.request(Action::Repair).is_some()
-                    || p.request(Action::Remove).is_some())
+                (!self.selected_only || self.selected.contains(&p.id))
+                    && (!self.compatible
+                        || p.request(Action::Repair).is_some()
+                        || p.request(Action::Remove).is_some())
                     && self.source.is_none_or(|source| {
                         p.source() == source || (source == Source::Winget && p.winget.is_some())
                     })
@@ -119,7 +127,11 @@ impl Panel {
                         .any(|v| v.to_lowercase().contains(&q)))
             })
             .map(|(i, _)| i)
-            .collect()
+            .collect();
+        if self.by_size {
+            rows.sort_by_key(|i| std::cmp::Reverse(self.data.rows[*i].size.bytes()));
+        }
+        rows
     }
     pub fn permitted(&self, action: Action) -> bool {
         !self.selected.is_empty()
@@ -193,6 +205,7 @@ impl Panel {
                     }
                     self.query.clear();
                     self.compatible = false;
+                    self.selected_only = false;
                     self.source = Some(Source::Portable);
                     self.reset_filter();
                 }
@@ -210,6 +223,7 @@ impl Panel {
             return;
         }
         self.selected.clear();
+        self.selected_only = false;
         self.reset_filter();
         self.plan = None;
         self.data = Inventory::default();
@@ -247,9 +261,28 @@ impl Panel {
                         return Task::none();
                     }
                     let paths = self.portables.clone();
+                    let archive = self.archive.clone();
                     self.report = None;
                     return self.task(Work::Apply, move |stop, notify| {
-                        let report = execute(&plan, stop, native::apply, notify);
+                        let trace =
+                            std::cell::RefCell::new(archive.map(|dir| {
+                                crate::history::Trace::start(&dir, plan.action.title())
+                            }));
+                        let mut report = execute(&plan, stop, native::apply, &|step| {
+                            let mut state = trace.borrow_mut();
+                            if let Some(Ok(log)) = &mut *state
+                                && let Err(e) = log.step(&step)
+                            {
+                                *state = Some(Err(e));
+                            }
+                            notify(step);
+                        });
+                        if let Some(trace) = trace.into_inner() {
+                            match trace.and_then(|log| log.finish(&report.history())) {
+                                Ok(name) => report.trace = Some(name),
+                                Err(_) => report.log_error = true,
+                            }
+                        }
                         notify("Contrôle de l’inventaire après opération".into());
                         Ok(Outcome::Applied(report, native::collect(&paths, notify)))
                     });
@@ -268,6 +301,14 @@ impl Panel {
             Pick => self.error = Some("Limite de 100 portables par session.".into()),
             Compatible(v) => {
                 self.compatible = v;
+                self.reset_filter();
+            }
+            BySize(v) => {
+                self.by_size = v;
+                self.reset_filter();
+            }
+            SelectedOnly(v) => {
+                self.selected_only = v && !self.selected.is_empty();
                 self.reset_filter();
             }
             Measure(i) => {
@@ -310,6 +351,14 @@ impl Panel {
                     self.error = None;
                     if !on {
                         self.selected.remove(&p.id);
+                        if self.selected_only {
+                            if self.selected.is_empty() {
+                                self.selected_only = false;
+                            }
+                            self.page = self
+                                .page
+                                .min(self.matching().len().saturating_sub(1) / PAGE);
+                        }
                     } else if self.selected.len() >= MAX_BATCH {
                         self.error = Some(format!("Limite de {MAX_BATCH} produits par lot."));
                     } else {
@@ -319,6 +368,7 @@ impl Panel {
             }
             Clear => {
                 self.selected.clear();
+                self.selected_only = false;
                 self.error = None;
             }
             Review(action) if authorized => {

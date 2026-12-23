@@ -49,6 +49,15 @@ pub enum Size {
     Unknown,
 }
 
+impl Size {
+    fn bytes(self) -> Option<u64> {
+        match self {
+            Self::Estimated(n) | Self::File(n) | Self::Folder { bytes: n, .. } => Some(n),
+            Self::Unknown => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Action {
     Repair,
@@ -59,6 +68,12 @@ impl Action {
         match self {
             Self::Repair => "Réparer",
             Self::Remove => "Désinstaller",
+        }
+    }
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Repair => "Réparation des applications",
+            Self::Remove => "Désinstallation des applications",
         }
     }
     pub fn effect(self) -> &'static str {
@@ -342,6 +357,9 @@ pub struct Line {
 }
 #[derive(Debug, Clone, Default)]
 pub struct Report {
+    pub action: Option<Action>,
+    pub trace: Option<String>,
+    pub log_error: bool,
     pub lines: Vec<Line>,
     pub restart: bool,
     pub skipped: usize,
@@ -353,7 +371,10 @@ pub fn execute(
     mut apply: impl FnMut(&Product, &Request) -> Result<(String, bool, Option<PathBuf>), String>,
     notify: &dyn Fn(String),
 ) -> Report {
-    let mut report = Report::default();
+    let mut report = Report {
+        action: Some(plan.action),
+        ..Default::default()
+    };
     for (i, p) in plan.rows.iter().enumerate() {
         if stop.load(std::sync::atomic::Ordering::Acquire) || report.restart {
             break;
@@ -406,3 +427,41 @@ pub fn installer_result(code: i32) -> Result<&'static str, String> {
 
 #[cfg(test)]
 mod tests;
+
+impl Report {
+    pub fn history(&self) -> crate::model::ResultSet {
+        use crate::model::{Level, ResultSet};
+        let mut result = ResultSet {
+            restart: self.restart,
+            trace: self.trace.clone(),
+            ..ResultSet::default()
+        };
+        for line in &self.lines {
+            let state = if line.success {
+                Level::Ok
+            } else {
+                Level::Error
+            };
+            let mut message = line.message.clone();
+            if line.remainder.is_some() {
+                message.push_str(" Un dossier subsiste ; aucune suppression complémentaire.");
+            }
+            result.push(state, &line.name, message);
+        }
+        if self.skipped > 0 {
+            result.push(
+                Level::Warning,
+                "Lot arrêté",
+                format!("{} opération(s) non lancée(s).", self.skipped),
+            );
+        }
+        if self.log_error {
+            result.push(
+                Level::Warning,
+                "Journal d’étapes non enregistré",
+                "Dossier des journaux indisponible.",
+            );
+        }
+        result
+    }
+}

@@ -169,86 +169,93 @@ jobs:
           if (@(InstalledProcesses).Count -ne 0) { throw 'Silent setup opened the desktop' }
           $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
-      - name: Mise à jour intégrée depuis la 5.8, relance et réduction de la fenêtre
-        timeout-minutes: 5
+      - name: Mise à jour intégrée depuis la 5.7 et la 5.8, relance et réduction de la fenêtre
+        timeout-minutes: 8
         run: |
           $ErrorActionPreference = 'Stop'
           $root = Join-Path $env:ProgramFiles 'Sentinel Maintenance'
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SentinelMaintenance'
           $app = Join-Path $root 'Sentinel.exe'
-          if ((Test-Path $app) -or (Test-Path $key)) { throw 'Existing installation' }
-          $old = Join-Path $env:RUNNER_TEMP 'Sentinel-Setup-5.8.0-x64.exe'
-          Invoke-WebRequest 'https://api.github.com/repositories/1309076352/releases/assets/930423459' -Headers @{ Accept = 'application/octet-stream' } -OutFile $old -MaximumRetryCount 2
-          if ((Get-FileHash $old -Algorithm SHA256).Hash -ne '88cf0e8958bcd2baa642d0746e37b6a3a561bf993006161022136868bc0abc8d') {
-            throw 'Unexpected previous installer'
-          }
-          $file = Get-ChildItem dist -Filter 'Sentinel-Setup-*-x64.exe'
-          $expected = $file.Name -replace '^Sentinel-Setup-|-x64\.exe$',''
-          $initial = Start-Process $old -ArgumentList '/S' -Wait -PassThru
-          if ($initial.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne '5.8.0') { throw '5.8 not installed' }
-          function InstalledProcesses {
-            Get-Process -Name Sentinel -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }
-          }
-          $p = Start-Process $app -PassThru
-          try {
-            for ($n = 0; $n -lt 60 -and -not $p.HasExited; $n++) {
-              $p.Refresh()
-              if ($p.MainWindowTitle -like 'Sentinel*Maintenance Windows*') { break }
-              Start-Sleep -Milliseconds 500
-            }
-            if ($p.HasExited -or $p.MainWindowTitle -notlike 'Sentinel*Maintenance Windows*' -or -not $p.Responding) {
-              throw 'Native window unavailable'
-            }
-            Write-Host "Verified: $($p.MainWindowTitle)"
-            $update = Start-Process $file.FullName -ArgumentList '/SENTINELUPDATE' -PassThru
-            Start-Sleep -Milliseconds 1200
-            if ($update.HasExited -or $p.HasExited) { throw 'Update did not wait for the desktop' }
-            if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Window did not close' }
-            if ($p.ExitCode -ne 0) { throw 'Unexpected application exit' }
-            if (-not $update.WaitForExit(45000)) {
-              Write-Host "Setup timeout: $($update.MainWindowTitle)"
-              $update.Kill()
-              throw 'In-app update timed out'
-            }
-            if ($update.ExitCode -ne 0) { throw 'In-app update failed' }
-            for ($n = 0; $n -lt 60; $n++) {
-              $opened = @(InstalledProcesses)
-              if ($opened.Count -eq 1 -and $opened[0].MainWindowTitle -like 'Sentinel*Maintenance Windows*') { break }
-              Start-Sleep -Milliseconds 500
-            }
-            if ($opened.Count -ne 1 -or $opened[0].Id -eq $p.Id -or $opened[0].MainWindowTitle -notlike 'Sentinel*Maintenance Windows*' -or -not $opened[0].Responding) {
-              throw 'Expected one new responsive Sentinel window'
-            }
-            $p = $opened[0]
-            if ((Get-ItemProperty $key).DisplayVersion -ne $expected -or (Get-Item $app).VersionInfo.ProductVersion -ne $expected) {
-              throw 'Wrong version after in-app upgrade'
-            }
-            if ((Get-FileHash $app).Hash -ne (Get-FileHash 'target/x86_64-pc-windows-msvc/release/Sentinel.exe').Hash) {
-              throw 'Unexpected upgraded binary'
-            }
-            Write-Host "Verified relaunch: 5.8.0 -> $expected"
-            Add-Type -Name SentinelWindow -Namespace Validation -MemberDefinition @'
+          Add-Type -Name SentinelWindow -Namespace Validation -MemberDefinition @'
           [System.Runtime.InteropServices.DllImport("user32.dll")]
           public static extern bool ShowWindowAsync(System.IntPtr hwnd, int cmd);
           [System.Runtime.InteropServices.DllImport("user32.dll")]
           public static extern bool IsIconic(System.IntPtr hwnd);
           '@
-            $hwnd = $p.MainWindowHandle
-            foreach ($cmd in @(6, 9)) {
-              if (-not [Validation.SentinelWindow]::ShowWindowAsync($hwnd,$cmd)) { throw 'Could not change window state' }
-              for ($n = 0; $n -lt 50 -and [Validation.SentinelWindow]::IsIconic($hwnd) -ne ($cmd -eq 6); $n++) {
-                Start-Sleep -Milliseconds 100
-              }
-              $p.Refresh()
-              if ($p.HasExited -or [Validation.SentinelWindow]::IsIconic($hwnd) -ne ($cmd -eq 6)) { throw 'Unexpected window state' }
+          $versions = @(
+            @{ version = '5.7.0'; asset = '924665499'; hash = '3deaea44f4014cb18ee9d6f41f0ccc7486cabbc8ca078c3c0d2cb64fd2b04cdf' }
+            @{ version = '5.8.0'; asset = '930423459'; hash = '88cf0e8958bcd2baa642d0746e37b6a3a561bf993006161022136868bc0abc8d' }
+          )
+          foreach ($previous in $versions) {
+            $version = $previous.version
+            if ((Test-Path $app) -or (Test-Path $key)) { throw 'Existing installation' }
+            $old = Join-Path $env:RUNNER_TEMP "Sentinel-Setup-$version-x64.exe"
+            Invoke-WebRequest "https://api.github.com/repositories/1309076352/releases/assets/$($previous.asset)" -Headers @{ Accept = 'application/octet-stream' } -OutFile $old -MaximumRetryCount 2
+            if ((Get-FileHash $old -Algorithm SHA256).Hash -ne $previous.hash) {
+              throw 'Unexpected previous installer'
             }
-            if (-not $p.Responding) { throw 'Unresponsive after restore' }
-            Write-Host "Verified minimize and restore: $expected"
-            if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Updated window did not close' }
-          } finally {
-            if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
-            $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
-            if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
+            $file = Get-ChildItem dist -Filter 'Sentinel-Setup-*-x64.exe'
+            $expected = $file.Name -replace '^Sentinel-Setup-|-x64\.exe$',''
+            $initial = Start-Process $old -ArgumentList '/S' -Wait -PassThru
+            if ($initial.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne $version) { throw "$version not installed" }
+            function InstalledProcesses {
+              Get-Process -Name Sentinel -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }
+            }
+            $p = Start-Process $app -PassThru
+            try {
+              for ($n = 0; $n -lt 60 -and -not $p.HasExited; $n++) {
+                $p.Refresh()
+                if ($p.MainWindowTitle -like 'Sentinel*Maintenance Windows*') { break }
+                Start-Sleep -Milliseconds 500
+              }
+              if ($p.HasExited -or $p.MainWindowTitle -notlike 'Sentinel*Maintenance Windows*' -or -not $p.Responding) {
+                throw 'Native window unavailable'
+              }
+              Write-Host "Verified: $($p.MainWindowTitle)"
+              $update = Start-Process $file.FullName -ArgumentList '/SENTINELUPDATE' -PassThru
+              Start-Sleep -Milliseconds 1200
+              if ($update.HasExited -or $p.HasExited) { throw 'Update did not wait for the desktop' }
+              if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Window did not close' }
+              if ($p.ExitCode -ne 0) { throw 'Unexpected application exit' }
+              if (-not $update.WaitForExit(45000)) {
+                Write-Host "Setup timeout: $($update.MainWindowTitle)"
+                $update.Kill()
+                throw 'In-app update timed out'
+              }
+              if ($update.ExitCode -ne 0) { throw 'In-app update failed' }
+              for ($n = 0; $n -lt 60; $n++) {
+                $opened = @(InstalledProcesses)
+                if ($opened.Count -eq 1 -and $opened[0].MainWindowTitle -like 'Sentinel*Maintenance Windows*') { break }
+                Start-Sleep -Milliseconds 500
+              }
+              if ($opened.Count -ne 1 -or $opened[0].Id -eq $p.Id -or $opened[0].MainWindowTitle -notlike 'Sentinel*Maintenance Windows*' -or -not $opened[0].Responding) {
+                throw 'Expected one new responsive Sentinel window'
+              }
+              $p = $opened[0]
+              if ((Get-ItemProperty $key).DisplayVersion -ne $expected -or (Get-Item $app).VersionInfo.ProductVersion -ne $expected) {
+                throw 'Wrong version after in-app upgrade'
+              }
+              if ((Get-FileHash $app).Hash -ne (Get-FileHash 'target/x86_64-pc-windows-msvc/release/Sentinel.exe').Hash) {
+                throw 'Unexpected upgraded binary'
+              }
+              Write-Host "Verified relaunch: $version -> $expected"
+              $hwnd = $p.MainWindowHandle
+              foreach ($cmd in @(6, 9)) {
+                if (-not [Validation.SentinelWindow]::ShowWindowAsync($hwnd,$cmd)) { throw 'Could not change window state' }
+                for ($n = 0; $n -lt 50 -and [Validation.SentinelWindow]::IsIconic($hwnd) -ne ($cmd -eq 6); $n++) {
+                  Start-Sleep -Milliseconds 100
+                }
+                $p.Refresh()
+                if ($p.HasExited -or [Validation.SentinelWindow]::IsIconic($hwnd) -ne ($cmd -eq 6)) { throw 'Unexpected window state' }
+              }
+              if (-not $p.Responding) { throw 'Unresponsive after restore' }
+              Write-Host "Verified minimize and restore: $expected"
+              if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Updated window did not close' }
+            } finally {
+              if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
+              $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
+              if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
+            }
           }
       - name: Mise à niveau interactive depuis la 5.4 et relance du Bureau
         timeout-minutes: 4

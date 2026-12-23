@@ -29,17 +29,17 @@ Le [workflow du canal](../.github/workflows/release-channel.yml) s’exécute po
 
 ### Relancer sans publier
 
-Exemple pour la 5.7.0 tant qu’elle reste la dernière stable. Omettre le paramètre de tag pour vérifier la stable en cours.
+Exemple pour la 6.0.0 après publication. Omettre le paramètre de tag du workflow pour vérifier la stable en cours.
 
 ```sh
-gh workflow run release-channel.yml --ref main -f expected_tag=v5.7.0
+gh workflow run release-channel.yml --ref main -f expected_tag=v6.0.0
 ```
 
 Localement, avec Python 3.11+ et GitHub CLI récent authentifié pour les attestations :
 
 ```sh
 python3 -m unittest discover -s installer -p 'test_release_channel.py'
-python3 installer/release_channel.py --expected-tag v5.7.0
+python3 installer/release_channel.py --expected-tag v6.0.0
 ```
 
 Le script ne lance pas l’installateur. Il utilise un répertoire temporaire pour les vérifications avec `gh attestation verify`. Ne pas ajouter les téléchargements au dépôt.

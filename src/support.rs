@@ -29,6 +29,7 @@ impl Preview {
             | "Analyse complète"
             | "Mise à jour des signatures" => "Sécurité",
             "Analyse du démarrage" => "Démarrage",
+            "Désinstallation des applications" | "Réparation des applications" => "Applications",
             "Diagnostic complet" | "Journaux Windows · 7 jours" => "Diagnostics",
             "Nettoyage des fichiers temporaires" => "Nettoyage",
             _ => "Autre opération",

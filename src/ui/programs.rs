@@ -213,10 +213,23 @@ pub(super) fn view(app: &App) -> View<'_> {
         .size(14)
         .padding(10),
         filters,
-        checkbox(p.compatible)
-            .label("Modifications compatibles uniquement")
-            .text_size(14)
-            .on_toggle_maybe(idle.then_some(|v| send(Event::Compatible(v)))),
+        row![
+            checkbox(p.compatible)
+                .label("Modifiables")
+                .text_size(14)
+                .on_toggle_maybe(idle.then_some(|v| send(Event::Compatible(v)))),
+            checkbox(p.by_size)
+                .label("Taille décroissante")
+                .text_size(14)
+                .on_toggle_maybe(idle.then_some(|v| send(Event::BySize(v)))),
+            checkbox(p.selected_only)
+                .label("Ma sélection")
+                .text_size(14)
+                .on_toggle_maybe(
+                    (idle && !p.selected.is_empty()).then_some(|v| send(Event::SelectedOnly(v)))
+                )
+        ]
+        .spacing(14),
         note(format!(
             "{} résultat(s) sur {} entrées · {} sélectionnée(s)",
             count,
