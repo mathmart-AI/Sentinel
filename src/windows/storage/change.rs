@@ -131,6 +131,9 @@ fn pin_dirs(path: &Path, expected: Identity, pins: &mut Vec<File>) -> Result<(),
 }
 
 pub(crate) fn change(plan: &Plan) -> Result<(), String> {
+    if crate::store::ENABLED {
+        return Err(crate::store::READ_ONLY.into());
+    }
     let mut pins = Vec::new();
     pin_dirs(&plan.source, plan.parent_id, &mut pins)?;
     if let Some(target) = &plan.target {

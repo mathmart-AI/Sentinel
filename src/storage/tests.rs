@@ -256,11 +256,16 @@ fn worker_result_survives_navigation_and_an_interrupted_scan_keeps_the_baseline(
     let _ = app.update(Event::Storage(Message::Path(root.display().to_string())));
     let task = app.update(Event::Storage(Message::Scan));
     assert_eq!(app.storage.work, Some(Work::Scan));
-    let _ = app.update(Event::Go(Page::History));
+    let other = if crate::store::ENABLED {
+        Page::Devices
+    } else {
+        Page::History
+    };
+    let _ = app.update(Event::Go(other));
     let _ = app.update(Event::Request(crate::model::Job::Overview));
     assert!(app.busy.is_none() && app.notice.is_some());
     deliver(&mut app, task);
-    assert_eq!(app.page, Page::History);
+    assert_eq!(app.page, other);
     assert!(!app.storage.running());
     assert_eq!(app.storage.tree.as_ref().unwrap().nodes[0].size.bytes, 4);
     let _ = app.update(Event::Go(Page::Storage));

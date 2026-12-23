@@ -297,6 +297,9 @@ impl Panel {
 
     pub fn update(&mut self, msg: Message, available: bool) -> Task<Message> {
         use Message::*;
+        if crate::store::ENABLED && matches!(msg, Prepare(..) | Confirm) {
+            return Task::none();
+        }
         if let Some(work) = self.work {
             match msg {
                 Pause if matches!(work, Work::Scan | Work::Duplicates) && !self.stopping() => {

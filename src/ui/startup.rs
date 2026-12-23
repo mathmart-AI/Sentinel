@@ -22,7 +22,9 @@ fn item<'a>(i: &'a Item, idle: bool) -> View<'a> {
     let mut actions = column![badge(i.state.label(), tone)]
         .spacing(6)
         .align_x(iced::Alignment::End);
-    if let Some(change) = &i.change {
+    if !crate::store::ENABLED
+        && let Some(change) = &i.change
+    {
         actions = actions.push(action(
             if change.restore {
                 "Restaurer"
@@ -115,7 +117,7 @@ pub(super) fn view(app: &App) -> View<'_> {
     let mut about=column![
         label("Ouverture de session et démarrage du PC"),
         note("Temps relevé par Windows lors d’un ralentissement sur 7 jours. RAM actuelle des processus du même chemin, pas un coût de démarrage. Les valeurs ne s’additionnent pas."),
-        note("« À examiner » est un indice, pas un diagnostic de virus. Seules certaines applications signées de votre compte sont modifiables.")
+        note(if crate::store::ENABLED { "« À examiner » est un indice, pas un diagnostic de virus. Aucune entrée n’est modifiée." } else { "« À examiner » est un indice, pas un diagnostic de virus. Seules certaines applications signées de votre compte sont modifiables." })
     ].spacing(6);
     for msg in &data.notes {
         about = about.push(text(*msg).size(13).color(WARM));
@@ -134,7 +136,7 @@ pub(super) fn view(app: &App) -> View<'_> {
             row![
                 tab("Tout", Filter::All),
                 tab("À examiner", Filter::Review),
-                tab("Gérables", Filter::Compatible),
+                (!crate::store::ENABLED).then(|| tab("Gérables", Filter::Compatible)),
                 tab("Mesures", Filter::Measured)
             ]
             .spacing(8),

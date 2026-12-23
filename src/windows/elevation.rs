@@ -194,6 +194,9 @@ pub(super) fn disconnect_for_update() {
 }
 
 pub(super) fn connect(progress: &Progress) -> Result<(), String> {
+    if crate::store::ENABLED {
+        return Err(crate::store::READ_ONLY.into());
+    }
     if status().is_some() {
         return Ok(());
     }
@@ -226,6 +229,9 @@ fn guarded(task: &AdminTask, progress: &Progress) -> Result<ResultSet, String> {
 }
 
 pub(super) fn run(task: &AdminTask, progress: &Progress) -> Result<ResultSet, String> {
+    if crate::store::ENABLED {
+        return Err(crate::store::READ_ONLY.into());
+    }
     task.validate()?;
     if unsafe { IsUserAnAdmin().as_bool() } {
         return guarded(task, progress);

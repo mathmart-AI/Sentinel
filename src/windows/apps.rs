@@ -179,7 +179,7 @@ fn read_record(key: &RegKey, id: Identity) -> Option<Product> {
         "vue du compte"
     }
     .into();
-    if !machine || flag("WindowsInstaller") != Some(true) {
+    if crate::store::ENABLED || !machine || flag("WindowsInstaller") != Some(true) {
         return Some(p);
     }
     let lower = format!("{} {}", p.name, p.publisher).to_lowercase();
@@ -403,6 +403,10 @@ pub fn collect(portables: &[PathBuf], notify: &dyn Fn(String)) -> Result<Invento
                 .push("Une application portable a été déplacée ou n’est plus lisible.".into());
         }
     }
+    if crate::store::ENABLED {
+        data.combine(vec![]);
+        return Ok(data);
+    }
     notify("Rapprochement avec la source WinGet".into());
     let listing = super::winget::installed().unwrap_or_else(|_| {
         data.notes.push(
@@ -583,6 +587,9 @@ pub(super) fn apply_checked(req: &Request, out: &mut ResultSet) -> Result<(), St
 }
 
 pub fn apply(p: &Product, req: &Request) -> Result<(String, bool, Option<PathBuf>), String> {
+    if crate::store::ENABLED {
+        return Err(crate::store::READ_ONLY.into());
+    }
     let _com = Apartment::new(COINIT_MULTITHREADED)?;
     if super::elevation::status() != Some(true) {
         return Err("Session administrateur du même compte requise.".into());

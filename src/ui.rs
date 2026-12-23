@@ -212,6 +212,9 @@ fn sidebar(app: &App) -> View<'_> {
         .align_y(Center);
     let mut list = column![container(brand).padding([6, 10]), space().height(9)].spacing(3);
     for (page, symbol) in NAVIGATION {
+        if crate::store::ENABLED && !crate::store::page(page) {
+            continue;
+        }
         let name = page.label();
         let active = app.page == page;
         let tint = if active { MINT } else { PALE };
@@ -267,7 +270,14 @@ fn sidebar(app: &App) -> View<'_> {
             .on_press_maybe(app.confirmation.is_none().then_some(Message::Go(page)));
         list = list.push(nav);
     }
-    let rights: View<'_> = if let Some(same) = app.admin {
+    let rights: View<'_> = if crate::store::ENABLED {
+        column![
+            text("Diagnostic local").size(14).font(MEDIUM).color(MINT),
+            text("Lecture seule").size(13).color(PALE),
+        ]
+        .spacing(4)
+        .into()
+    } else if let Some(same) = app.admin {
         row![
             icon(Icon::Shield, MINT, 16),
             text(if same {
@@ -332,12 +342,14 @@ fn finding(item: &Finding) -> View<'_> {
             FollowUp::Diagnostics => ("Diagnostics", Message::Go(Page::Diagnostics)),
             FollowUp::Startup => ("Gérer le démarrage", Message::Go(Page::Startup)),
         };
-        details = details.push(
-            button(text(name).size(13).font(MEDIUM).color(TEAL))
-                .padding([4, 0])
-                .style(button::text)
-                .on_press(msg),
-        );
+        if !crate::store::ENABLED || crate::store::permits(&msg) {
+            details = details.push(
+                button(text(name).size(13).font(MEDIUM).color(TEAL))
+                    .padding([4, 0])
+                    .style(button::text)
+                    .on_press(msg),
+            );
+        }
     }
     row![
         container(badge(item.level.label(), color_for(item.level))).width(98),
@@ -600,9 +612,20 @@ fn home(app: &App) -> View<'_> {
     .align_y(Center);
     let mut page = column![
         row![
-            heading("Vue d’ensemble", "Bilan et entretien du PC."),
+            heading(
+                "Vue d’ensemble",
+                if crate::store::ENABLED {
+                    "Diagnostic local · résultats conservés jusqu’à la fermeture."
+                } else {
+                    "Bilan et entretien du PC."
+                }
+            ),
             space::horizontal(),
-            action("Tout corriger", app.idle().then_some(Message::Repair), true)
+            (!crate::store::ENABLED).then(|| action(
+                "Tout corriger",
+                app.idle().then_some(Message::Repair),
+                true
+            ))
         ]
         .align_y(Center),
         container(hero).padding([23, 26]).style(|_| surface(
@@ -689,6 +712,22 @@ fn home(app: &App) -> View<'_> {
         })
         .on_press(Message::Go(dest))
     };
+    if crate::store::ENABLED {
+        return page
+            .push(row![
+                tile("Stockage", "Explorez les dossiers volumineux et repérez les doublons.", Icon::Storage, TEAL, Page::Storage),
+                tile("Applications", "Comparez les versions et les tailles sur le disque.", Icon::Programs, BLUE, Page::Programs)
+            ].spacing(14))
+            .push(card(column![
+                label("À propos du diagnostic"),
+                note("Aucun réglage n’est modifié. Les résultats restent sur ce PC. Certaines données peuvent être indisponibles avec les droits de votre compte."),
+                row![
+                    light("Confidentialité", Message::Open(Destination::Privacy)),
+                    light("Assistance", Message::Open(Destination::Support)),
+                    note("Liens externes · GitHub")
+                ].spacing(10).align_y(Center)
+            ].spacing(10))).into();
+    }
     page = page
         .push(
             row![
@@ -747,11 +786,11 @@ fn devices(app: &App) -> View<'_> {
         ),
         row![
             launch(app, "Actualiser", Job::Inventory, true),
-            light("Mises à jour", Message::Go(Page::Updates)),
-            light(
+            (!crate::store::ENABLED).then(|| light("Mises à jour", Message::Go(Page::Updates))),
+            (!crate::store::ENABLED).then(|| light(
                 "Gestionnaire de périphériques",
                 Message::Open(Destination::DeviceManager)
-            )
+            ))
         ]
         .spacing(10)
     ]
@@ -1305,6 +1344,15 @@ fn updates(app: &App) -> View<'_> {
         .into()
 }
 fn protection(app: &App) -> View<'_> {
+    if crate::store::ENABLED {
+        return column![
+            heading("Sécurité", "Consultez les informations de protection disponibles pour votre compte."),
+            row![launch(app, "Vérifier la protection", Job::Protection, true),
+                light("Sécurité Windows", Message::Open(Destination::Defender))].spacing(10),
+            note("Ce bilan ne recherche pas de virus. Pour lancer une analyse, ouvrez Sécurité Windows."),
+            app.last.get(&Page::Protection).map(report),
+        ].spacing(15).into();
+    }
     let mut body = column![
         heading(
             "Sécurité",

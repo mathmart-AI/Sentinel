@@ -175,7 +175,11 @@ pub fn run() -> iced::Result {
     let rgba = include_bytes!(concat!(env!("OUT_DIR"), "/icon.rgba")).to_vec();
     iced::application(App::boot, App::update, App::view)
         .default_font(crate::ui::BODY)
-        .title("Sentinel   ·   Maintenance Windows")
+        .title(if crate::store::ENABLED {
+            "Sentinel   ·   Diagnostic Windows"
+        } else {
+            "Sentinel   ·   Maintenance Windows"
+        })
         .window(window::Settings {
             size: iced::Size::new(1150., 775.),
             min_size: Some(iced::Size::new(880., 580.)),
@@ -188,7 +192,11 @@ pub fn run() -> iced::Result {
         .subscription(|app: &App| {
             let close = window::close_requests().map(|_| Message::Close);
             #[cfg(windows)]
-            let close = Subscription::batch([close, Subscription::run(catalog_timer)]);
+            let close = if crate::store::ENABLED {
+                close
+            } else {
+                Subscription::batch([close, Subscription::run(catalog_timer)])
+            };
             if app.busy.is_some() {
                 Subscription::batch([close, Subscription::run(timer)])
             } else if app.held_count() > 0 {
@@ -370,7 +378,12 @@ impl App {
         self.busy.is_none() && !self.storage.running() && !self.programs.running()
     }
 
-    fn boot() -> (Self, Task<Message>) {
+    pub(crate) fn boot() -> (Self, Task<Message>) {
+        // No shared HKCU preferences, local logs, release probe, catalogue
+        // timer or privileged session for the Store. Results live in RAM.
+        if crate::store::ENABLED {
+            return (Self::default(), Task::none());
+        }
         let app = Self::new();
         #[cfg(all(windows, not(test)))]
         {
@@ -385,7 +398,7 @@ impl App {
         (app, Task::none())
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg(any(all(windows, not(test)), all(test, not(feature = "store"))))]
     pub(crate) fn check_on_open(
         &mut self,
         lookup: impl FnOnce() -> Result<Option<Release>, String> + Send + 'static,
@@ -632,6 +645,9 @@ impl App {
     }
 
     fn validate(&self, job: &Job) -> Result<(), String> {
+        if crate::store::ENABLED && !crate::store::job(job) {
+            return Err(crate::store::READ_ONLY.into());
+        }
         if self.programs.plan.is_some() {
             return Err("Annulez d’abord l’aperçu en cours dans Applications.".into());
         }
@@ -908,6 +924,9 @@ impl App {
     }
 
     fn remember(&mut self, entry: &Entry) {
+        if crate::store::ENABLED {
+            return;
+        }
         if let Some(dir) = &self.archive {
             if let Err(e) = history::record(dir, entry) {
                 self.notice = Some(Finding::error("Rapport non enregistré", e));
@@ -943,7 +962,7 @@ impl App {
             self.programs.invalidate();
         }
         #[cfg(all(windows, not(test)))]
-        {
+        if !crate::store::ENABLED {
             self.admin = crate::windows::session();
         }
         if job == Job::Connect {
@@ -1087,6 +1106,9 @@ impl App {
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         use Message::*;
+        if crate::store::ENABLED && !crate::store::permits(&msg) {
+            return self.reject(crate::store::READ_ONLY);
+        }
         if let Programs(event) = msg {
             use crate::apps::{Event, Work};
             let available = self.busy.is_none()

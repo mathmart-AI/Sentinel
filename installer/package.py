@@ -66,7 +66,7 @@ def verify_gui(path, *, setup):
         raise RuntimeError(f"Version de manifeste incorrecte : {path.name} (attendu {NUMERIC_VERSION}.0)")
 
 
-def notices(target):
+def notices(target, destination=DIST):
     packages = json.loads(cargo("metadata", "--locked", "--format-version", "1",
                                "--filter-platform", target))["packages"]
     used = {tuple(line.split()[:2]) for line in cargo(
@@ -104,7 +104,7 @@ def notices(target):
         raise RuntimeError(f"Vérifier les licences manquantes : {missing}")
     for body, labels in groups.items():
         output.extend(["\n" + "=" * 70, "\n".join(labels), "", body])
-    (DIST / "Licences.txt").write_text("\n".join(output), encoding="utf-8-sig")
+    (destination / "Licences.txt").write_text("\n".join(output), encoding="utf-8-sig")
 
 
 def package(installer):

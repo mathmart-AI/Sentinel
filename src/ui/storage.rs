@@ -170,7 +170,7 @@ pub fn view(app: &App) -> View<'_> {
     let p = &app.storage;
     let mut body = column![heading(
         "Stockage",
-        "L’analyse est en lecture seule. Déplacer un fichier ou le mettre à la corbeille demande confirmation."
+        if crate::store::ENABLED { "Explorez l’espace occupé, les doublons et l’évolution des dossiers sans modifier les fichiers." } else { "L’analyse est en lecture seule. Déplacer un fichier ou le mettre à la corbeille demande confirmation." }
     )]
     .spacing(14);
     if p.running() {
@@ -299,7 +299,7 @@ fn details(tree: &Tree, i: usize, available: bool) -> View<'static> {
                 light("Fermer", send(Event::Select(i)))
             ]
             .spacing(8),
-            row![
+            (!crate::store::ENABLED).then(|| row![
                 action(
                     "Déplacer…",
                     available.then_some(send(Event::Prepare(i, crate::storage::Action::Move))),
@@ -311,7 +311,7 @@ fn details(tree: &Tree, i: usize, available: bool) -> View<'static> {
                     false
                 )
             ]
-            .spacing(8)
+            .spacing(8))
         ]
         .spacing(8),
     )

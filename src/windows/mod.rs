@@ -88,6 +88,9 @@ pub fn setup() -> Result<(), String> {
 }
 
 pub fn single_instance() -> Result<Lock, String> {
+    if crate::store::ENABLED {
+        return lock(w!("Local\\SentinelMaintenance-Store"));
+    }
     lock(w!("Local\\SentinelMaintenance5-Desktop"))
 }
 
@@ -133,7 +136,12 @@ fn system_dir() -> Result<PathBuf, String> {
 
 pub fn open(target: crate::Destination) -> Result<(), String> {
     use crate::Destination::*;
+    if crate::store::ENABLED && !matches!(target, Defender | Privacy | Support) {
+        return Err(crate::store::READ_ONLY.into());
+    }
     let path = match target {
+        Privacy => "https://github.com/mathmart-AI/Sentinel/blob/main/PRIVACY.md".into(),
+        Support => "https://github.com/mathmart-AI/Sentinel/blob/main/SUPPORT.md".into(),
         EventViewer | DeviceManager | Reliability => {
             let system = system_dir()?;
             let (name, arg) = if target == Reliability {
@@ -178,6 +186,9 @@ pub fn open(target: crate::Destination) -> Result<(), String> {
 }
 
 pub fn worker(args: &[String]) -> Result<(), String> {
+    if crate::store::ENABLED {
+        return Err(crate::store::READ_ONLY.into());
+    }
     let _com = Apartment::new(COINIT_MULTITHREADED)?;
     elevation::worker(args)
 }
@@ -196,30 +207,12 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
     )
 }
 
-pub fn execute_with_holds(
-    job: &Job,
-    held: &crate::winget::Holds,
-    approved: &crate::vendors::Consent,
-    progress: &Progress,
-) -> Result<ResultSet, String> {
-    let _com = Apartment::new(
-        if matches!(
-            job,
-            Job::Connect
-                | Job::InstallRelease(_)
-                | Job::Admin(_)
-                | Job::UpdateAll { .. }
-                | Job::UpdateSelected { .. }
-                | Job::RepairAll { .. }
-        ) {
-            COINIT_APARTMENTTHREADED
-        } else {
-            COINIT_MULTITHREADED
-        },
-    )?;
+// Keep the Store entry point separate from the maintenance dispatcher. No
+// WinGet, installer, elevated worker or download provider is reachable here.
+fn diagnostic(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
+    let _com = Apartment::new(COINIT_MULTITHREADED)?;
     let mut out = ResultSet::default();
     match job {
-        Job::Connect => elevation::connect(progress)?,
         Job::Overview => {
             use crate::health::Area;
             progress("Matériel, Windows et stockage".into());
@@ -242,6 +235,43 @@ pub fn execute_with_holds(
             out.health = Some(out.assessment.finish());
         }
         Job::Inventory => inventory::devices(&mut out, progress)?,
+        Job::Protection => protection::audit(&mut out),
+        Job::Startup => startup::inspect(&mut out, progress),
+        _ => return Err(crate::store::READ_ONLY.into()),
+    }
+    Ok(out)
+}
+
+pub fn execute_with_holds(
+    job: &Job,
+    held: &crate::winget::Holds,
+    approved: &crate::vendors::Consent,
+    progress: &Progress,
+) -> Result<ResultSet, String> {
+    if crate::store::ENABLED || crate::store::job(job) {
+        return diagnostic(job, progress);
+    }
+    let _com = Apartment::new(
+        if matches!(
+            job,
+            Job::Connect
+                | Job::InstallRelease(_)
+                | Job::Admin(_)
+                | Job::UpdateAll { .. }
+                | Job::UpdateSelected { .. }
+                | Job::RepairAll { .. }
+        ) {
+            COINIT_APARTMENTTHREADED
+        } else {
+            COINIT_MULTITHREADED
+        },
+    )?;
+    let mut out = ResultSet::default();
+    match job {
+        Job::Connect => elevation::connect(progress)?,
+        Job::Overview | Job::Inventory | Job::Protection | Job::Startup => {
+            return Err("Diagnostic non pris en charge.".into());
+        }
         Job::Search => {
             progress("Synchronisation du catalogue signé".into());
             out.push(Level::Info, "Catalogue Sentinel", catalog_status(true));
@@ -300,8 +330,6 @@ pub fn execute_with_holds(
                 progress,
             )?;
         }
-        Job::Protection => protection::audit(&mut out),
-        Job::Startup => startup::inspect(&mut out, progress),
         Job::ChangeStartup(change) => {
             progress("Contrôle de la sauvegarde et de l’application".into());
             match startup::apply(change) {
