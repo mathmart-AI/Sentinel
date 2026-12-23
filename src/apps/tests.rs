@@ -158,9 +158,21 @@ fn cancel_or_leave_discards_review_and_no_general_job_can_overlap() {
     app.admin = Some(true);
     send(&mut app, Event::Review(Action::Remove));
     assert_eq!(app.programs.plan.as_ref().unwrap().rows.len(), 1);
+    app.startup = crate::release::Startup::Checking;
+    let _ = app.update(Message::StartupChecked(Ok(Some(crate::release::Release {
+        asset_id: 1,
+        version: "9.0.0".into(),
+        bytes: 200_000,
+        sha256: "c".repeat(64),
+    }))));
+    assert!(app.startup_offer().is_none());
+    let _ = app.update(Message::Request(crate::model::Job::Overview));
+    assert!(app.busy.is_none() && app.programs.plan.is_some());
     send(&mut app, Event::Toggle(1, true));
     assert_eq!(app.programs.selected.len(), 1);
     send(&mut app, Event::Cancel);
+    assert!(app.startup_offer().is_some());
+    let _ = app.update(Message::RemindLater);
     assert!(app.programs.plan.is_none() && !app.programs.running());
     send(&mut app, Event::Review(Action::Repair));
     let _ = app.update(Message::Go(Page::Home));

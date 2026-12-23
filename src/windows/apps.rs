@@ -133,14 +133,22 @@ fn verify_msi(p: &Product) -> Option<[u8; 32]> {
 }
 
 fn read_record(key: &RegKey, id: Identity) -> Option<Product> {
-    let flag = |name: &str| key.get_value::<u32, _>(name).unwrap_or_default() != 0;
+    // Absent flags have their normal MSI defaults. An unreadable or malformed
+    // restriction is never permission to execute a repair or removal.
+    let flag = |name: &str| match key.get_value::<u32, _>(name) {
+        Ok(0) => Some(false),
+        Ok(1) => Some(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
+        _ => None,
+    };
+    let present = |name: &str| !matches!(key.get_raw_value(name),Err(e) if e.kind()==std::io::ErrorKind::NotFound);
     let read = |name: &str| {
         key.get_value::<String, _>(name)
             .ok()
             .filter(|v| safe_text(v))
             .unwrap_or_default()
     };
-    if flag("SystemComponent") || key.get_raw_value("ParentKeyName").is_ok() {
+    if flag("SystemComponent") != Some(false) || present("ParentKeyName") {
         return None;
     }
     let name = read("DisplayName");
@@ -171,7 +179,7 @@ fn read_record(key: &RegKey, id: Identity) -> Option<Product> {
         "vue du compte"
     }
     .into();
-    if !machine || !flag("WindowsInstaller") {
+    if !machine || flag("WindowsInstaller") != Some(true) {
         return Some(p);
     }
     let lower = format!("{} {}", p.name, p.publisher).to_lowercase();
@@ -214,13 +222,13 @@ fn read_record(key: &RegKey, id: Identity) -> Option<Product> {
     ]
     .iter()
     .any(|needle| lower.contains(needle))
-        || !read("ReleaseType").is_empty()
+        || present("ReleaseType")
     {
         p.reason = "Composant protégé ou partagé · lecture seule.";
         return Some(p);
     }
-    p.repair = !flag("NoRepair");
-    p.remove = !flag("NoRemove");
+    p.repair = flag("NoRepair") == Some(false);
+    p.remove = flag("NoRemove") == Some(false);
     p.msi = verify_msi(&p);
     p.reason = match (p.msi.is_some(), p.repair, p.remove) {
         (false, _, _) => "Produit MSI non confirmé, partagé ou emplacement non vérifiable.",

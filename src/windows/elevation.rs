@@ -425,7 +425,7 @@ fn one_local_session_runs_several_fake_jobs_and_closes_with_the_desktop() {
             }
             Ok(ResultSet::default())
         });
-        assert_eq!(calls.get(), 3);
+        assert_eq!(calls.get(), 5);
         result
     });
     authenticate(&pipe, &process).unwrap();
@@ -443,6 +443,16 @@ fn one_local_session_runs_several_fake_jobs_and_closes_with_the_desktop() {
         AdminTask::Diagnostics,
         AdminTask::Signatures,
         AdminTask::Antivirus(crate::model::Scan::Quick),
+        AdminTask::Product(crate::apps::Request {
+            action: crate::apps::Action::Repair,
+            code: "{CBA392DE-9593-4E3A-911F-7C585E5358FC}".into(),
+            fingerprint: [1; 32],
+        }),
+        AdminTask::Product(crate::apps::Request {
+            action: crate::apps::Action::Remove,
+            code: "{CBA392DE-9593-4E3A-911F-7C585E5358FC}".into(),
+            fingerprint: [1; 32],
+        }),
     ]
     .iter()
     .enumerate()

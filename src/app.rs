@@ -420,6 +420,8 @@ impl App {
             && self.confirmation.is_none()
             && !self.storage.running()
             && !self.programs.running()
+            && self.storage.plan.is_none()
+            && self.programs.plan.is_none()
         {
             self.release.as_ref()
         } else {
@@ -630,6 +632,9 @@ impl App {
     }
 
     fn validate(&self, job: &Job) -> Result<(), String> {
+        if self.programs.plan.is_some() {
+            return Err("Annulez d’abord l’aperçu en cours dans Applications.".into());
+        }
         if cfg!(all(windows, not(test))) && self.admin.is_none() && job.needs_admin() {
             return Err("Session standard. Cliquez sur « Activer les droits » dans la barre latérale pour autoriser la maintenance.".into());
         }
