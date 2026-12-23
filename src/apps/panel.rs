@@ -73,6 +73,13 @@ mod native {
 }
 
 impl Panel {
+    pub fn invalidate(&mut self) {
+        self.loaded = false;
+        self.data = Inventory::default();
+        self.plan = None;
+        self.selected.clear();
+        self.reset_filter();
+    }
     pub fn running(&self) -> bool {
         self.work.is_some()
     }
@@ -86,17 +93,18 @@ impl Panel {
             .iter()
             .enumerate()
             .filter(|(_, p)| {
-                self.source.is_none_or(|source| p.source() == source)
-                    && (q.is_empty()
-                        || [
-                            p.name.as_str(),
-                            &p.publisher,
-                            &p.version,
-                            p.winget.as_deref().unwrap_or_default(),
-                            &p.arch,
-                        ]
-                        .iter()
-                        .any(|v| v.to_lowercase().contains(&q)))
+                self.source.is_none_or(|source| {
+                    p.source() == source || (source == Source::Winget && p.winget.is_some())
+                }) && (q.is_empty()
+                    || [
+                        p.name.as_str(),
+                        &p.publisher,
+                        &p.version,
+                        p.winget.as_deref().unwrap_or_default(),
+                        &p.arch,
+                    ]
+                    .iter()
+                    .any(|v| v.to_lowercase().contains(&q)))
             })
             .map(|(i, _)| i)
             .collect()

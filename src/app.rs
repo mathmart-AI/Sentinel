@@ -912,6 +912,9 @@ impl App {
             return;
         };
         let origin = self.origin.take().unwrap_or(self.page);
+        if matches!(job, Job::UpdateAll { .. } | Job::UpdateSelected { .. }) {
+            self.programs.invalidate();
+        }
         #[cfg(all(windows, not(test)))]
         {
             self.admin = crate::windows::session();

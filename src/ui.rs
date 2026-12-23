@@ -997,7 +997,8 @@ fn updates(app: &App) -> View<'_> {
         if app.show_software {
             body = body.push(text_input("Rechercher un logiciel, un éditeur ou une version",&app.update_query)
                 .padding(10).size(14).on_input(Message::SearchUpdates))
-                .push(note("Logiciels de bureau déclarés dans Windows, y compris ceux sans offre connue. Cette liste ne permet pas de conclure qu’ils sont à jour."));
+                .push(note("Logiciels de bureau déclarés dans Windows, y compris ceux sans offre connue. Cette liste ne permet pas de conclure qu’ils sont à jour."))
+                .push(light("Ouvrir l’inventaire complet",Message::Go(Page::Programs)));
             let mut rows = column![].spacing(12);
             let mut found = 0;
             for item in app.software.iter().filter(|s| s.matches(&app.update_query)) {

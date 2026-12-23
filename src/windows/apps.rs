@@ -507,8 +507,11 @@ pub(super) fn apply_checked(req: &Request, out: &mut ResultSet) -> Result<(), St
     if super::updates::pending()? {
         return Err("Redémarrage déjà nécessaire. Relancez l’inventaire après redémarrage.".into());
     }
-    if active(p.location.as_deref().ok_or("Emplacement non vérifié.")?)? {
-        return Err("Application ouverte. Fermez-la avant de réessayer.".into());
+    let folder = p.location.as_deref().ok_or("Emplacement non vérifié.")?;
+    if active(folder)? || files_in_use(folder)? {
+        return Err(
+            "Application ouverte ou fichiers utilisés. Fermez-la avant de réessayer.".into(),
+        );
     }
     let dir = super::system_dir()?;
     let program = dir.join("msiexec.exe");
@@ -674,6 +677,19 @@ fn live_fixture() {
     let mut stale = repair.clone();
     stale.fingerprint[0] ^= 1;
     assert!(target(&stale).is_err());
+    // Test a locked data file, not executable code. This directory was
+    // created by the disposable MSI above and checked by the workflow.
+    let library = dir.join("fixture-locked.dll");
+    let lock = std::fs::File::create_new(&library).unwrap();
+    assert!(
+        apply(&p, &repair)
+            .unwrap_err()
+            .contains("fichiers utilisés")
+    );
+    drop(lock);
+    assert!(!files_in_use(&dir).unwrap());
+    std::fs::remove_file(library).unwrap();
+    println!("Locked fixture file: maintenance refused, lock released by test.");
     std::fs::remove_file(&file).unwrap();
     let (_, restart, _) = apply(&p, &repair).expect("Échec de la réparation de la fixture");
     assert!(!restart);
@@ -686,4 +702,65 @@ fn live_fixture() {
     println!(
         "MSI fixture verified: stale preview refused, file repaired, product removed, replay refused."
     );
+}
+
+// Query only: no RmShutdown or restart. Limit file names and use one group
+// per product. Windows Installer remains responsible for late locks.
+fn files_in_use(path: &Path) -> Result<bool, String> {
+    use ::windows::Win32::{
+        Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS},
+        System::RestartManager::*,
+    };
+    const FAILED: &str =
+        "Occupation des fichiers non vérifiable. Réessayez après fermeture des applications.";
+    let tree = crate::storage::measure_cache(path, 4096, |_| true).map_err(|_| FAILED)?;
+    let names = tree
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.folder.is_none())
+        .filter_map(|(i, _)| {
+            let p = tree.path(i);
+            let ext = p.extension()?.to_str()?;
+            matches!(ext.to_ascii_lowercase().as_str(), "dll" | "exe" | "ocx").then_some(p)
+        })
+        .take(256)
+        .collect::<Vec<_>>();
+    if names.is_empty() {
+        return Ok(false);
+    }
+    for path in &names {
+        match storage::info(path, true) {
+            Ok(_) => (),
+            Err(e) if matches!(e.raw_os_error(), Some(32 | 33)) => return Ok(true),
+            Err(_) => return Err(FAILED.into()),
+        }
+    }
+    let names = names
+        .iter()
+        .map(|p| HSTRING::from(p.as_os_str()))
+        .collect::<Vec<_>>();
+    let files = names.iter().map(|s| PCWSTR(s.as_ptr())).collect::<Vec<_>>();
+    let mut id = 0;
+    let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
+    // SAFETY: the session key buffer includes the trailing NUL, and the
+    // HSTRING storage outlives the registration and query calls.
+    unsafe {
+        if RmStartSession(&mut id, None, PWSTR(key.as_mut_ptr())) != ERROR_SUCCESS {
+            return Err(FAILED.into());
+        }
+        let mut needed = 0;
+        let mut capacity = 0;
+        let mut reason = 0;
+        let result = if RmRegisterResources(id, Some(&files), None, None) == ERROR_SUCCESS {
+            match RmGetList(id, &mut needed, &mut capacity, None, &mut reason) {
+                ERROR_SUCCESS | ERROR_MORE_DATA => Ok(needed > 0 || reason != 0),
+                _ => Err(FAILED.into()),
+            }
+        } else {
+            Err(FAILED.into())
+        };
+        let _ = RmEndSession(id);
+        result
+    }
 }

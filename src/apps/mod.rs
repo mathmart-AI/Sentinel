@@ -398,3 +398,6 @@ pub fn installer_result(code: i32) -> Result<&'static str, String> {
         n=>Err(format!("Échec de Windows Installer · code {n}.")),
     }
 }
+
+#[cfg(test)]
+mod tests;
