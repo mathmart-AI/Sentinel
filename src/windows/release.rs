@@ -277,3 +277,38 @@ fn live_downloads() {
     packages::unpack(ethernet.bundle, buffer, &root).unwrap();
     assert!(root.join(ethernet.inf).is_file());
 }
+
+#[test]
+fn sentinel_56_detects_57() {
+    assert_eq!(env!("CARGO_PKG_VERSION"), "5.6.0");
+    let offer = latest()
+        .unwrap()
+        .expect("The public release is detected from 5.6");
+    assert_eq!(offer.version, "5.7.0");
+    assert_eq!(offer.bytes, 3266598);
+    assert_eq!(
+        offer.sha256,
+        "3deaea44f4014cb18ee9d6f41f0ccc7486cabbc8ca078c3c0d2cb64fd2b04cdf"
+    );
+    let temp = tempfile::tempdir().unwrap();
+    download(&offer, temp.path(), &|_| {}).expect("Download with the actual WinHTTP client");
+    let path = temp.path().join(offer.file());
+    let guard = verified_file(&path, &offer).expect("Hash, size and Internet Zone");
+    println!(
+        "Sentinel 5.6.0 confirmed 5.7.0: {} bytes, {} (Internet Zone)",
+        offer.bytes, offer.sha256
+    );
+    drop(guard);
+    temp.close().unwrap();
+    let mut body = Vec::new();
+    http::get(
+        "api.github.com",
+        release::LATEST,
+        1_000_000,
+        &mut body,
+        |_| {},
+    )
+    .unwrap();
+    assert!(release::check(&body, &offer.version).unwrap().is_none());
+    println!("No repeat offer at 5.7.0; Setup was not executed");
+}
