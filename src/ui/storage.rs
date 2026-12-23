@@ -170,11 +170,56 @@ pub fn view(app: &App) -> View<'_> {
     let p = &app.storage;
     let mut body = column![heading(
         "Stockage",
-        "Explorez l’espace occupé sur vos disques. Aucun fichier n’est modifié."
+        "L’analyse est en lecture seule. Déplacer un fichier ou le mettre à la corbeille demande confirmation."
     )]
     .spacing(14);
     if p.running() {
         return body.push(progress(app)).into();
+    }
+    if let Some(plan) = &p.plan {
+        let (title, action_name, info) = if plan.target.is_some() {
+            (
+                "Confirmer le déplacement",
+                "Déplacer ce fichier",
+                "Même volume uniquement, sans écrasement. Pour annuler ensuite, déplacez le fichier vers son dossier d’origine.",
+            )
+        } else {
+            (
+                "Confirmer la mise à la corbeille",
+                "Envoyer à la corbeille",
+                "Restauration depuis la corbeille Windows. L’espace ne sera pas libéré immédiatement. Aucun effacement définitif de secours.",
+            )
+        };
+        let mut summary = column![
+            label(title),
+            note("Fichier d’origine"),
+            label(plan.source.display().to_string()),
+            note(format!(
+                "{} · dernière modification : {}",
+                bytes(plan.bytes),
+                date(plan.modified)
+            ))
+        ]
+        .spacing(10);
+        if let Some(target) = &plan.target {
+            summary = summary
+                .push(note("Destination"))
+                .push(label(target.display().to_string()));
+        }
+        return body
+            .push(card(
+                summary.push(note(info)).push(
+                    row![
+                        light("Annuler", send(Event::Cancel)),
+                        go(action_name, send(Event::Confirm))
+                    ]
+                    .spacing(10),
+                ),
+            ))
+            .into();
+    }
+    if let Some(result) = &p.result {
+        body = body.push(card(label(result.as_str())));
     }
     body = body.push(source(app));
     if let Some(error) = &p.error {
@@ -252,6 +297,19 @@ fn details(tree: &Tree, i: usize, available: bool) -> View<'static> {
                     true
                 ),
                 light("Fermer", send(Event::Select(i)))
+            ]
+            .spacing(8),
+            row![
+                action(
+                    "Déplacer…",
+                    available.then_some(send(Event::Prepare(i, crate::storage::Action::Move))),
+                    false
+                ),
+                action(
+                    "Corbeille…",
+                    available.then_some(send(Event::Prepare(i, crate::storage::Action::Recycle))),
+                    false
+                )
             ]
             .spacing(8)
         ]

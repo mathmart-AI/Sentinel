@@ -1,4 +1,5 @@
 use super::{Apartment, err};
+mod change;
 use crate::storage::{Identity, Info, Volume};
 use ::windows::{
     Win32::{
@@ -15,6 +16,7 @@ use ::windows::{
     },
     core::{HSTRING, w},
 };
+pub(crate) use change::{change, personal, writable};
 use std::{
     fs::{File, Metadata, OpenOptions},
     io,
@@ -122,6 +124,11 @@ pub fn info(path: &Path, read: bool) -> io::Result<(Info, Option<File>)> {
                 .0,
         )
         .open(path)?;
+    let data = inspect(&file)?;
+    Ok((data, read.then_some(file)))
+}
+
+fn inspect(file: &File) -> io::Result<Info> {
     let handle = HANDLE(file.as_raw_handle());
     let mut basic = BY_HANDLE_FILE_INFORMATION::default();
     let mut standard = FILE_STANDARD_INFO::default();
@@ -174,7 +181,7 @@ pub fn info(path: &Path, read: bool) -> io::Result<(Info, Option<File>)> {
         len: standard.EndOfFile as u64,
         modified: meta.modified()?,
     };
-    Ok((info, read.then_some(file)))
+    Ok(info)
 }
 
 pub fn pick() -> Result<Option<PathBuf>, String> {

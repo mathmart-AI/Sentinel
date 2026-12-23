@@ -1,6 +1,6 @@
 [package]
 name = "sentinel-maintenance"
-version = "5.8.0-preview.1"
+version = "5.8.0"
 edition = "2024"
 rust-version = "1.93"
 description = "Sentinel — maintenance locale de Windows"
@@ -24,6 +24,7 @@ tempfile = "3"
 time = { version = "0.3", features = ["formatting", "parsing", "macros", "local-offset", "serde-well-known"] }
 
 [target.'cfg(windows)'.dependencies]
+windows-core = "0.62.2"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_System_Com", "Win32_System_Ole",
     "Win32_System_UpdateAgent", "Win32_System_Power", "Win32_System_Threading",

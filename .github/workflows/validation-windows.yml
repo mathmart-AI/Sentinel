@@ -59,6 +59,12 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
       - name: Tests natifs et rendu logiciel
         run: cargo test --locked
+      - name: Déplacement et corbeille sur fichier témoin de la VM
+        run: |
+          $result = cargo test --locked windows::storage::change::tests::live_file_actions -- --exact --ignored --nocapture
+          $code = $LASTEXITCODE
+          $result | Write-Output
+          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) { throw 'Test de corbeille non exécuté ou échoué' }
       - name: Valider les règles du catalogue et ses paquets éditeurs sans installation
         timeout-minutes: 8
         run: |
@@ -137,7 +143,7 @@ jobs:
           if (@(InstalledProcesses).Count -ne 0) { throw 'Silent setup opened the desktop' }
           $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
-      - name: Mise à jour intégrée depuis la 5.6, relance et réduction de la fenêtre
+      - name: Mise à jour intégrée depuis la 5.7, relance et réduction de la fenêtre
         timeout-minutes: 5
         run: |
           $ErrorActionPreference = 'Stop'
@@ -145,15 +151,15 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SentinelMaintenance'
           $app = Join-Path $root 'Sentinel.exe'
           if ((Test-Path $app) -or (Test-Path $key)) { throw 'Existing installation' }
-          $old = Join-Path $env:RUNNER_TEMP 'Sentinel-Setup-5.6.0-x64.exe'
-          Invoke-WebRequest 'https://api.github.com/repositories/1309076352/releases/assets/924188019' -Headers @{ Accept = 'application/octet-stream' } -OutFile $old -MaximumRetryCount 2
-          if ((Get-FileHash $old -Algorithm SHA256).Hash -ne '74965a26371677ea3f6d83ddc8040dc1792ae75efd8f39af8f770ce325f31a09') {
+          $old = Join-Path $env:RUNNER_TEMP 'Sentinel-Setup-5.7.0-x64.exe'
+          Invoke-WebRequest 'https://api.github.com/repositories/1309076352/releases/assets/924665499' -Headers @{ Accept = 'application/octet-stream' } -OutFile $old -MaximumRetryCount 2
+          if ((Get-FileHash $old -Algorithm SHA256).Hash -ne '3deaea44f4014cb18ee9d6f41f0ccc7486cabbc8ca078c3c0d2cb64fd2b04cdf') {
             throw 'Unexpected previous installer'
           }
           $file = Get-ChildItem dist -Filter 'Sentinel-Setup-*-x64.exe'
           $expected = $file.Name -replace '^Sentinel-Setup-|-x64\.exe$',''
           $initial = Start-Process $old -ArgumentList '/S' -Wait -PassThru
-          if ($initial.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne '5.6.0') { throw '5.6 not installed' }
+          if ($initial.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne '5.7.0') { throw '5.7 not installed' }
           function InstalledProcesses {
             Get-Process -Name Sentinel -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }
           }
@@ -194,7 +200,7 @@ jobs:
             if ((Get-FileHash $app).Hash -ne (Get-FileHash 'target/x86_64-pc-windows-msvc/release/Sentinel.exe').Hash) {
               throw 'Unexpected upgraded binary'
             }
-            Write-Host "Verified relaunch: 5.6.0 -> $expected"
+            Write-Host "Verified relaunch: 5.7.0 -> $expected"
             Add-Type -Name SentinelWindow -Namespace Validation -MemberDefinition @'
           [System.Runtime.InteropServices.DllImport("user32.dll")]
           public static extern bool ShowWindowAsync(System.IntPtr hwnd, int cmd);

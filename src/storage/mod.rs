@@ -1,10 +1,12 @@
-//! User-initiated disk inventory. No elevated worker, maintenance log or write access.
+//! Disk inventory is read-only. File actions require a separate frozen preview.
+mod actions;
 mod compare;
 mod panel;
 mod scan;
 #[cfg(test)]
 mod tests;
 
+pub use actions::{Action, Plan};
 pub use compare::{Difference, Matches};
 pub use panel::{Message, PAGE_SIZE, Panel, Tab, Work};
 pub use scan::{Control, Progress, scan};
@@ -28,6 +30,15 @@ mod native {
     }
     pub fn reveal(_: &Path) -> Result<(), String> {
         Err("Windows requis.".into())
+    }
+    pub fn personal() -> Vec<PathBuf> {
+        vec![]
+    }
+    pub fn change(_: &Plan) -> Result<(), String> {
+        Err("Windows requis.".into())
+    }
+    pub fn writable(_: &Path, _: &fs::Metadata) -> bool {
+        true
     }
 
     pub fn info(path: &Path, read: bool) -> io::Result<(Info, Option<File>)> {

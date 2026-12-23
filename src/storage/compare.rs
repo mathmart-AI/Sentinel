@@ -103,7 +103,7 @@ impl Snapshot {
 }
 
 impl Tree {
-    fn checked(&self, i: usize, read: bool) -> io::Result<(PathBuf, Option<File>)> {
+    pub(super) fn checked(&self, i: usize, read: bool) -> io::Result<(PathBuf, Option<File>)> {
         let node = self
             .nodes
             .get(i)

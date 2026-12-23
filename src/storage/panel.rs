@@ -20,6 +20,8 @@ pub enum Work {
     Filter,
     Duplicates,
     Reveal,
+    Prepare,
+    Change,
 }
 
 impl Work {
@@ -31,6 +33,8 @@ impl Work {
             Self::Filter => "Filtrage des fichiers",
             Self::Duplicates => "Comparaison des fichiers",
             Self::Reveal => "Ouverture de l’emplacement",
+            Self::Prepare => "Vérification du fichier",
+            Self::Change => "Opération sur le fichier",
         }
     }
 
@@ -51,6 +55,9 @@ pub enum Message {
     Visit(usize),
     Select(usize),
     Reveal(usize),
+    Prepare(usize, Action),
+    Confirm,
+    Cancel,
     Tab(Tab),
     Page(usize),
     Extension(String),
@@ -70,6 +77,8 @@ pub enum Outcome {
     Largest(Vec<usize>),
     Compared(Arc<Matches>),
     Revealed,
+    Prepared(Option<Plan>),
+    Changed(String),
 }
 
 #[derive(Default)]
@@ -93,6 +102,8 @@ pub struct Panel {
     pub progress: Progress,
     pub paused: bool,
     pub error: Option<String>,
+    pub plan: Option<Plan>,
+    pub result: Option<String>,
     control: Arc<Control>,
 }
 
@@ -205,6 +216,7 @@ impl Panel {
         self.work = Some(work);
         self.progress = Progress::default();
         self.error = None;
+        self.result = None;
         self.paused = false;
         let control = self.control.clone();
         let launch = std::thread::Builder::new()
@@ -243,6 +255,18 @@ impl Panel {
             }
             Ok(Outcome::Picked(Some(path))) => self.input = path.display().to_string(),
             Ok(Outcome::Picked(None) | Outcome::Revealed) => (),
+            Ok(Outcome::Prepared(plan)) => self.plan = plan,
+            Ok(Outcome::Changed(result)) => {
+                self.result = Some(result);
+                self.tree = None;
+                self.changes = None;
+                self.matches = None;
+                self.selected = None;
+                self.folder = 0;
+                self.page = 0;
+                self.largest.clear();
+                self.filtered = false;
+            }
             Ok(Outcome::Scanned(tree, snapshot, changes)) => {
                 if snapshot.is_some() {
                     self.baseline = snapshot;
@@ -285,6 +309,23 @@ impl Panel {
                 }
                 Progress(p) => self.progress = p,
                 Finish(result) => self.finish(result),
+                _ => (),
+            }
+            return Task::none();
+        }
+        if self.plan.is_some() {
+            match msg {
+                Cancel => self.plan = None,
+                Confirm if available => {
+                    let plan = self.plan.take().unwrap();
+                    return self.task(Work::Change,move |_,_| {
+                        plan.apply()?;
+                        Ok(Outcome::Changed(match plan.target {
+                            Some(path) => format!("Fichier déplacé vers {}. Relancez l’analyse pour actualiser les tailles.",path.display()),
+                            None => "Fichier envoyé à la corbeille Windows. Il reste récupérable et occupe encore de l’espace.".into()
+                        }))
+                    });
+                }
                 _ => (),
             }
             return Task::none();
@@ -340,6 +381,22 @@ impl Panel {
                 if let Some(tree) = self.tree.clone() {
                     return self.task(Work::Reveal, move |_, _| {
                         tree.reveal(i).map(|_| Outcome::Revealed)
+                    });
+                }
+            }
+            Prepare(i, action) if available && self.selected == Some(i) => {
+                if let Some(tree) = self.tree.clone() {
+                    return self.task(Work::Prepare, move |_, _| {
+                        let destination = if action == Action::Move {
+                            let Some(dir) = native::pick()? else {
+                                return Ok(Outcome::Prepared(None));
+                            };
+                            Some(dir)
+                        } else {
+                            None
+                        };
+                        tree.prepare(i, destination)
+                            .map(|p| Outcome::Prepared(Some(p)))
                     });
                 }
             }

@@ -1083,27 +1083,38 @@ impl App {
                         | Event::Select(_)
                         | Event::Compare
                         | Event::Scan
+                        | Event::Prepare(..)
+                        | Event::Confirm
                 );
             let report_completion = self.page != Page::Storage
                 && matches!(event, Event::Finish(_))
                 && matches!(
                     self.storage.work,
-                    Some(crate::storage::Work::Scan | crate::storage::Work::Duplicates)
+                    Some(
+                        crate::storage::Work::Scan
+                            | crate::storage::Work::Duplicates
+                            | crate::storage::Work::Change
+                    )
                 );
             let task = self.storage.update(event, available).map(Storage);
+            if self.page != Page::Storage {
+                self.storage.plan = None;
+            }
             if report_completion {
                 self.completed_page = Some(Page::Storage);
                 self.notice = Some(if let Some(e) = &self.storage.error {
                     Finding::new(
                         Level::Warning,
-                        "Lecture du stockage interrompue",
+                        "Opération de stockage interrompue",
                         e.as_str(),
                     )
                 } else {
                     Finding::new(
                         Level::Info,
-                        "Lecture du stockage terminée",
-                        "Consultez les résultats et les éventuelles exclusions dans Stockage.",
+                        "Opération de stockage terminée",
+                        self.storage.result.as_deref().unwrap_or(
+                            "Consultez les résultats et les éventuelles exclusions dans Stockage.",
+                        ),
                     )
                 });
             }
@@ -1135,6 +1146,14 @@ impl App {
             return window::oldest().and_then(|id| window::minimize(id, true));
         }
         if let Close = msg {
+            if self.storage.plan.take().is_some() {
+                return top();
+            }
+            if self.storage.work == Some(crate::storage::Work::Change) {
+                return self.reject(
+                    "Attendez la fin de l’opération sur le fichier ou réduisez la fenêtre.",
+                );
+            }
             if self.support.take().is_some() {
                 return top();
             }
@@ -1237,6 +1256,7 @@ impl App {
             }
             Go(page) => {
                 self.completed_page = None;
+                self.storage.plan = None;
                 self.support = None;
                 self.notice = None;
                 self.page = page;
