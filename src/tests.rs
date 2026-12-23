@@ -966,6 +966,7 @@ fn all_pages_render_at_minimum_and_normal_sizes() {
         Page::Profiles,
         Page::Protection,
         Page::Startup,
+        Page::Storage,
         Page::Maintenance,
         Page::History,
     ] {

@@ -71,6 +71,8 @@ jobs:
           cargo test --locked windows::winget::live_vendor_prerequisites -- --exact --ignored --nocapture
       - name: Inventaire, journaux et plans Windows en lecture seule
         run: |
+          cargo test --locked windows::tests::live_storage -- --exact --ignored --nocapture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked windows::tests::live_overview -- --exact --ignored --nocapture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked windows::tests::live_profiles -- --exact --ignored

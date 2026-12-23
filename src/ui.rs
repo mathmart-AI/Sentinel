@@ -1,4 +1,5 @@
 mod startup;
+mod storage;
 use crate::{
     Destination,
     app::{App, Category, Message, Page},
@@ -139,6 +140,7 @@ fn launch<'a>(app: &App, s: impl text::IntoFragment<'a>, job: Job, primary: bool
 #[derive(Copy, Clone)]
 enum Icon {
     Home,
+    Storage,
     Startup,
     Pulse,
     Chip,
@@ -154,6 +156,9 @@ enum Icon {
 
 fn icon<'a>(kind: Icon, tone: Color, size: u16) -> View<'a> {
     let path = match kind {
+        Icon::Storage => {
+            "M6 4h12l4 10v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5z M2 14h20 M6 17h1 M10 17h1"
+        }
         Icon::Pulse => "M2 12h5l3-8 4 16 3-8h5",
         Icon::Startup => "M12 2v10 M6.2 5.5a9 9 0 1 0 11.6 0",
         Icon::Home => "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
@@ -183,7 +188,7 @@ fn icon<'a>(kind: Icon, tone: Color, size: u16) -> View<'a> {
         .into()
 }
 
-const NAVIGATION: [(Page, Icon); 9] = [
+const NAVIGATION: [(Page, Icon); 10] = [
     (Page::Home, Icon::Home),
     (Page::Diagnostics, Icon::Pulse),
     (Page::Devices, Icon::Chip),
@@ -191,6 +196,7 @@ const NAVIGATION: [(Page, Icon); 9] = [
     (Page::Protection, Icon::Shield),
     (Page::Startup, Icon::Startup),
     (Page::Profiles, Icon::Sliders),
+    (Page::Storage, Icon::Storage),
     (Page::Maintenance, Icon::Tool),
     (Page::History, Icon::Clock),
 ];
@@ -215,7 +221,9 @@ fn sidebar(app: &App) -> View<'_> {
         ]
         .spacing(12)
         .align_y(Center);
-        if app.busy.is_some() && app.operation_page() == page {
+        if (app.busy.is_some() && app.operation_page() == page)
+            || (page == Page::Storage && app.storage.running())
+        {
             link = link
                 .push(space::horizontal())
                 .push(icon(Icon::Clock, MINT, 15));
@@ -240,7 +248,7 @@ fn sidebar(app: &App) -> View<'_> {
         }
         let nav = button(link)
             .width(Fill)
-            .padding([9, 14])
+            .padding([7, 14])
             .style(move |_, status| button::Style {
                 background: Some(
                     if active {
@@ -505,12 +513,16 @@ pub fn view(app: &App) -> View<'_> {
                 .spacing(10),
             ));
         }
+        if app.page != Page::Storage && app.storage.running() {
+            body = body.push(storage::progress(app));
+        }
         let page = match app.page {
             Page::Home => home(app),
             Page::Devices => devices(app),
             Page::Updates => updates(app),
             Page::Protection => protection(app),
             Page::Startup => startup::view(app),
+            Page::Storage => storage::view(app),
             Page::Diagnostics => diagnostics(app),
             Page::Profiles => profiles(app),
             Page::Maintenance => maintenance(app),
@@ -627,7 +639,7 @@ fn home(app: &App) -> View<'_> {
                     }
                     Advice::Security => Some(("Sécurité", Message::Go(Page::Protection))),
                     Advice::Drivers => Some(("Matériel", Message::Go(Page::Devices))),
-                    Advice::Storage => Some(("Entretien", Message::Go(Page::Maintenance))),
+                    Advice::Storage => Some(("Stockage", Message::Go(Page::Storage))),
                     Advice::Startup => Some(("Démarrage", Message::Go(Page::Startup))),
                     Advice::Memory | Advice::Backup | Advice::Restart => None,
                 };
@@ -1755,6 +1767,15 @@ fn history(app: &App) -> View<'_> {
         .align_y(Center)
     ]
     .spacing(14);
+    if let Some(preview) = &app.support {
+        return body.push(card(column![
+            label("Aperçu du ZIP local"),
+            note("Le ZIP contiendra uniquement ce texte dans diagnostic.txt. Aucun journal brut, nom de fichier ou chemin ne sera joint. Aucun envoi automatique."),
+            container(text(preview.text()).color(INK).size(15)).padding(12)
+                .width(Fill).style(|_| surface(BG,LINE,9.)),
+            row![light("Annuler",Message::CancelSupport),go("Enregistrer le ZIP",Message::SaveSupport)].spacing(10)
+        ].spacing(12))).into();
+    }
     if let Some(i) = app.detail
         && let Some(entry) = app.entries.get(i)
     {
@@ -1762,7 +1783,12 @@ fn history(app: &App) -> View<'_> {
             .push(
                 row![
                     light("Retour à la liste", Message::Detail(None)),
-                    light("Copier le rapport", Message::Copy(i))
+                    light("Copier le rapport", Message::Copy(i)),
+                    action(
+                        "Préparer un ZIP",
+                        app.busy.is_none().then_some(Message::PreviewSupport),
+                        false
+                    )
                 ]
                 .spacing(12),
             )

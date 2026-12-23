@@ -18,6 +18,7 @@ pub(crate) use relaunch::relaunch;
 pub(crate) use release::latest as latest_release;
 mod servicing;
 mod startup;
+pub(crate) mod storage;
 #[cfg(test)]
 mod tests;
 mod trust;

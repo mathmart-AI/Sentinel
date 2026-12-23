@@ -10,6 +10,8 @@ Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AM
 
 **Déjà sur la 5.4 ou la 5.5 ?** Le dépôt a été renommé. Fermez Sentinel, téléchargez le Setup ci-dessus et lancez-le une fois, sans désinstaller l’ancienne version. Laissez **Relancer Sentinel** coché et cliquez sur **Terminer**. [Guide 5.6 : mise à niveau, démarrage et analyses](docs/guide-5.6.md).
 
+**Développement 5.8** · [Guide de la préversion Stockage et du ZIP de diagnostic](docs/stockage.md). Ces fonctions ne sont pas incluses dans le téléchargement stable 5.7 ci-dessus.
+
 ## Sur le PC Windows
 
 1. Téléchargez **Sentinel-Setup-5.7.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v5.7.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v5.7.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.

@@ -128,9 +128,17 @@ pub fn check(raw: &[u8], current: &str) -> Result<Option<Release>, String> {
     if doc.draft || doc.prerelease {
         return Err("Version instable.".into());
     }
-    if numbers(version).ok_or("Version invalide.")?
-        <= numbers(current).ok_or("Version locale invalide.")?
-    {
+    // Only the local build may be a preview. An official release of the
+    // same numeric version must supersede it. Remote tags stay strictly x.y.z.
+    let remote = numbers(version).ok_or("Version invalide.")?;
+    let (base, preview) = match current.split_once("-preview.") {
+        Some((base, n)) if n.parse::<u32>().is_ok_and(|v| v > 0 && v.to_string() == n) => {
+            (base, true)
+        }
+        _ => (current, false),
+    };
+    let local = numbers(base).ok_or("Version locale invalide.")?;
+    if remote < local || (remote == local && !preview) {
         return Ok(None);
     }
     let mut release = Release {
@@ -181,6 +189,22 @@ fn release_checks_origin_version_digest_and_size() {
     let candidate = json!({"tag_name":"v5.10.0","prerelease":false,"draft":false,"assets":[asset]});
     let parse = |doc: &serde_json::Value| check(doc.to_string().as_bytes(), "5.9.9");
     assert_eq!(parse(&candidate), Ok(Some(new.clone())));
+    assert_eq!(
+        check(candidate.to_string().as_bytes(), "5.10.0-preview.1"),
+        Ok(Some(new.clone()))
+    );
+    assert_eq!(
+        check(candidate.to_string().as_bytes(), "5.11.0-preview.1"),
+        Ok(None)
+    );
+    for invalid in [
+        "5.10.0-preview.0",
+        "5.10.0-preview.01",
+        "5.10.0-alpha",
+        "5.10.0-preview.",
+    ] {
+        assert!(check(candidate.to_string().as_bytes(), invalid).is_err());
+    }
     let changed_name = |repo: &str| {
         let doc = candidate.to_string().replace("mathmart-AI/Sentinel/", repo);
         check(doc.as_bytes(), "5.9.9")

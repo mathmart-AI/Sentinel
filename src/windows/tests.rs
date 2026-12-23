@@ -318,3 +318,55 @@ fn live_startup() {
             .is_none()
     );
 }
+
+#[test]
+#[ignore = "Reads local drive capacity and uses a disposable NTFS fixture only."]
+fn live_storage() {
+    use crate::storage::{Control, scan};
+    use std::{fs, process::Command, time::Instant};
+
+    let volumes = super::storage::volumes();
+    assert!(volumes.iter().any(|v| v.total > 0 && v.free <= v.total));
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let system = super::system_dir().unwrap();
+    fs::create_dir(root.join("data")).unwrap();
+    fs::write(root.join("data/example.bin"), vec![1u8; 1024 * 1024]).unwrap();
+    let compress = Command::new(system.join("compact.exe"))
+        .current_dir(root)
+        .args(["/C", "/I", "/Q", r"data\example.bin"])
+        .output()
+        .unwrap();
+    assert!(compress.status.success());
+    // Fixed relative names only. Create the junction outside the target.
+    let link = Command::new(system.join("cmd.exe"))
+        .current_dir(root)
+        .args(["/D", "/C", "mklink", "/J", "alias", "data"])
+        .output()
+        .unwrap();
+    assert!(link.status.success());
+    let control = Control::default();
+    let tree = scan(root.to_owned(), &control, |_| {}).unwrap();
+    assert_eq!(tree.skipped.excluded, 1);
+    assert!(!tree.skipped.partial());
+    assert_eq!(tree.nodes[0].size.files, 1);
+    assert_eq!(tree.nodes[0].size.bytes, 1024 * 1024);
+    assert!(tree.nodes[0].size.allocated < tree.nodes[0].size.bytes);
+    assert!(scan(root.join("alias"), &control, |_| {}).is_err());
+    fs::remove_dir(root.join("alias")).unwrap();
+    let deep = root.join("long".repeat(34)).join("path".repeat(34));
+    fs::create_dir_all(&deep).unwrap();
+    fs::write(deep.join("sentinel.bin"), b"fixture").unwrap();
+    let start = Instant::now();
+    for n in 0..1000 {
+        fs::write(root.join(format!("test-{n}.tmp")), b"file").unwrap();
+    }
+    let tree = scan(root.to_owned(), &control, |_| {}).unwrap();
+    assert_eq!(tree.nodes[0].size.files, 1002);
+    assert!(!tree.skipped.partial());
+    println!(
+        "Storage fixture: 1002 files, scan: {:?}, including fixture creation: {:?}",
+        tree.elapsed,
+        start.elapsed()
+    );
+}

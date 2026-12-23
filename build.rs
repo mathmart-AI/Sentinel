@@ -44,8 +44,15 @@ fn main() {
     fs::write(&path, directory).unwrap();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let manifest = out.join("Sentinel.manifest");
-        let xml =
-            include_str!("assets/windows.manifest").replace("@VERSION@", env!("CARGO_PKG_VERSION"));
+        // Win32 assembly identities contain four numeric components only.
+        let version = concat!(
+            env!("CARGO_PKG_VERSION_MAJOR"),
+            ".",
+            env!("CARGO_PKG_VERSION_MINOR"),
+            ".",
+            env!("CARGO_PKG_VERSION_PATCH")
+        );
+        let xml = include_str!("assets/windows.manifest").replace("@VERSION@", version);
         fs::write(&manifest, xml).unwrap();
         winresource::WindowsResource::new()
             .set("ProductName", "Sentinel")

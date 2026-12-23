@@ -15,6 +15,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+NUMERIC_VERSION = VERSION.split("-", 1)[0]
 
 
 def cargo(*args, env=None):
@@ -60,9 +61,9 @@ def verify_gui(path, *, setup):
     level = b'requireAdministrator' if setup else b'asInvoker'
     if b'requestedExecutionLevel level="' + level + b'"' not in data:
         raise RuntimeError(f"Manifeste incorrect : {path.name}")
-    identity = f'<assemblyIdentity name="Sentinel.Maintenance" version="{VERSION}.0"'.encode("ascii")
+    identity = f'<assemblyIdentity name="Sentinel.Maintenance" version="{NUMERIC_VERSION}.0"'.encode("ascii")
     if not setup and identity not in data:
-        raise RuntimeError(f"Version de manifeste incorrecte : {path.name} (attendu {VERSION}.0)")
+        raise RuntimeError(f"Version de manifeste incorrecte : {path.name} (attendu {NUMERIC_VERSION}.0)")
 
 
 def notices(target):
@@ -111,9 +112,11 @@ def package(installer):
     archive = DIST / f"Sentinel-{VERSION}-Windows-x64.zip"
     setup_hash = hashlib.sha256(installer.read_bytes()).hexdigest()
     setup_line = f"{setup_hash}  {installer.name}\n"
+    preview = VERSION != NUMERIC_VERSION
+    source = "actions" if preview else f"releases/tag/v{VERSION}"
     guide = (
         f"Sentinel Maintenance {VERSION} · Windows 10 et 11 x64\r\n\r\n"
-        f"Extrayez ce ZIP. Vérifiez le SHA-256 de {installer.name} sur la page de publication.\r\n"
+        f"Extrayez ce ZIP. Vérifiez le SHA-256 de {installer.name} avec SHA256SUMS.txt.\r\n"
         "Fermez Sentinel puis lancez le Setup. Il installe l’application, sans lancer de maintenance.\r\n"
         "Ouvrez Sentinel depuis Démarrer. Une autorisation Windows permet de réutiliser les droits pendant la session.\r\n"
         "Dans Mises à jour, choisissez Tout mettre à jour ou cochez les éléments puis Installer la sélection.\r\n"
@@ -123,6 +126,7 @@ def package(installer):
         "Une offre déjà tentée peut rester en pause jusqu’à 24 h. Cochez-la individuellement pour réessayer.\r\n"
         "Réglez les options des lots dans Profils. Après un redémarrage demandé, choisissez Vérifier maintenant sur l’accueil.\r\n"
         "Pendant une analyse : Réduire laisse Sentinel ouvert. Changez de page et cliquez sur Voir le suivi pour revenir.\r\n"
+        "Stockage : choisissez un disque ou un dossier local puis Analyser. Les doublons sont recherchés sur demande.\r\n"
         "Démarrage > Gérables : désactivez ou restaurez les applications compatibles de votre compte après confirmation.\r\n"
         "Les indices à examiner ne prouvent pas une infection. Consultez Sécurité pour vérifier votre antivirus.\r\n"
         "Sentinel recherche une version stable à l’ouverture. Choisissez Mettre à jour maintenant ou Plus tard.\r\n"
@@ -130,8 +134,10 @@ def package(installer):
         "Vérification manuelle : Mises à jour > Vérifier la version de Sentinel.\r\n"
         "Rapports et traces : %LOCALAPPDATA%\\SentinelMaintenance.\r\n"
         "L’installateur ne possède pas de signature Authenticode. Ne désactivez aucune protection.\r\n"
-        f"https://github.com/mathmart-AI/Sentinel/releases/tag/v{VERSION}\r\n"
+        f"https://github.com/mathmart-AI/Sentinel/{source}\r\n"
     )
+    if preview:
+        guide = "VERSION DE TEST — remplace l’installation existante. Utilisez un PC de test.\r\n" + guide
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
         bundle.write(installer, installer.name, compress_type=zipfile.ZIP_STORED)
         bundle.write(DIST / "Licences.txt", "Licences.txt")
@@ -168,7 +174,8 @@ def main():
     icon = next(p for e in events if e.get("out_dir") and (p := Path(e["out_dir"]) / "sentinel.ico").is_file())
     notices(args.target)
     prefix = "/" if os.name == "nt" else "-"
-    definitions = {"DIST": DIST, "BINARY": binary, "VERSION": VERSION, "APPICON": icon}
+    definitions = {"DIST": DIST, "BINARY": binary, "VERSION": VERSION,
+                   "NUMERIC_VERSION": NUMERIC_VERSION, "APPICON": icon}
     subprocess.run([str(args.nsis.resolve()), prefix + "V3", prefix + "WX", prefix + "INPUTCHARSET", "UTF8",
                     *[f"{prefix}D{k}={v}" for k, v in definitions.items()],
                     str(ROOT / "installer/Sentinel.nsi")], cwd=ROOT, check=True)

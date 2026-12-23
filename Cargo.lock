@@ -2204,7 +2204,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "sentinel-maintenance"
-version = "5.7.0"
+version = "5.8.0-preview.1"
 dependencies = [
  "cab",
  "ed25519-dalek",
