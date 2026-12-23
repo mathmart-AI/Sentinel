@@ -20,7 +20,7 @@ Cette procédure sépare les essais de lecture des opérations qui modifient un 
 
 13. Sous **Mises à jour**, vérifiez l’horodatage UTC du catalogue signé. Sans lancer d’installation, conservez une sélection et passez une échéance de six heures (ou mettez la VM en veille plus de six heures). La sélection doit rester intacte. Utilisez **Actualiser** pour recalculer la liste. Sur une VM sans connexion, distinguez le cache non expiré, l’index de secours et les sources Windows indisponibles.
 
-## Préversion 5.8 · stockage et ZIP local
+## Depuis la 5.8 · stockage et ZIP local
 
 Utilisez un dossier de test non synchronisé et des fichiers sans valeur. L’analyse ne doit pas nécessiter l’assistant administrateur. Voir le [guide des commandes et limites](stockage.md).
 
@@ -31,6 +31,8 @@ Utilisez un dossier de test non synchronisé et des fichiers sans valeur. L’an
 5. **Rapports** : dans Historique, préparez un ZIP. L’annulation ne doit créer aucun fichier. Après confirmation, comparez le seul fichier diagnostic.txt à l’aperçu. Vérifiez l’absence de chemin, nom d’utilisateur, description libre et empreinte de paquet, même si les journaux originaux en contiennent.
 
 ## Essais avec modifications, sur machine dédiée
+
+- **Stockage** : créez un fichier texte sans valeur dans Téléchargements. Refusez puis confirmez son déplacement dans un dossier de test du même disque. Vérifiez l’absence d’écrasement et le refus après remplacement ou création d’un lien physique. Testez le recyclage et la restauration dans Windows. Avec une corbeille indisponible, contrôlez le refus et l’absence de suppression définitive. La validation GitHub utilise uniquement son propre fichier témoin de la machine jetable.
 
 Utilisez une sauvegarde indépendante et un compte de test. Pour une VM, créez un instantané au préalable. Un PC physique est préférable pour vérifier les pilotes, la batterie et les changements de plan d’alimentation. Ne lancez pas la v4 en parallèle.
 

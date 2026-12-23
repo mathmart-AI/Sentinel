@@ -253,6 +253,24 @@ fn live_stable_channel() {
     {
         assert_eq!(format!("v{}", published.version), expected);
     }
+    let remote = published
+        .version
+        .split('.')
+        .map(|s| s.parse::<u32>().unwrap())
+        .collect::<Vec<_>>();
+    for (previous, expected) in [
+        ("5.7.0", remote.as_slice() > &[5, 7, 0]),
+        ("5.8.0-preview.1", remote.as_slice() >= &[5, 8, 0]),
+        ("5.8.0", remote.as_slice() > &[5, 8, 0]),
+        ("5.9.0", remote.as_slice() > &[5, 9, 0]),
+        ("6.0.0", remote.as_slice() > &[6, 0, 0]),
+    ] {
+        assert_eq!(
+            release::check(&metadata, previous).unwrap(),
+            expected.then_some(published.clone())
+        );
+        println!("Client {previous}: mise à jour disponible = {expected}");
+    }
     assert_eq!(
         release::check(&metadata, &published.version).unwrap(),
         None,

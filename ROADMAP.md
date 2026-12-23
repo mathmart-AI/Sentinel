@@ -1,6 +1,6 @@
 # Feuille de route de Sentinel
 
-**Base publiée : [5.7.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v5.7.0).** Cible : Windows 10 et 11 x64. Ce document décrit des propositions, pas les fonctions de la version installée.
+**[Dernière version stable](https://github.com/mathmart-AI/Sentinel/releases/latest)** · Cible : Windows 10 et 11 x64. Le calendrier initial est conservé comme référence. Voir les [notes de publication](https://github.com/mathmart-AI/Sentinel/releases) pour les fonctions livrées en avance.
 
 [Suivi des jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Tickets de planification](https://github.com/mathmart-AI/Sentinel/issues?q=is%3Aissue%20label%3Aroadmap) · [Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Décisions sur le moniteur](docs/moniteur.md)
 
@@ -97,7 +97,7 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 - Navigation et réduction possibles pendant une analyse. Pas de maintenance ni de téléchargement d’un installateur au démarrage sans accord.
 - Une mesure absente est inconnue, pas nulle. Conserver les protections Windows et ne jamais contourner une demande d’autorisation.
 - Prévisualiser les effets d’une action, confirmer les changements, mesurer le résultat et conserver une voie de restauration quand elle existe. Une mise à la corbeille n’est pas un gain immédiat d’espace libre.
-- Tests automatisés et compilation x64, puis vérifications sur Windows 10 et 11 et matériel pertinent. Une VM Windows Server ne valide pas tous les capteurs. Voir [la recette](docs/validation-windows.md).
+- Pour les versions 5.8, 5.9 et 6.0 : CI, tests natifs, installation, mise à niveau depuis la stable précédente, relance et provenance sur Windows Server 2025 x64 avant publication. La recette complémentaire sur PC Windows 10 et 11 est réalisée par le propriétaire après publication. Une VM Windows Server ne remplace pas ces essais. Voir [la recette](docs/validation-windows.md).
 - Pour une stable : Setup x64, ZIP contenant le même Setup, empreintes, provenance, essai depuis la version précédente et contrôle du canal GitHub. [Mode opératoire](docs/publication.md).
 
 ## À arbitrer après le premier cycle

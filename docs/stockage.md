@@ -1,6 +1,6 @@
-# Stockage · préversion 5.8
+# Stockage et diagnostic local · depuis Sentinel 5.8
 
-Cette page est en cours de validation sur la branche de développement. Elle n’est pas incluse dans la 5.7 stable. Le Setup de test remplace l’installation locale : utilisez une machine de test. La recherche de mises à jour continue de ne proposer que les éditions stables, y compris la 5.8.0 lorsqu’elle remplacera sa préversion.
+Depuis la 5.7 ou la préversion 5.8.0-preview.1, choisissez **Mises à jour → Vérifier la version de Sentinel**, puis acceptez la version stable proposée. L’installateur remplace la version existante et relance Sentinel. L’analyse du stockage n’est pas lancée automatiquement.
 
 ## Trouver ce qui occupe le disque
 
@@ -14,7 +14,14 @@ Cette page est en cours de validation sur la branche de développement. Elle n�
 
 Dans le dossier voulu, ouvrez **Doublons**, puis **Rechercher les doublons**. Seuls les fichiers non vides de même taille sont relus. Sentinel vérifie identité, date et taille, calcule une empreinte SHA-256 puis compare le contenu octet par octet. Les fichiers modifiés, liés ou occupés peuvent être écartés. Le résultat est limité à 500 groupes et 10 000 copies ; les dix premiers chemins par groupe sont affichés. L’estimation des copies n’est pas une promesse d’espace récupérable.
 
-Cette préversion ne propose **ni suppression, ni déplacement, ni mise à la corbeille**. Un contenu identique ne signifie pas qu’un logiciel peut se passer d’une copie. Évitez les modifications manuelles dans Windows, les répertoires de logiciels, AppData et les sauvegardes de jeux.
+Un contenu identique ne signifie pas qu’un logiciel peut se passer d’une copie. Aucun fichier n’est coché ou retiré automatiquement. Vérifiez le chemin de chaque exemplaire.
+
+## Déplacer un fichier ou l’envoyer à la corbeille
+
+Sélectionnez un seul fichier. **Déplacer…** ouvre le choix du dossier de destination, sur le même volume, sans écrasement. **Corbeille…** demande un recyclage Windows, sans suppression définitive de secours. Vérifiez chemin, date et taille, puis confirmez ou annulez. Une entrée modifiée, remplacée, liée ou non vérifiable doit être réanalysée. Après une réussite, relancez l’analyse pour obtenir une nouvelle mesure.
+
+- Les actions sont limitées à des formats connus de documents, médias et archives, sous Bureau, Documents, Téléchargements, Images, Vidéos et Musique du compte, sur disque fixe local. Les dossiers, fichiers système, exécutables, éléments en lecture seule, emplacements cloud reconnus et zones sensibles comme AppData ou les dossiers de sauvegarde reconnus sont exclus. Les dossiers personnels redirigés ou aux chemins ambigus peuvent rester en lecture seule.
+- Pour revenir en arrière, utilisez **Restaurer** dans la corbeille Windows avant qu’elle ne soit vidée, ou redéplacez le fichier à son emplacement initial. La corbeille occupe toujours de l’espace. Si Windows ne confirme pas le recyclage, vérifiez l’Explorateur et la corbeille avant toute nouvelle tentative.
 
 ## Comprendre les limites
 
