@@ -82,7 +82,7 @@ fn item<'a>(i: &'a Item, idle: bool) -> View<'a> {
 }
 
 pub(super) fn view(app: &App) -> View<'_> {
-    let idle = app.busy.is_none();
+    let idle = app.idle();
     let mut body = column![
         row![
             text("Démarrage").size(28).font(BOLD),

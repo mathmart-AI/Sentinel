@@ -20,7 +20,19 @@ Cette procédure sépare les essais de lecture des opérations qui modifient un 
 
 13. Sous **Mises à jour**, vérifiez l’horodatage UTC du catalogue signé. Sans lancer d’installation, conservez une sélection et passez une échéance de six heures (ou mettez la VM en veille plus de six heures). La sélection doit rester intacte. Utilisez **Actualiser** pour recalculer la liste. Sur une VM sans connexion, distinguez le cache non expiré, l’index de secours et les sources Windows indisponibles.
 
+## Depuis la 5.8 · stockage et ZIP local
+
+Utilisez un dossier de test non synchronisé et des fichiers sans valeur. L’analyse ne doit pas nécessiter l’assistant administrateur. Voir le [guide des commandes et limites](stockage.md).
+
+1. **Mesure** : sur Windows 10 et 11, comparez les capacités des volumes et les tailles logique/allouée d’un dossier témoin avec les propriétés de l’Explorateur. Comparez un SSD et un HDD. Relevez nombre d’entrées, durée, pic mémoire, fluidité et délai d’arrêt. Un lien physique ne doit être compté qu’une fois et une jonction ne doit pas être parcourue.
+2. **Pause** : ouvrez Stockage, vérifiez qu’aucun dossier n’est scanné sans clic. Lancez une mesure, passez par Vue d’ensemble, réduisez puis restaurez la fenêtre. Testez Pause, Reprendre et Arrêter depuis une pause. L’inventaire interrompu doit rester lisible mais ne pas remplacer la dernière référence utilisable.
+3. **Comparaison** : mesurez le même dossier avant et après ajout d’une copie. Vérifiez la variation et l’absence de faux doublon pour deux contenus de même taille. Modifiez une cible après la mesure ; le bouton Explorateur doit inviter à relancer. Vérifiez les filtres par extension, âge et taille et la remontée à la racine.
+4. **Limites** : en compte standard, contrôlez les accès refusés et l’absence de nouvelle demande UAC. Sur un compte de test OneDrive, vérifiez que les éléments « en ligne uniquement » restent dans cet état avant et après analyse et recherche de doublons. Ne pas conclure à partir d’une jonction seule. Tester un disque amovible absent et un répertoire sans droits.
+5. **Rapports** : dans Historique, préparez un ZIP. L’annulation ne doit créer aucun fichier. Après confirmation, comparez le seul fichier diagnostic.txt à l’aperçu. Vérifiez l’absence de chemin, nom d’utilisateur, description libre et empreinte de paquet, même si les journaux originaux en contiennent.
+
 ## Essais avec modifications, sur machine dédiée
+
+- **Stockage** : créez un fichier texte sans valeur dans Téléchargements. Refusez puis confirmez son déplacement dans un dossier de test du même disque. Vérifiez l’absence d’écrasement et le refus après remplacement ou création d’un lien physique. Testez le recyclage et la restauration dans Windows. Avec une corbeille indisponible, contrôlez le refus et l’absence de suppression définitive. La validation GitHub utilise uniquement son propre fichier témoin de la machine jetable.
 
 Utilisez une sauvegarde indépendante et un compte de test. Pour une VM, créez un instantané au préalable. Un PC physique est préférable pour vérifier les pilotes, la batterie et les changements de plan d’alimentation. Ne lancez pas la v4 en parallèle.
 
@@ -44,6 +56,7 @@ Les tests classiques utilisent des données fictives et des dossiers temporaires
 
 ```powershell
 cargo test --locked
+cargo test --locked windows::tests::live_storage -- --exact --ignored --nocapture
 cargo test --locked live_overview -- --ignored --nocapture
 cargo test --locked live_profiles -- --ignored --nocapture
 cargo test --locked live_startup -- --ignored --nocapture
@@ -58,7 +71,7 @@ cargo test --release --locked windows::drivers::live_signed_drivers -- --exact -
 cargo test --locked live_defender -- --ignored --nocapture
 ```
 
-`live_downloads` vérifie le Setup 5.2 et un CAB Ethernet officiel dans un répertoire temporaire, sans exécution. Le dernier contrôle suppose un Defender actif, lisible par le compte utilisé. Pour un signalement, relevez l’action, l’heure, le code Windows et le titre du contrôle. Relisez et expurgez les rapports avant de les transmettre.
+`live_storage` lit les capacités locales et crée uniquement dans un répertoire NTFS temporaire une jonction, un fichier compressé, un chemin long et 1 000 petits fichiers témoins. `live_downloads` vérifie le Setup 5.2 et un CAB Ethernet officiel dans un répertoire temporaire, sans exécution. Le dernier contrôle suppose un Defender actif, lisible par le compte utilisé. Pour un signalement, relevez l’action, l’heure, le code Windows et le titre du contrôle. Relisez et expurgez les rapports avant de les transmettre.
 
 Depuis la 5.7, `live_signed_catalog` vérifie le [catalogue public](catalogue.md), télécharge et contrôle les paquets éditeurs puis les supprime, sans les lancer. `live_vendor_prerequisites` suppose WinGet officiel sans épinglage et au moins un produit reconnu sur la VM, par exemple Git x64. Il vérifie la lecture sans accepter les accords du Store et le refus du relais sur une machine gérée. `live_signed_drivers` vérifie les archives, le contenu des INF et leurs signatures Windows, sans les installer. Ces contrôles dépendent des sources publiques : prévoir plus de 1 Go de trafic en tout et plusieurs Go libres pour l’extraction.
 

@@ -56,3 +56,5 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked
+      - name: Déplacement et corbeille sur fichier témoin de la VM
+        run: cargo test --locked windows::storage::change::tests::live_file_actions -- --exact --ignored --nocapture

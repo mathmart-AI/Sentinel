@@ -24,6 +24,7 @@ pub enum Page {
     Startup,
     Diagnostics,
     Profiles,
+    Storage,
     Maintenance,
     History,
 }
@@ -38,6 +39,7 @@ impl Page {
             Self::Startup => "Démarrage",
             Self::Diagnostics => "Diagnostics",
             Self::Profiles => "Profils",
+            Self::Storage => "Stockage",
             Self::Maintenance => "Entretien",
             Self::History => "Historique",
         }
@@ -71,6 +73,9 @@ pub enum Message {
     CleanupTarget(usize, bool),
     RequestCleanup,
     Detail(Option<usize>),
+    PreviewSupport,
+    SaveSupport,
+    CancelSupport,
     SetProfile(Profile),
     Filter(String),
     OnlyIssues(bool),
@@ -79,6 +84,7 @@ pub enum Message {
     SearchStartup(String),
     StartupFilter(crate::startup::Filter),
     StartupPage(usize),
+    Storage(crate::storage::Message),
     DiagnosticsMenu,
     Repair,
     Category(Category),
@@ -111,6 +117,7 @@ pub struct App {
     /// None: no worker, Some(false): a different account authorised Windows only.
     pub admin: Option<bool>,
     pub page: Page,
+    pub storage: crate::storage::Panel,
     pub busy: Option<Job>,
     // Keep ownership of the operation separate from the page being viewed.
     pub origin: Option<Page>,
@@ -148,6 +155,7 @@ pub struct App {
     pub store: Option<crate::components::Store>,
     pub cleanup_enabled: [bool; crate::cleanup::TARGETS.len()],
     pub entries: Vec<Entry>,
+    pub support: Option<crate::support::Preview>,
     pub detail: Option<usize>,
     pub last: HashMap<Page, Entry>,
     pub notice: Option<Finding>,
@@ -353,6 +361,10 @@ fn work(
 }
 
 impl App {
+    pub fn idle(&self) -> bool {
+        self.busy.is_none() && !self.storage.running()
+    }
+
     fn boot() -> (Self, Task<Message>) {
         let app = Self::new();
         #[cfg(all(windows, not(test)))]
@@ -398,7 +410,11 @@ impl App {
     }
 
     pub fn startup_offer(&self) -> Option<&Release> {
-        if self.startup == Startup::Offered && self.busy.is_none() && self.confirmation.is_none() {
+        if self.startup == Startup::Offered
+            && self.busy.is_none()
+            && self.confirmation.is_none()
+            && !self.storage.running()
+        {
             self.release.as_ref()
         } else {
             None
@@ -733,6 +749,9 @@ impl App {
     }
 
     fn start(&mut self, job: Job) -> Task<Message> {
+        if self.storage.running() {
+            return self.reject("Attendez la fin de la lecture ou arrêtez-la dans Stockage.");
+        }
         if let Err(e) = self.validate(&job) {
             return self.reject(e);
         }
@@ -1047,6 +1066,64 @@ impl App {
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         use Message::*;
+        if let Storage(event) = msg {
+            use crate::storage::Message as Event;
+            let available =
+                self.busy.is_none() && self.confirmation.is_none() && self.page == Page::Storage;
+            if (self.page != Page::Storage || self.confirmation.is_some())
+                && !matches!(event, Event::Finish(_) | Event::Progress(_))
+            {
+                return Task::none();
+            }
+            let reposition = available
+                && matches!(
+                    event,
+                    Event::Visit(_)
+                        | Event::Page(_)
+                        | Event::Select(_)
+                        | Event::Compare
+                        | Event::Scan
+                        | Event::Prepare(..)
+                        | Event::Confirm
+                );
+            let report_completion = self.page != Page::Storage
+                && matches!(event, Event::Finish(_))
+                && matches!(
+                    self.storage.work,
+                    Some(
+                        crate::storage::Work::Scan
+                            | crate::storage::Work::Duplicates
+                            | crate::storage::Work::Change
+                    )
+                );
+            let task = self.storage.update(event, available).map(Storage);
+            if self.page != Page::Storage {
+                self.storage.plan = None;
+            }
+            if report_completion {
+                self.completed_page = Some(Page::Storage);
+                self.notice = Some(if let Some(e) = &self.storage.error {
+                    Finding::new(
+                        Level::Warning,
+                        "Opération de stockage interrompue",
+                        e.as_str(),
+                    )
+                } else {
+                    Finding::new(
+                        Level::Info,
+                        "Opération de stockage terminée",
+                        self.storage.result.as_deref().unwrap_or(
+                            "Consultez les résultats et les éventuelles exclusions dans Stockage.",
+                        ),
+                    )
+                });
+            }
+            return if reposition {
+                Task::batch([task, top()])
+            } else {
+                task
+            };
+        }
         #[cfg(windows)]
         if let CatalogStatus(value) = msg {
             self.catalog_status = value;
@@ -1069,6 +1146,17 @@ impl App {
             return window::oldest().and_then(|id| window::minimize(id, true));
         }
         if let Close = msg {
+            if self.storage.plan.take().is_some() {
+                return top();
+            }
+            if self.storage.work == Some(crate::storage::Work::Change) {
+                return self.reject(
+                    "Attendez la fin de l’opération sur le fichier ou réduisez la fenêtre.",
+                );
+            }
+            if self.support.take().is_some() {
+                return top();
+            }
             if self.busy.as_ref().is_some_and(Job::confirm) {
                 return self.reject(
                     "Cette opération est en cours. Utilisez « Réduire » pour la laisser continuer.",
@@ -1077,6 +1165,7 @@ impl App {
             if self.confirmation.take().is_some() {
                 return top();
             }
+            self.storage.cancel();
             return iced::exit();
         }
         if self.busy.is_some() {
@@ -1167,11 +1256,21 @@ impl App {
             }
             Go(page) => {
                 self.completed_page = None;
+                self.storage.plan = None;
+                self.support = None;
                 self.notice = None;
                 self.page = page;
                 self.detail = None;
-                if cfg!(all(windows, not(test))) {
+                if cfg!(all(windows, not(test))) && !self.storage.running() {
                     match page {
+                        Page::Storage if self.storage.volumes.is_empty() => {
+                            return Task::batch([
+                                top(),
+                                self.storage
+                                    .update(crate::storage::Message::Refresh, true)
+                                    .map(Storage),
+                            ]);
+                        }
                         Page::Startup if self.startup_report.is_none() => {
                             return self.start(Job::Startup);
                         }
@@ -1197,6 +1296,10 @@ impl App {
                 return top();
             }
             Request(job) => {
+                if self.storage.running() {
+                    return self
+                        .reject("Attendez la fin de la lecture ou arrêtez-la dans Stockage.");
+                }
                 if !cfg!(windows) && !cfg!(test) {
                     return self.reject("Windows 10 ou 11 est requis.");
                 }
@@ -1391,7 +1494,39 @@ impl App {
                 return self.select_candidates(candidates);
             }
             SetProfile(p) => self.profile = Some(p),
+            PreviewSupport if self.page == Page::History && self.idle() => {
+                if let Some(entry) = self.detail.and_then(|i| self.entries.get(i)) {
+                    self.support = Some(crate::support::Preview::from_entry(entry));
+                    self.notice = None;
+                    return top();
+                }
+            }
+            CancelSupport => self.support = None,
+            SaveSupport if self.page == Page::History && self.idle() => {
+                if let Some(preview) = self.support.as_ref() {
+                    let Some(dir) = self.archive.as_deref() else {
+                        return self.reject("Le dossier des rapports est indisponible.");
+                    };
+                    match preview.save(dir) {
+                        Ok(path) => {
+                            self.support = None;
+                            self.completed_page = None;
+                            self.notice = Some(Finding::new(
+                                Level::Ok,
+                                "ZIP enregistré sur ce PC",
+                                path.display().to_string(),
+                            ));
+                            return top();
+                        }
+                        Err(e) => {
+                            return self.reject(format!("Impossible d’enregistrer le ZIP : {e}"));
+                        }
+                    }
+                }
+            }
+            SaveSupport | PreviewSupport => (),
             Detail(index) => {
+                self.support = None;
                 self.detail = index;
                 return top();
             }
@@ -1419,9 +1554,10 @@ impl App {
             }
             #[cfg(windows)]
             CatalogStatus(_) => (),
-            StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize
-            | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close
-            | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
+            Storage(_) | StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates
+            | Minimize | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_)
+            | Completed(_) | Close | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_)
+            | Optional(_) => (),
         }
         Task::none()
     }

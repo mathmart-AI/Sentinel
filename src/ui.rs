@@ -1,4 +1,5 @@
 mod startup;
+mod storage;
 use crate::{
     Destination,
     app::{App, Category, Message, Page},
@@ -129,16 +130,13 @@ fn light<'a>(s: impl text::IntoFragment<'a>, msg: Message) -> View<'a> {
 // Cached pages remain usable during long operations. Disable controls
 // that would request a second operation, but keep navigation and filters.
 fn launch<'a>(app: &App, s: impl text::IntoFragment<'a>, job: Job, primary: bool) -> View<'a> {
-    action(
-        s,
-        app.busy.is_none().then_some(Message::Request(job)),
-        primary,
-    )
+    action(s, app.idle().then_some(Message::Request(job)), primary)
 }
 
 #[derive(Copy, Clone)]
 enum Icon {
     Home,
+    Storage,
     Startup,
     Pulse,
     Chip,
@@ -154,6 +152,9 @@ enum Icon {
 
 fn icon<'a>(kind: Icon, tone: Color, size: u16) -> View<'a> {
     let path = match kind {
+        Icon::Storage => {
+            "M6 4h12l4 10v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5z M2 14h20 M6 17h1 M10 17h1"
+        }
         Icon::Pulse => "M2 12h5l3-8 4 16 3-8h5",
         Icon::Startup => "M12 2v10 M6.2 5.5a9 9 0 1 0 11.6 0",
         Icon::Home => "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
@@ -183,7 +184,7 @@ fn icon<'a>(kind: Icon, tone: Color, size: u16) -> View<'a> {
         .into()
 }
 
-const NAVIGATION: [(Page, Icon); 9] = [
+const NAVIGATION: [(Page, Icon); 10] = [
     (Page::Home, Icon::Home),
     (Page::Diagnostics, Icon::Pulse),
     (Page::Devices, Icon::Chip),
@@ -191,6 +192,7 @@ const NAVIGATION: [(Page, Icon); 9] = [
     (Page::Protection, Icon::Shield),
     (Page::Startup, Icon::Startup),
     (Page::Profiles, Icon::Sliders),
+    (Page::Storage, Icon::Storage),
     (Page::Maintenance, Icon::Tool),
     (Page::History, Icon::Clock),
 ];
@@ -215,7 +217,9 @@ fn sidebar(app: &App) -> View<'_> {
         ]
         .spacing(12)
         .align_y(Center);
-        if app.busy.is_some() && app.operation_page() == page {
+        if (app.busy.is_some() && app.operation_page() == page)
+            || (page == Page::Storage && app.storage.running())
+        {
             link = link
                 .push(space::horizontal())
                 .push(icon(Icon::Clock, MINT, 15));
@@ -240,7 +244,7 @@ fn sidebar(app: &App) -> View<'_> {
         }
         let nav = button(link)
             .width(Fill)
-            .padding([9, 14])
+            .padding([7, 14])
             .style(move |_, status| button::Style {
                 background: Some(
                     if active {
@@ -275,8 +279,7 @@ fn sidebar(app: &App) -> View<'_> {
     } else {
         action(
             "Activer les droits",
-            (app.busy.is_none() && app.confirmation.is_none())
-                .then_some(Message::Request(Job::Connect)),
+            (app.idle() && app.confirmation.is_none()).then_some(Message::Request(Job::Connect)),
             false,
         )
     };
@@ -447,11 +450,7 @@ pub fn view(app: &App) -> View<'_> {
             WARM,
         ));
     }
-    if app.review_on_open
-        && app.page == Page::Home
-        && app.busy.is_none()
-        && app.confirmation.is_none()
-    {
+    if app.review_on_open && app.page == Page::Home && app.idle() && app.confirmation.is_none() {
         body = body.push(card(column![
             label("Après le redémarrage"),
             note("Une installation précédente demandait un redémarrage. Vérifiez les mises à jour restantes quand vous le souhaitez."),
@@ -505,12 +504,16 @@ pub fn view(app: &App) -> View<'_> {
                 .spacing(10),
             ));
         }
+        if app.page != Page::Storage && app.storage.running() {
+            body = body.push(storage::progress(app));
+        }
         let page = match app.page {
             Page::Home => home(app),
             Page::Devices => devices(app),
             Page::Updates => updates(app),
             Page::Protection => protection(app),
             Page::Startup => startup::view(app),
+            Page::Storage => storage::view(app),
             Page::Diagnostics => diagnostics(app),
             Page::Profiles => profiles(app),
             Page::Maintenance => maintenance(app),
@@ -590,11 +593,7 @@ fn home(app: &App) -> View<'_> {
         row![
             heading("Vue d’ensemble", "Bilan et entretien du PC."),
             space::horizontal(),
-            action(
-                "Tout corriger",
-                app.busy.is_none().then_some(Message::Repair),
-                true
-            )
+            action("Tout corriger", app.idle().then_some(Message::Repair), true)
         ]
         .align_y(Center),
         container(hero).padding([23, 26]).style(|_| surface(
@@ -627,7 +626,7 @@ fn home(app: &App) -> View<'_> {
                     }
                     Advice::Security => Some(("Sécurité", Message::Go(Page::Protection))),
                     Advice::Drivers => Some(("Matériel", Message::Go(Page::Devices))),
-                    Advice::Storage => Some(("Entretien", Message::Go(Page::Maintenance))),
+                    Advice::Storage => Some(("Stockage", Message::Go(Page::Storage))),
                     Advice::Startup => Some(("Démarrage", Message::Go(Page::Startup))),
                     Advice::Memory | Advice::Backup | Advice::Restart => None,
                 };
@@ -843,8 +842,7 @@ fn updates(app: &App) -> View<'_> {
     let apps = app.applications.as_ref().map_or(0, |p| p.packages.len());
     let automatic = app.automatic_keys();
     let count = app.selected.len() + app.selected_apps.len();
-    let ready =
-        app.busy.is_none() && !app.restart && (!automatic.is_empty() || app.can_upgrade_apps());
+    let ready = app.idle() && !app.restart && (!automatic.is_empty() || app.can_upgrade_apps());
     let mut body = column![
         row![
             text("Mises à jour").size(28).font(BOLD),
@@ -1043,8 +1041,7 @@ fn updates(app: &App) -> View<'_> {
     } else {
         tools = tools.push(action(
             "Applis disponibles",
-            (app.busy.is_none() && !app.restart && app.can_upgrade_apps())
-                .then_some(Message::AppsOnly),
+            (app.idle() && !app.restart && app.can_upgrade_apps()).then_some(Message::AppsOnly),
             false,
         ));
     }
@@ -1064,8 +1061,7 @@ fn updates(app: &App) -> View<'_> {
                 action("Effacer", (count > 0).then_some(Message::Clear), false),
                 action(
                     "Installer la sélection",
-                    (app.busy.is_none() && count > 0 && !app.restart)
-                        .then_some(Message::InstallSelected),
+                    (app.idle() && count > 0 && !app.restart).then_some(Message::InstallSelected),
                     true
                 )
             ]
@@ -1379,10 +1375,10 @@ fn profiles(app: &App) -> View<'_> {
     let mut prefs = column![
         label("Options de maintenance"),
         note("Enregistrées pour ce compte. Elles s’appliquent aux prochains lots, indépendamment du profil de jeu."),
-        checkbox(app.options.optional).label("Inclure les mises à jour facultatives compatibles").text_size(14).on_toggle_maybe(app.busy.is_none().then_some(Message::Optional)),
-        checkbox(app.options.apps.unknown).label("Inclure les versions inconnues (réinstallation possible)").text_size(14).on_toggle_maybe(app.busy.is_none().then_some(Message::Unknown)),
-        checkbox(app.options.apps.pinned).label("Inclure les applications épinglées sans blocage strict").text_size(14).on_toggle_maybe(app.busy.is_none().then_some(Message::Pinned)),
-        checkbox(app.options.quick_scan).label("Inclure l’analyse rapide dans « Tout corriger »").text_size(14).on_toggle_maybe(app.busy.is_none().then_some(Message::QuickScan)),
+        checkbox(app.options.optional).label("Inclure les mises à jour facultatives compatibles").text_size(14).on_toggle_maybe(app.idle().then_some(Message::Optional)),
+        checkbox(app.options.apps.unknown).label("Inclure les versions inconnues (réinstallation possible)").text_size(14).on_toggle_maybe(app.idle().then_some(Message::Unknown)),
+        checkbox(app.options.apps.pinned).label("Inclure les applications épinglées sans blocage strict").text_size(14).on_toggle_maybe(app.idle().then_some(Message::Pinned)),
+        checkbox(app.options.quick_scan).label("Inclure l’analyse rapide dans « Tout corriger »").text_size(14).on_toggle_maybe(app.idle().then_some(Message::QuickScan)),
     ].spacing(10);
     for change in &app.preferences {
         prefs = prefs.push(
@@ -1591,14 +1587,10 @@ fn diagnostic_results<'a>(app: &'a App, entry: &'a Entry) -> View<'a> {
         }
     }
     let actions = row![
-        action(
-            "Tout corriger",
-            app.busy.is_none().then_some(Message::Repair),
-            true
-        ),
+        action("Tout corriger", app.idle().then_some(Message::Repair), true),
         action(
             "Nouveau diagnostic",
-            app.busy.is_none().then_some(Message::DiagnosticsMenu),
+            app.idle().then_some(Message::DiagnosticsMenu),
             false
         )
     ]
@@ -1662,11 +1654,7 @@ fn maintenance(app: &App) -> View<'_> {
         row![
             heading("Entretien", "Windows, fichiers temporaires et stockage."),
             space::horizontal(),
-            action(
-                "Tout corriger",
-                app.busy.is_none().then_some(Message::Repair),
-                true
-            )
+            action("Tout corriger", app.idle().then_some(Message::Repair), true)
         ]
         .align_y(Center)
     ]
@@ -1693,7 +1681,7 @@ fn maintenance(app: &App) -> View<'_> {
                 .label(*name)
                 .text_size(14)
                 .on_toggle_maybe(
-                    (app.busy.is_none() && n > 0)
+                    (app.idle() && n > 0)
                         .then_some(move |enabled| Message::CleanupTarget(i, enabled)),
                 );
             clean = clean.push(
@@ -1709,7 +1697,7 @@ fn maintenance(app: &App) -> View<'_> {
         if preview.count() != 0 {
             clean = clean.push(action(
                 format!("Nettoyer · {}", bytes(total_selected)),
-                (app.busy.is_none() && selected_count > 0).then_some(Message::RequestCleanup),
+                (app.idle() && selected_count > 0).then_some(Message::RequestCleanup),
                 true,
             ));
         }
@@ -1755,6 +1743,15 @@ fn history(app: &App) -> View<'_> {
         .align_y(Center)
     ]
     .spacing(14);
+    if let Some(preview) = &app.support {
+        return body.push(card(column![
+            label("Aperçu du ZIP local"),
+            note("Le ZIP contiendra uniquement ce texte dans diagnostic.txt. Aucun journal brut, nom de fichier ou chemin ne sera joint. Aucun envoi automatique."),
+            container(text(preview.text()).color(INK).size(15)).padding(12)
+                .width(Fill).style(|_| surface(BG,LINE,9.)),
+            row![light("Annuler",Message::CancelSupport),go("Enregistrer le ZIP",Message::SaveSupport)].spacing(10)
+        ].spacing(12))).into();
+    }
     if let Some(i) = app.detail
         && let Some(entry) = app.entries.get(i)
     {
@@ -1762,7 +1759,12 @@ fn history(app: &App) -> View<'_> {
             .push(
                 row![
                     light("Retour à la liste", Message::Detail(None)),
-                    light("Copier le rapport", Message::Copy(i))
+                    light("Copier le rapport", Message::Copy(i)),
+                    action(
+                        "Préparer un ZIP",
+                        app.idle().then_some(Message::PreviewSupport),
+                        false
+                    )
                 ]
                 .spacing(12),
             )
