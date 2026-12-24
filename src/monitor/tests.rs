@@ -392,6 +392,29 @@ fn populated_monitor_renders_and_controls_work_in_both_editions() {
 }
 
 #[test]
+fn wrapped_device_names_leave_room_for_the_graph_labels() {
+    let mut app = monitor_fixture();
+    let name = "GPU 1 · Adaptateur graphique pour ordinateur portable avec pilote graphique Windows et plusieurs écrans connectés";
+    let gpu = app.monitor.charts.get_mut(&Device::Gpu(1, 0)).unwrap();
+    gpu.name = name.into();
+    gpu.tracks.get_mut(&Metric::Engine).unwrap().error = Some(Missing::Unsupported);
+    let mut ui = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        iced::Size::new(880., 580.),
+        app.view(),
+    );
+    let title = ui.find(name).unwrap().bounds();
+    let label = ui.find(Metric::Engine.label()).unwrap().bounds();
+    let status = ui.find(Missing::Unsupported.label()).unwrap().bounds();
+    assert!(title.height > 25., "title did not wrap: {title:?}");
+    assert!(
+        title.y + title.height + 8. <= label.y,
+        "{title:?} / {label:?}"
+    );
+    assert!(label.y + label.height <= status.y);
+}
+
+#[test]
 fn hover_snaps_to_an_actual_reading_but_not_across_a_gap() {
     let start = Instant::now();
     let mut panel = Panel::default();

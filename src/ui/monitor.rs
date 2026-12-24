@@ -138,7 +138,10 @@ fn component(chart: &crate::monitor::Chart, now: Instant, span: Span) -> View<'_
     for (&metric, series) in &chart.tracks {
         plots = plots.push(plot(metric, series, chart.capacity, now, span));
     }
-    card(column![container(title).center_y(25), plots].spacing(9))
+    // Keep the CPU and RAM headings aligned without clipping long names
+    // (notably GPU descriptions and user-defined network aliases).
+    let heading = row![space::vertical().height(25), title].align_y(Center);
+    card(column![heading, plots].spacing(9))
 }
 
 fn plot(
@@ -211,7 +214,7 @@ fn plot(
                 .style(|t| surface(PAPER.get(t), LINE.get(t), 6.)),
             iced::widget::tooltip::Position::Top
         ),
-        container(reading).height(32).center_y(32),
+        row![space::vertical().height(32), reading].align_y(Center),
         graph,
         text(caption).size(12).style(MUTED.text())
     ]
