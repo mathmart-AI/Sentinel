@@ -305,8 +305,7 @@ fn removed_devices_do_not_share_a_history_by_name() {
     );
 }
 
-#[test]
-fn populated_monitor_renders_and_controls_work_in_both_editions() {
+fn monitor_fixture() -> App {
     let mut app = App::default();
     let _ = app.update(Message::Go(Page::Monitor));
     let start = Instant::now() - Duration::from_secs(60);
@@ -348,18 +347,38 @@ fn populated_monitor_renders_and_controls_work_in_both_editions() {
         ));
         app.monitor.record(&frame);
     }
+    app.monitor.sensors = Some(Arc::new(panel::Sensors {
+        stamp: at(start, 60),
+        findings: vec![crate::model::Finding::new(
+            crate::model::Level::Info,
+            "Fiabilité · disque 0",
+            "Température 37 °C · Usure estimée 5 %",
+        )],
+    }));
+    app
+}
+
+#[test]
+fn populated_monitor_renders_and_controls_work_in_both_editions() {
     let dir = std::env::var_os("SENTINEL_UI_TEST_DIR").map(std::path::PathBuf::from);
     for (w, h) in [(880, 580), (1150, 775), (1440, 1460)] {
+        // Rendering two high-DPI PNGs can exceed the stale-sample timeout.
+        // Don't let the previous size's encoding time age the next fixture.
+        let mut app = monitor_fixture();
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             iced::Size::new(w as f32, h as f32),
             app.view(),
         );
+        ui.find("En direct · 14:33:00").unwrap();
         for (dark, theme) in [(false, "light"), (true, "dark")] {
             let png = ui.snapshot(&crate::ui::palette::theme(dark)).unwrap();
             if let Some(dir) = &dir {
-                png.matches_image(dir.join(format!("live-{w}-{theme}")))
-                    .unwrap();
+                assert!(
+                    png.matches_image(dir.join(format!("live-{w}-{theme}")))
+                        .unwrap(),
+                    "Monitor snapshot mismatch for {w} {theme}"
+                );
             }
         }
         ui.click("5 min").unwrap();
@@ -369,8 +388,6 @@ fn populated_monitor_renders_and_controls_work_in_both_editions() {
         }
         assert!(app.monitor.paused);
         assert_eq!(app.monitor.span, Span::Five);
-        let _ = app.update(Message::Monitor(Event::Toggle));
-        let _ = app.update(Message::Monitor(Event::Span(Span::Minute)));
     }
 }
 
