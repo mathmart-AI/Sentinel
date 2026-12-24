@@ -20,6 +20,26 @@ Cette procédure sépare les essais de lecture des opérations qui modifient un 
 
 13. Sous **Mises à jour**, vérifiez l’horodatage UTC du catalogue signé. Sans lancer d’installation, conservez une sélection et passez une échéance de six heures (ou mettez la VM en veille plus de six heures). La sélection doit rester intacte. Utilisez **Actualiser** pour recalculer la liste. Sur une VM sans connexion, distinguez le cache non expiré, l’index de secours et les sources Windows indisponibles.
 
+## En préparation · 6.1, moniteur matériel
+
+Tests du [moniteur](moniteur.md) en lecture seule. La CI vérifie aussi le format, Clippy, les deux éditions, l’installation du futur MSIX sur VM sans soumission et le Setup de bureau depuis la 6.0.1. Ces essais Windows Server ne remplacent pas un PC client.
+
+```powershell
+cargo test --locked monitor::tests
+cargo test --locked --features store monitor::tests
+cargo test --locked windows::monitor::tests::live_monitor -- --exact --ignored --nocapture
+cargo test --release --locked windows::monitor::tests::live_overhead -- --exact --ignored --nocapture --test-threads=1
+```
+
+Le test natif court attend une interface active, des compteurs de disque et un seul groupe de processeurs, comme sur les VM GitHub. Le second mesure le collecteur seul pendant 65 secondes, avec deux passages des capteurs de stockage. Pour une heure sur un poste de test, définir `$env:SENTINEL_MONITOR_HOUR = '1'` dans une nouvelle console avant la dernière commande puis fermer cette console. Les chiffres portent sur le processus de test (un cœur = 100 %, mémoire résidente, handles), pas sur la fenêtre ni sur le service WMI.
+
+Avant stabilisation, consigner sans nom de machine ni numéro de série :
+
+1. Windows 10 et 11 x64, français et anglais, compte standard, PC fixe et portable. Ouvrir **Moniteur** sans HWiNFO : aucun UAC additionnel. Contrôler une carte intégrée et une dédiée, comparer le nom des cartes, l’activité du moteur le plus chargé et les mémoires dédiée/partagée au Gestionnaire des tâches. Observer une même fenêtre de 60 s au repos puis en charge. La définition du CPU peut différer de celle corrigée de la fréquence.
+2. Vérifier les heures au survol, les pics à 1/5/15 minutes, Pause, Reprendre et Effacer. Passer par la vue d’ensemble en cours d’analyse, masquer, réduire puis restaurer. Sur un deuxième écran, changer d’application sans réduire Sentinel : la collecte doit rester active. Contrôler le retour de veille : pas de trait ou de pic fictif pendant le trou.
+3. Contrôler les débits de lecture/écriture et réception/envoi séparément. Changer d’interface, retirer proprement un disque USB de test, comparer un contrôleur avec sondes à un sans sondes. Ne jamais présenter une donnée manquante comme une valeur nulle. Vérifier le secteur, la batterie et une machine sans batterie.
+4. Mesurer aussi l’application réelle pendant une heure : CPU, mémoire et handles au repos puis sous charge, vue active, hors page, en pause et fenêtre réduite. Comparer à l’accueil dans les mêmes conditions. Contrôler qu’aucun rapport ni ZIP d’assistance ne contient les courbes. Ne pas déduire un seuil de performance universel d’une seule VM.
+
 ## Depuis la 6.0.1 · apparence et diagnostic MSIX
 
 - Dans chaque édition, ouvrir **Thème** en bas à gauche. Tester **Sombre** puis **Clair** et vérifier la persistance après relance. Revenir à **Système**, changer le mode des applications dans Windows sur le PC de recette et revenir à la fenêtre. Les réglages Windows ne sont jamais écrits par ce sélecteur. Les deux éditions ne partagent pas leur option.

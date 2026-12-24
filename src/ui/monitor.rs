@@ -14,6 +14,7 @@ pub(super) fn view(panel: &Panel) -> View<'_> {
     let state = match panel.last {
         _ if panel.paused => badge("En pause", WARM),
         _ if panel.failed => badge("Collecte interrompue", WARM),
+        _ if panel.delayed() => badge("Réponse Windows en attente", WARM),
         None => badge("Initialisation", BLUE),
         Some(stamp) if now.saturating_duration_since(stamp.at) > crate::monitor::GAP => {
             badge(format!("Dernier relevé · {}", stamp.label()), WARM)
@@ -115,6 +116,10 @@ fn sensors(panel: &Panel, now: Instant) -> View<'_> {
         }
     } else if panel.sensors_failed {
         rows = rows.push(note("Fiabilité des disques · lecture interrompue"));
+    } else if panel.sensors_delayed() {
+        rows = rows.push(note(
+            "Fiabilité des disques · le fournisseur Windows tarde à répondre.",
+        ));
     } else if panel.running() {
         rows = rows.push(note("Lecture des compteurs de fiabilité des disques…"));
     }
@@ -133,7 +138,7 @@ fn component(chart: &crate::monitor::Chart, now: Instant, span: Span) -> View<'_
     for (&metric, series) in &chart.tracks {
         plots = plots.push(plot(metric, series, chart.capacity, now, span));
     }
-    card(column![title, plots].spacing(9))
+    card(column![container(title).center_y(25), plots].spacing(9))
 }
 
 fn plot(
@@ -194,6 +199,7 @@ fn plot(
         span,
         upper,
         tone,
+        unit,
     })
     .width(Fill)
     .height(64);
@@ -220,17 +226,46 @@ struct Curve<'a> {
     span: Span,
     upper: f64,
     tone: Tone,
+    unit: Unit,
 }
 
 impl canvas::Program<Message> for Curve<'_> {
     type State = ();
+
+    fn update(
+        &self,
+        _: &mut (),
+        event: &canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        (matches!(
+            event,
+            canvas::Event::Mouse(mouse::Event::CursorMoved { .. })
+        ) && cursor.is_over(bounds))
+        .then(canvas::Action::request_redraw)
+    }
+
+    fn mouse_interaction(
+        &self,
+        _: &(),
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        if cursor.is_over(bounds) {
+            mouse::Interaction::Crosshair
+        } else {
+            mouse::Interaction::default()
+        }
+    }
+
     fn draw(
         &self,
         _: &(),
         renderer: &Renderer,
         theme: &Theme,
         bounds: Rectangle,
-        _: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let width = (bounds.width - 6.).max(1.);
@@ -270,6 +305,38 @@ impl canvas::Program<Message> for Curve<'_> {
         if let Some(last) = last {
             frame.stroke(&trace, Stroke::default().with_width(2.).with_color(color));
             frame.fill(&Path::circle(last, 2.8), color);
+        }
+        if let Some(pos) = cursor.position_in(bounds) {
+            let x = pos.x.clamp(3., width + 3.);
+            let sample = self
+                .series
+                .nearest(self.now, self.span, (x - 3.) / width, width);
+            let line = Path::line(Point::new(x, 3.), Point::new(x, height + 3.));
+            frame.stroke(&line, Stroke::default().with_color(MUTED.get(theme)));
+            let caption = sample.map_or_else(
+                || "Aucun relevé".to_owned(),
+                |p| format!("{} · {}", p.stamp.label(), self.unit.format(p.value)),
+            );
+            let bar = 156_f32.min(width);
+            let left = if x < width / 2. { width + 3. - bar } else { 3. };
+            let top = if pos.y > height / 2. {
+                3.
+            } else {
+                height - 19.
+            };
+            frame.fill_rectangle(
+                Point::new(left, top),
+                iced::Size::new(bar, 22.),
+                INK.get(theme),
+            );
+            frame.fill_text(canvas::Text {
+                content: caption,
+                position: Point::new(left + 6., top + 3.),
+                size: 12.into(),
+                font: BODY,
+                color: PAPER.get(theme),
+                ..Default::default()
+            });
         }
         vec![frame.into_geometry()]
     }

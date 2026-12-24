@@ -287,6 +287,18 @@ impl Series {
         self.visible(now, span)
             .max_by(|a, b| a.value.total_cmp(&b.value))
     }
+
+    // Snap to a real measurement, never to an interpolated point inside a
+    // pause, device reset or gap. Allow half a pixel on the longer views.
+    pub fn nearest(&self, now: Instant, span: Span, fraction: f32, width: f32) -> Option<&Point> {
+        let period = span.duration().as_secs_f32();
+        let age = (1. - fraction.clamp(0., 1.)) * period;
+        let offset =
+            |p: &Point| (now.saturating_duration_since(p.stamp.at).as_secs_f32() - age).abs();
+        self.visible(now, span)
+            .min_by(|a, b| offset(a).total_cmp(&offset(b)))
+            .filter(|p| offset(p) <= (period / width.max(1.) * 0.5).clamp(0.75, 2.5))
+    }
 }
 
 #[derive(Default)]

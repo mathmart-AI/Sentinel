@@ -135,6 +135,13 @@ jobs:
       - name: Vérifier les archives, identifiants matériels et signatures Windows sans installer de pilote
         timeout-minutes: 12
         run: cargo test --release --locked windows::drivers::live_signed_drivers -- --exact --ignored --nocapture
+      - name: Mesurer le collecteur optimisé sur deux lectures des capteurs lents
+        timeout-minutes: 4
+        run: |
+          $result = cargo test --release --locked windows::monitor::tests::live_overhead -- --exact --ignored --nocapture --test-threads=1
+          $code = $LASTEXITCODE
+          $result | Write-Output
+          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) { throw 'Monitor measurement missing or failed' }
       - name: Installation, réinstallation et désinstallation sur machine jetable
         timeout-minutes: 4
         run: |

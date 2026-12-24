@@ -1,4 +1,6 @@
-# Sentinel Maintenance 6.0.1
+# Sentinel Maintenance · 6.1 en développement
+
+Cette branche ajoute le [Moniteur matériel](docs/moniteur.md) aux deux éditions, sans modifier la 6.0.1 déjà distribuée. Les liens ci-dessous restent ceux de la **stable 6.0.1**, qui ne contient pas encore le moniteur.
 
 [Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Feuille de route et calendrier](ROADMAP.md) · [Jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Assistance](SUPPORT.md) · [Sécurité](SECURITY.md) · [Contribuer](CONTRIBUTING.md)
 
@@ -15,6 +17,12 @@ Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AM
 **Depuis la 5.9** · [Nettoyage ciblé](docs/nettoyage.md) : comparez les six catégories, choisissez celles à traiter et contrôlez le bilan de chacune.
 
 **Depuis la 6.0** · [Applications](docs/applications.md) : recherchez les logiciels de bureau, MSIX, WinGet et portables, mesurez un dossier compatible et prévisualisez la réparation ou le retrait de produits MSI vérifiés. Les autres fiches restent en lecture seule.
+
+## En préparation · Moniteur matériel 6.1
+
+Ouvrez **Moniteur** pour suivre CPU, mémoire vive, GPU, mémoire vidéo, débits des disques et du réseau. Les cartes et capteurs dépendent du matériel et de ce que fournit Windows. Sélectionnez **1 min**, **5 min** ou **15 min** ; survolez la courbe pour lire une valeur à une heure précise. La pause fige la vue. Quitter la page ou réduire la fenêtre suspend les nouvelles lectures.
+
+Le moniteur ne demande pas les droits administrateur. Les mesures restent en mémoire, sans télémétrie ni export automatique. Aucun pilote, service ou HWiNFO à installer. [Comprendre les mesures et leurs limites](docs/moniteur.md) · [Essais Windows à réaliser](docs/validation-windows.md).
 
 ## Nouveautés de la 6.0.1
 

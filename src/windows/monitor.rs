@@ -184,7 +184,30 @@ fn battery() -> Result<Reading, Missing> {
 }
 
 pub fn sensors() -> Sensors {
+    let stamp = Stamp::now();
     let mut findings = Vec::new();
+    // Keep health and reliability records separate: not all providers
+    // number their devices in the same way (USB, RAID, Storage Spaces).
+    match servicing::storage("SELECT FriendlyName,HealthStatus FROM MSFT_PhysicalDisk") {
+        Ok(rows) if !rows.is_empty() => {
+            for (i, row) in rows.iter().take(32).enumerate() {
+                let (level, state) = inventory::disk_health(row);
+                let name = inventory::field(row, "FriendlyName");
+                let title = if name.is_empty() {
+                    format!("Support physique {}", i + 1)
+                } else {
+                    name
+                };
+                findings.push(Finding::new(level, title, state));
+            }
+        }
+        other => {
+            let why = other
+                .err()
+                .map_or(Missing::Unsupported, |e| provider_error(&e));
+            findings.push(Finding::new(Level::Info, "Santé des disques", why.label()));
+        }
+    }
     let counters = servicing::storage(servicing::COUNTERS);
     match counters {
         Ok(rows) if !rows.is_empty() => {
@@ -206,8 +229,5 @@ pub fn sensors() -> Sensors {
             ));
         }
     }
-    Sensors {
-        stamp: Stamp::now(),
-        findings,
-    }
+    Sensors { stamp, findings }
 }

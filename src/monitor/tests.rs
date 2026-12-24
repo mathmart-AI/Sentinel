@@ -271,3 +271,32 @@ fn populated_monitor_renders_and_controls_work_in_both_editions() {
         let _ = app.update(Message::Monitor(Event::Span(Span::Minute)));
     }
 }
+
+#[test]
+fn hover_snaps_to_an_actual_reading_but_not_across_a_gap() {
+    let start = Instant::now();
+    let mut panel = Panel::default();
+    for s in [0, 1, 2, 57, 58, 59, 60] {
+        panel.record(&cpu(at(start, s), Ok(s as f64)));
+    }
+    let track = &panel.charts[&Device::Cpu].tracks[&Metric::Cpu];
+    let now = at(start, 60).at;
+    assert_eq!(
+        track.nearest(now, Span::Minute, 0., 200.).unwrap().value,
+        0.
+    );
+    assert_eq!(
+        track.nearest(now, Span::Minute, 0.98, 200.).unwrap().value,
+        59.
+    );
+    assert!(track.nearest(now, Span::Minute, 0.5, 200.).is_none());
+    assert!(track.nearest(now, Span::Fifteen, 0.9, 200.).is_none());
+    assert_eq!(
+        track
+            .nearest(now, Span::Minute, 1., 200.)
+            .unwrap()
+            .stamp
+            .label(),
+        "14:33:00"
+    );
+}

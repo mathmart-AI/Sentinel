@@ -36,7 +36,7 @@ pub struct Panel {
     minimized: bool,
     generation: u64,
     gap: bool,
-    sampling: bool,
+    sampling: Option<Instant>,
     reading_sensors: bool,
     requested_sensors: Option<Instant>,
     #[cfg(windows)]
@@ -48,13 +48,28 @@ impl Panel {
         self.open && !self.minimized && !self.paused
     }
 
+    pub fn delayed(&self) -> bool {
+        self.running() && self.sampling.is_some_and(|start| start.elapsed() > GAP)
+    }
+
+    pub fn sensors_delayed(&self) -> bool {
+        self.running()
+            && self.reading_sensors
+            && self
+                .requested_sensors
+                .is_some_and(|t| t.elapsed() > Duration::from_secs(10))
+    }
+
     pub fn now(&self) -> Instant {
-        if self.paused
-            && let Some(s) = self.last
+        let now = Instant::now();
+        // Anchor the x-axis to the newest frame. Redrawing for a pointer
+        // move must not make the plots creep or lose the leftmost sample.
+        if let Some(s) = self.last
+            && (self.paused || now.saturating_duration_since(s.at) <= GAP)
         {
             return s.at;
         }
-        Instant::now()
+        now
     }
 
     fn interrupt(&mut self) {
@@ -92,7 +107,7 @@ impl Panel {
     pub fn update(&mut self, event: Event) -> Task<Message> {
         match event {
             Event::Sample(id, frame) => {
-                self.sampling = false;
+                self.sampling = None;
                 if self.running() && self.generation == id {
                     self.failed = frame.is_none();
                     if let Some(frame) = frame {
@@ -141,7 +156,7 @@ impl Panel {
         Task::none()
     }
 
-    pub(super) fn record(&mut self, frame: &Frame) {
+    pub(crate) fn record(&mut self, frame: &Frame) {
         let stamp = frame.stamp;
         if self.last.is_some_and(|s| stamp.at <= s.at) {
             return;
@@ -184,7 +199,7 @@ impl Panel {
         }
         let mut tasks = Vec::new();
         let id = self.generation;
-        if !self.sampling {
+        if self.sampling.is_none() {
             let (send, receive) = oneshot::channel();
             if self.worker.is_none() {
                 let (requests, inbox) = mpsc::sync_channel::<oneshot::Sender<Frame>>(1);
@@ -208,7 +223,7 @@ impl Panel {
                 .as_ref()
                 .is_some_and(|worker| worker.try_send(send).is_ok())
             {
-                self.sampling = true;
+                self.sampling = Some(Instant::now());
                 tasks.push(Task::perform(receive, move |result| {
                     Message::Monitor(Event::Sample(id, result.ok().map(Arc::new)))
                 }));

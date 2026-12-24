@@ -386,15 +386,7 @@ fn storage(cim: &WMIConnection, out: &mut ResultSet) {
                     Some(3) => "HDD",
                     _ => "Disque",
                 };
-                let (level, state) = match row["HealthStatus"].as_u64() {
-                    Some(0) => (Level::Ok, "État normal"),
-                    Some(1) => (Level::Warning, "Avertissement · vérifiez les sauvegardes"),
-                    Some(2) => (
-                        Level::Critical,
-                        "Défaillance signalée · sauvegardez vos fichiers",
-                    ),
-                    _ => (Level::Error, "Santé non vérifiable"),
-                };
+                let (level, state) = disk_health(&row);
                 if matches!(row["HealthStatus"].as_u64(), Some(1 | 2)) {
                     out.advise(Advice::Backup);
                 }
@@ -405,6 +397,18 @@ fn storage(cim: &WMIConnection, out: &mut ResultSet) {
                 );
             }
         }
+    }
+}
+
+pub(super) fn disk_health(row: &Value) -> (Level, &'static str) {
+    match row["HealthStatus"].as_u64() {
+        Some(0) => (Level::Ok, "État normal"),
+        Some(1) => (Level::Warning, "Avertissement · vérifiez les sauvegardes"),
+        Some(2) => (
+            Level::Critical,
+            "Défaillance signalée · sauvegardez vos fichiers",
+        ),
+        _ => (Level::Error, "Santé non vérifiable"),
     }
 }
 
