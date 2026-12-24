@@ -1,3 +1,4 @@
+mod monitor;
 mod programs;
 mod startup;
 mod storage;
@@ -118,6 +119,7 @@ fn launch<'a>(app: &App, s: impl text::IntoFragment<'a>, job: Job, primary: bool
 #[derive(Copy, Clone)]
 enum Icon {
     Home,
+    Monitor,
     Storage,
     Programs,
     Startup,
@@ -136,6 +138,7 @@ enum Icon {
 fn icon<'a>(kind: Icon, tone: impl Into<Tone>, size: u16) -> View<'a> {
     let tone = tone.into();
     let path = match kind {
+        Icon::Monitor => "M3 4h18v13H3z M8 21h8 M12 17v4 M6 13l4-5 4 4 4-5",
         Icon::Programs => "M3 4h18v16H3z M3 9h18 M7 6.5h.3 M10 6.5h.3 M8 9v11",
         Icon::Storage => {
             "M6 4h12l4 10v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5z M2 14h20 M6 17h1 M10 17h1"
@@ -171,10 +174,11 @@ fn icon<'a>(kind: Icon, tone: impl Into<Tone>, size: u16) -> View<'a> {
         .into()
 }
 
-const NAVIGATION: [(Page, Icon); 11] = [
+const NAVIGATION: [(Page, Icon); 12] = [
     (Page::Home, Icon::Home),
     (Page::Diagnostics, Icon::Pulse),
     (Page::Devices, Icon::Chip),
+    (Page::Monitor, Icon::Monitor),
     (Page::Updates, Icon::Download),
     (Page::Programs, Icon::Programs),
     (Page::Protection, Icon::Shield),
@@ -544,6 +548,7 @@ pub fn view(app: &App) -> View<'_> {
         let page = match app.page {
             Page::Home => home(app),
             Page::Devices => devices(app),
+            Page::Monitor => monitor::view(&app.monitor),
             Page::Updates => updates(app),
             Page::Protection => protection(app),
             Page::Startup => startup::view(app),

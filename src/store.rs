@@ -16,6 +16,7 @@ pub fn page(page: Page) -> bool {
         page,
         Page::Home
             | Page::Devices
+            | Page::Monitor
             | Page::Protection
             | Page::Startup
             | Page::Storage
@@ -49,6 +50,15 @@ pub fn permits(action: &Message) -> bool {
         | StartupPage(_)
         | StartupFilter(_)
         | Open(Destination::Defender | Destination::Privacy | Destination::Support) => true,
+        Monitor(event) => matches!(
+            event,
+            crate::monitor::Event::Toggle
+                | crate::monitor::Event::Reset
+                | crate::monitor::Event::Span(_)
+                | crate::monitor::Event::Minimized(_)
+                | crate::monitor::Event::Sample(..)
+                | crate::monitor::Event::Sensors(..)
+        ),
         Programs(event) => matches!(
             event,
             Program::Refresh
@@ -155,6 +165,7 @@ mod tests {
         for page in [
             Page::Home,
             Page::Devices,
+            Page::Monitor,
             Page::Protection,
             Page::Storage,
             Page::Startup,

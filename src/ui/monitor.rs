@@ -1,0 +1,276 @@
+use super::*;
+use crate::monitor::{Device, Event, Metric, Missing, Panel, Series, Span, Unit};
+use iced::{
+    Point, Rectangle, Renderer, Theme, mouse,
+    widget::{
+        canvas::{self, Frame, Path, Stroke},
+        column,
+    },
+};
+use std::time::Instant;
+
+pub(super) fn view(panel: &Panel) -> View<'_> {
+    let now = panel.now();
+    let state = match panel.last {
+        _ if panel.paused => badge("En pause", WARM),
+        _ if panel.failed => badge("Collecte interrompue", WARM),
+        None => badge("Initialisation", BLUE),
+        Some(stamp) if now.saturating_duration_since(stamp.at) > crate::monitor::GAP => {
+            badge(format!("Dernier relevé · {}", stamp.label()), WARM)
+        }
+        Some(stamp) => badge(format!("En direct · {}", stamp.label()), TEAL),
+    };
+    let mut body = column![
+        row![
+            text("Moniteur matériel")
+                .size(29)
+                .font(BOLD)
+                .style(INK.text()),
+            space::horizontal(),
+            state
+        ]
+        .align_y(Center),
+        controls(panel)
+    ]
+    .spacing(14);
+    if panel.charts.is_empty() {
+        body = body.push(card(note(if panel.paused {
+            "Historique vide. Reprenez la collecte pour afficher les courbes."
+        } else if panel.failed {
+            "Le relevé n’a pas abouti. Nouvelle tentative au prochain cycle."
+        } else if cfg!(windows) {
+            "Lecture des compteurs Windows… Les débits nécessitent deux relevés."
+        } else {
+            "Les relevés en direct nécessitent Windows 10 ou 11."
+        })));
+    }
+    if let (Some(cpu), Some(ram)) = (
+        panel.charts.get(&Device::Cpu),
+        panel.charts.get(&Device::Ram),
+    ) {
+        body = body.push(
+            row![
+                component(cpu, now, panel.span),
+                component(ram, now, panel.span)
+            ]
+            .spacing(12),
+        );
+    }
+    for (device, chart) in &panel.charts {
+        if !matches!(device, Device::Cpu | Device::Ram) {
+            body = body.push(component(chart, now, panel.span));
+        }
+    }
+    body = body.push(sensors(panel, now));
+    body.into()
+}
+
+fn controls(panel: &Panel) -> View<'_> {
+    let mut bar = row![].spacing(6).align_y(Center);
+    for span in Span::ALL {
+        bar = bar.push(action(
+            span.label(),
+            Some(Message::Monitor(Event::Span(span))),
+            panel.span == span,
+        ));
+    }
+    bar.push(space::horizontal())
+        .push(light(
+            if panel.paused { "Reprendre" } else { "Pause" },
+            Message::Monitor(Event::Toggle),
+        ))
+        .push(action(
+            "Effacer les courbes",
+            panel.last.map(|_| Message::Monitor(Event::Reset)),
+            false,
+        ))
+        .into()
+}
+
+fn sensors(panel: &Panel, now: Instant) -> View<'_> {
+    let mut rows = column![label("Capteurs et limites de mesure")].spacing(9);
+    if panel.limited {
+        rows = rows.push(badge("Affichage limité aux 64 premiers composants", WARM));
+    }
+    for (device, why) in &panel.unavailable {
+        rows = rows.push(note(format!("{device} · {}", why.label())));
+    }
+    if let Some(data) = &panel.sensors {
+        let age = now.saturating_duration_since(data.stamp.at);
+        let state = if age > crate::monitor::SLOW + crate::monitor::GAP {
+            " · mesures périmées"
+        } else {
+            ""
+        };
+        rows = rows.push(label(format!(
+            "Fiabilité des disques · {}{state}",
+            data.stamp.label()
+        )));
+        for finding in &data.findings {
+            rows = rows.push(
+                text(format!("{} · {}", finding.title, finding.detail))
+                    .size(14)
+                    .style(color_for(finding.level).text()),
+            );
+        }
+    } else if panel.sensors_failed {
+        rows = rows.push(note("Fiabilité des disques · lecture interrompue"));
+    } else if panel.running() {
+        rows = rows.push(note("Lecture des compteurs de fiabilité des disques…"));
+    }
+    card(rows.push(note("Températures CPU et GPU, ventilateurs : pas de sonde native fiable. Une température de disque ne mesure pas celle du processeur."))
+        .push(note("Historique local en mémoire, 15 minutes au maximum. Collecte suspendue en quittant la page ou en réduisant la fenêtre.")))
+}
+
+fn component(chart: &crate::monitor::Chart, now: Instant, span: Span) -> View<'_> {
+    let mut title = row![label(&*chart.name)].spacing(8).align_y(Center);
+    if let Some(total) = chart.capacity {
+        title = title
+            .push(space::horizontal())
+            .push(badge(format!("{} au total", bytes(total)), BLUE));
+    }
+    let mut plots = row![].spacing(18);
+    for (&metric, series) in &chart.tracks {
+        plots = plots.push(plot(metric, series, chart.capacity, now, span));
+    }
+    card(column![title, plots].spacing(9))
+}
+
+fn plot(
+    metric: Metric,
+    series: &Series,
+    capacity: Option<u64>,
+    now: Instant,
+    span: Span,
+) -> View<'_> {
+    let unit = metric.unit();
+    let tone = match metric {
+        Metric::Cpu | Metric::Receive | Metric::Read | Metric::Charge => TEAL,
+        Metric::Memory | Metric::Send | Metric::Write | Metric::Shared => BLUE,
+        Metric::Engine | Metric::Dedicated => VIOLET,
+    };
+    let current = series.current(now);
+    let stamp = current.map_or_else(|_| String::new(), |p| p.stamp.label());
+    let reading: View<'_> = match current {
+        Ok(p) => text(unit.format(p.value))
+            .size(23)
+            .font(BOLD)
+            .style(tone.text())
+            .into(),
+        Err(reason) => text(reason.label())
+            .size(14)
+            .style(
+                if reason == Missing::Warming {
+                    MUTED
+                } else {
+                    WARM
+                }
+                .text(),
+            )
+            .into(),
+    };
+    let peak = series.peak(now, span);
+    let upper = match unit {
+        Unit::Percent => 100.,
+        _ => capacity.map_or_else(|| peak.map_or(1., |p| p.value.max(1.)), |n| n as f64),
+    };
+    let caption = peak.map_or_else(
+        || "Aucun relevé sur la période".into(),
+        |p| format!("Pic {} · {}", unit.format(p.value), p.stamp.label()),
+    );
+    let legend = row![
+        text(metric.label())
+            .size(13)
+            .font(MEDIUM)
+            .style(MUTED.text()),
+        space::horizontal(),
+        text(stamp).size(12).style(MUTED.text())
+    ]
+    .align_y(Center)
+    .spacing(4);
+    let graph = canvas::Canvas::new(Curve {
+        series,
+        now,
+        span,
+        upper,
+        tone,
+    })
+    .width(Fill)
+    .height(64);
+    column![
+        iced::widget::tooltip(
+            legend,
+            container(text(metric.source()).size(13))
+                .padding(6)
+                .style(|t| surface(PAPER.get(t), LINE.get(t), 6.)),
+            iced::widget::tooltip::Position::Top
+        ),
+        container(reading).height(32).center_y(32),
+        graph,
+        text(caption).size(12).style(MUTED.text())
+    ]
+    .spacing(4)
+    .width(Fill)
+    .into()
+}
+
+struct Curve<'a> {
+    series: &'a Series,
+    now: Instant,
+    span: Span,
+    upper: f64,
+    tone: Tone,
+}
+
+impl canvas::Program<Message> for Curve<'_> {
+    type State = ();
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let width = (bounds.width - 6.).max(1.);
+        let height = (bounds.height - 6.).max(1.);
+        let grid = Path::new(|p| {
+            for y in [3., 3. + height * 0.5, 3. + height] {
+                p.move_to(Point::new(3., y));
+                p.line_to(Point::new(3. + width, y));
+            }
+            for i in 1..4 {
+                let x = 3. + width * i as f32 / 4.;
+                p.move_to(Point::new(x, 3.));
+                p.line_to(Point::new(x, 3. + height));
+            }
+        });
+        frame.stroke(&grid, Stroke::default().with_color(LINE.get(theme)));
+        let color = self.tone.get(theme);
+        let mut last = None;
+        let trace = Path::new(|p| {
+            for point in self.series.visible(self.now, self.span) {
+                let age = self
+                    .now
+                    .saturating_duration_since(point.stamp.at)
+                    .as_secs_f32();
+                let x = 3. + width * (1. - age / self.span.duration().as_secs_f32());
+                let y = 3. + height * (1. - (point.value / self.upper).clamp(0., 1.) as f32);
+                let current = Point::new(x, y);
+                if last.is_none() || !point.joined {
+                    p.move_to(current);
+                    frame.fill(&Path::circle(current, 1.6), color);
+                } else {
+                    p.line_to(current);
+                }
+                last = Some(current);
+            }
+        });
+        if let Some(last) = last {
+            frame.stroke(&trace, Stroke::default().with_width(2.).with_color(color));
+            frame.fill(&Path::circle(last, 2.8), color);
+        }
+        vec![frame.into_geometry()]
+    }
+}

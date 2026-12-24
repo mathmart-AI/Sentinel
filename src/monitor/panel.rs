@@ -1,0 +1,242 @@
+use super::*;
+use crate::{app::Message, model::Finding};
+use iced::{Task, window};
+use std::sync::Arc;
+#[cfg(windows)]
+use {iced::futures::channel::oneshot, std::sync::mpsc};
+
+#[derive(Debug)]
+pub struct Sensors {
+    pub stamp: Stamp,
+    pub findings: Vec<Finding>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Event {
+    Toggle,
+    Reset,
+    Span(Span),
+    Minimized(bool),
+    Sample(u64, Option<Arc<Frame>>),
+    Sensors(u64, Option<Arc<Sensors>>),
+}
+
+#[derive(Default)]
+pub struct Panel {
+    pub charts: BTreeMap<Device, Chart>,
+    pub unavailable: Vec<(&'static str, Missing)>,
+    pub span: Span,
+    pub paused: bool,
+    pub last: Option<Stamp>,
+    pub sensors: Option<Arc<Sensors>>,
+    pub failed: bool,
+    pub sensors_failed: bool,
+    pub limited: bool,
+    open: bool,
+    minimized: bool,
+    generation: u64,
+    gap: bool,
+    sampling: bool,
+    reading_sensors: bool,
+    requested_sensors: Option<Instant>,
+    #[cfg(windows)]
+    worker: Option<mpsc::SyncSender<oneshot::Sender<Frame>>>,
+}
+
+impl Panel {
+    pub fn running(&self) -> bool {
+        self.open && !self.minimized && !self.paused
+    }
+
+    pub fn now(&self) -> Instant {
+        if self.paused
+            && let Some(s) = self.last
+        {
+            return s.at;
+        }
+        Instant::now()
+    }
+
+    fn interrupt(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.gap = true;
+        #[cfg(windows)]
+        {
+            self.worker = None;
+        }
+        // Keep outstanding flags until delivery. A slow or stalled provider
+        // must not accumulate threads if the user rapidly changes pages.
+    }
+
+    pub fn show(&mut self, open: bool) -> Task<Message> {
+        if self.open == open {
+            return Task::none();
+        }
+        self.open = open;
+        self.minimized = false;
+        self.interrupt();
+        self.collect()
+    }
+
+    // Only poll window state while the page is open. An unfocused but visible
+    // window (e.g. on a second screen) can continue plotting normally.
+    pub fn tick(&mut self) -> Task<Message> {
+        if !self.open || self.paused {
+            return Task::none();
+        }
+        window::oldest()
+            .and_then(window::is_minimized)
+            .map(|state| Message::Monitor(Event::Minimized(state.unwrap_or(false))))
+    }
+
+    pub fn update(&mut self, event: Event) -> Task<Message> {
+        match event {
+            Event::Sample(id, frame) => {
+                self.sampling = false;
+                if self.running() && self.generation == id {
+                    self.failed = frame.is_none();
+                    if let Some(frame) = frame {
+                        self.record(&frame);
+                    } else {
+                        self.interrupt();
+                    }
+                }
+            }
+            Event::Sensors(id, sensors) => {
+                self.reading_sensors = false;
+                if self.running() && self.generation == id {
+                    self.sensors_failed = sensors.is_none();
+                    self.sensors = sensors;
+                } else {
+                    self.requested_sensors = None;
+                }
+            }
+            _ if !self.open => {}
+            Event::Toggle => {
+                self.paused = !self.paused;
+                self.interrupt();
+                return self.collect();
+            }
+            Event::Reset => {
+                self.last = None;
+                self.charts.clear();
+                self.unavailable.clear();
+                self.sensors = None;
+                self.requested_sensors = None;
+                self.limited = false;
+                self.failed = false;
+                self.sensors_failed = false;
+                self.interrupt();
+                return self.collect();
+            }
+            Event::Span(span) => self.span = span,
+            Event::Minimized(minimized) => {
+                if self.minimized != minimized {
+                    self.minimized = minimized;
+                    self.interrupt();
+                }
+                return self.collect();
+            }
+        }
+        Task::none()
+    }
+
+    pub(super) fn record(&mut self, frame: &Frame) {
+        let stamp = frame.stamp;
+        if self.last.is_some_and(|s| stamp.at <= s.at) {
+            return;
+        }
+        let continuous = !self.gap && self.last.is_some_and(|s| stamp.at - s.at <= GAP);
+        self.gap = false;
+        self.last = Some(stamp);
+        self.unavailable.clone_from(&frame.unavailable);
+        self.limited = frame.readings.len() > MAX_DEVICES;
+        // A removed device must not keep displaying its last speed, and a
+        // replacement must never inherit its baseline, even with the same label.
+        self.charts
+            .retain(|id, _| frame.readings.iter().take(MAX_DEVICES).any(|r| r.id == *id));
+        for row in frame.readings.iter().take(MAX_DEVICES) {
+            let chart = self.charts.entry(row.id.clone()).or_default();
+            chart.name.clone_from(&row.name);
+            chart.capacity = row.capacity;
+            chart
+                .tracks
+                .retain(|m, _| row.values.iter().any(|(metric, _)| metric == m));
+            for &(metric, value) in &row.values {
+                let series = chart.tracks.entry(metric).or_default();
+                series.prune(stamp.at);
+                series.record(metric, stamp, value, continuous);
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn collect(&mut self) -> Task<Message> {
+        Task::none()
+    }
+}
+
+#[cfg(windows)]
+impl Panel {
+    fn collect(&mut self) -> Task<Message> {
+        if cfg!(test) || !self.running() {
+            return Task::none();
+        }
+        let mut tasks = Vec::new();
+        let id = self.generation;
+        if !self.sampling {
+            let (send, receive) = oneshot::channel();
+            if self.worker.is_none() {
+                let (requests, inbox) = mpsc::sync_channel::<oneshot::Sender<Frame>>(1);
+                if std::thread::Builder::new()
+                    .name("sentinel-monitor".into())
+                    .spawn(move || {
+                        let mut sampler = crate::windows::monitor::Sampler::default();
+                        for reply in inbox {
+                            if reply.is_canceled() || reply.send(sampler.sample()).is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .is_ok()
+                {
+                    self.worker = Some(requests);
+                }
+            }
+            if self
+                .worker
+                .as_ref()
+                .is_some_and(|worker| worker.try_send(send).is_ok())
+            {
+                self.sampling = true;
+                tasks.push(Task::perform(receive, move |result| {
+                    Message::Monitor(Event::Sample(id, result.ok().map(Arc::new)))
+                }));
+            } else {
+                self.failed = true;
+                self.interrupt();
+            }
+        }
+        // Storage WMI providers can be slow. They neither hold up the fast
+        // counters nor get a second request while one is already outstanding.
+        if !self.reading_sensors && self.requested_sensors.is_none_or(|t| t.elapsed() >= SLOW) {
+            self.requested_sensors = Some(Instant::now());
+            let (send, receive) = oneshot::channel();
+            if std::thread::Builder::new()
+                .name("sentinel-sensors".into())
+                .spawn(move || {
+                    let _ = send.send(crate::windows::monitor::sensors());
+                })
+                .is_ok()
+            {
+                self.reading_sensors = true;
+                tasks.push(Task::perform(receive, move |result| {
+                    Message::Monitor(Event::Sensors(id, result.ok().map(Arc::new)))
+                }));
+            } else {
+                self.sensors_failed = true;
+            }
+        }
+        Task::batch(tasks)
+    }
+}

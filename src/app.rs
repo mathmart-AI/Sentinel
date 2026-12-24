@@ -19,6 +19,7 @@ pub enum Page {
     #[default]
     Home,
     Devices,
+    Monitor,
     Updates,
     Protection,
     Startup,
@@ -35,6 +36,7 @@ impl Page {
         match self {
             Self::Home => "Vue d’ensemble",
             Self::Devices => "Matériel",
+            Self::Monitor => "Moniteur",
             Self::Updates => "Mises à jour",
             Self::Protection => "Sécurité",
             Self::Startup => "Démarrage",
@@ -90,6 +92,7 @@ pub enum Message {
     StartupFilter(crate::startup::Filter),
     StartupPage(usize),
     Storage(crate::storage::Message),
+    Monitor(crate::monitor::Event),
     Programs(crate::apps::Event),
     DiagnosticsMenu,
     Repair,
@@ -127,6 +130,7 @@ pub struct App {
     pub system_dark: bool,
     pub appearance_unsaved: bool,
     pub storage: crate::storage::Panel,
+    pub monitor: crate::monitor::Panel,
     pub programs: crate::apps::Panel,
     pub busy: Option<Job>,
     // Keep ownership of the operation separate from the page being viewed.
@@ -205,7 +209,7 @@ pub fn run() -> iced::Result {
             } else {
                 Subscription::batch([close, Subscription::run(catalog_timer)])
             };
-            if app.busy.is_some() {
+            if app.busy.is_some() || (app.show_monitor() && !app.monitor.paused) {
                 Subscription::batch([close, Subscription::run(timer)])
             } else if app.held_count() > 0 {
                 Subscription::batch([close, Subscription::run(expiration_timer)])
@@ -1143,12 +1147,33 @@ impl App {
         self.last.insert(destination, entry);
     }
 
+    fn show_monitor(&self) -> bool {
+        self.page == Page::Monitor
+            && self.confirmation.is_none()
+            && (self.busy.is_none()
+                || self.operation_page() != Page::Monitor
+                || self.busy == Some(Job::Connect))
+    }
+
     pub fn update(&mut self, msg: Message) -> Task<Message> {
+        let tick = matches!(msg, Message::Tick);
+        let task = self.handle(msg);
+        let visibility = self.monitor.show(self.show_monitor());
+        let poll = if tick {
+            self.monitor.tick()
+        } else {
+            Task::none()
+        };
+        Task::batch([task, visibility, poll])
+    }
+
+    fn handle(&mut self, msg: Message) -> Task<Message> {
         use Message::*;
         if crate::store::ENABLED && !crate::store::permits(&msg) {
             return self.reject(crate::store::READ_ONLY);
         }
         match msg {
+            Monitor(event) => return self.monitor.update(event),
             SystemDark(dark) => {
                 self.system_dark = dark;
                 return Task::none();
@@ -1295,6 +1320,7 @@ impl App {
             return Task::none();
         }
         if let Minimize = msg {
+            let _ = self.monitor.update(crate::monitor::Event::Minimized(true));
             return window::oldest().and_then(|id| window::minimize(id, true));
         }
         if let Close = msg {
@@ -1730,10 +1756,10 @@ impl App {
             }
             #[cfg(windows)]
             CatalogStatus(_) => (),
-            Appearance(_) | SystemDark(_) | Programs(_) | Storage(_) | StartupChecked(_)
-            | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize | Tick | Confirm
-            | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close | IncludeApps(_)
-            | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
+            Appearance(_) | SystemDark(_) | Programs(_) | Storage(_) | Monitor(_)
+            | StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize
+            | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close
+            | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
         }
         Task::none()
     }

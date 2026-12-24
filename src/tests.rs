@@ -974,6 +974,7 @@ fn all_pages_render_at_minimum_and_normal_sizes() {
         Page::Home,
         Page::Diagnostics,
         Page::Devices,
+        Page::Monitor,
         Page::Updates,
         Page::Profiles,
         Page::Protection,

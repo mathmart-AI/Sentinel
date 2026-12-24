@@ -408,7 +408,7 @@ fn storage(cim: &WMIConnection, out: &mut ResultSet) {
     }
 }
 
-fn cpu_time() -> Result<[u64; 3], String> {
+pub(super) fn cpu_time() -> Result<[u64; 3], String> {
     use ::windows::Win32::{Foundation::FILETIME, System::Threading::GetSystemTimes};
     let mut idle = FILETIME::default();
     let mut kernel = FILETIME::default();

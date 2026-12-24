@@ -110,7 +110,7 @@ fn system_drive() -> Result<String, String> {
     disks::drive(&format!("{}:", letter as char)).ok_or_else(|| "Volume système non valide.".into())
 }
 
-fn storage(stmt: &str) -> Result<Vec<serde_json::Value>, String> {
+pub(super) fn storage(stmt: &str) -> Result<Vec<serde_json::Value>, String> {
     let cim = WMIConnection::with_namespace_path(r"ROOT\Microsoft\Windows\Storage").map_err(err)?;
     query(&cim, stmt)
 }
@@ -139,7 +139,7 @@ fn volumes(out: &mut ResultSet) -> Result<Vec<Volume>, String> {
     Ok(items)
 }
 
-const COUNTERS: &str = "SELECT DeviceId,Temperature,TemperatureMax,ReadErrorsUncorrected,WriteErrorsUncorrected,PowerOnHours,Wear FROM MSFT_StorageReliabilityCounter";
+pub(super) const COUNTERS: &str = "SELECT DeviceId,Temperature,TemperatureMax,ReadErrorsUncorrected,WriteErrorsUncorrected,PowerOnHours,Wear FROM MSFT_StorageReliabilityCounter";
 
 fn reliability(out: &mut ResultSet) {
     match storage(COUNTERS) {

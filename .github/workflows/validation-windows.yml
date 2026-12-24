@@ -59,6 +59,12 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
       - name: Tests natifs et rendu logiciel
         run: cargo test --locked
+      - name: Mesures natives du moniteur en lecture seule
+        run: |
+          $result = cargo test --locked windows::monitor::tests::live_monitor -- --exact --ignored --nocapture
+          $code = $LASTEXITCODE
+          $result | Write-Output
+          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) { throw 'Monitor test missing or failed' }
       - name: Inventaire et produit MSI témoin sur machine jetable
         timeout-minutes: 5
         env:
@@ -169,7 +175,7 @@ jobs:
           if (@(InstalledProcesses).Count -ne 0) { throw 'Silent setup opened the desktop' }
           $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
-      - name: Mise à jour intégrée depuis les versions 5.7, 5.8 et 5.9, relance et réduction de la fenêtre
+      - name: Mise à jour intégrée depuis les versions 5.7 à 6.0.1, relance et réduction de la fenêtre
         timeout-minutes: 8
         run: |
           $ErrorActionPreference = 'Stop'
@@ -187,6 +193,7 @@ jobs:
             @{ version = '5.8.0'; asset = '930423459'; hash = '88cf0e8958bcd2baa642d0746e37b6a3a561bf993006161022136868bc0abc8d' }
             @{ version = '5.9.0'; asset = '930507224'; hash = 'cbe6720a2e6d666698c7ac3d88dbe96ceb261486ac55c0a45443e4c604a43e0b' }
             @{ version = '6.0.0'; asset = '930625557'; hash = '4c87f668ec64956ecf0ad2dd76f3ee5f9a40186c2f02a0601e829e2ab6399343' }
+            @{ version = '6.0.1'; asset = '935435711'; hash = 'f91c8008d073f9320b7ce3e9dead23054927a16e4c37bd93196847bb1b97c48a' }
           )
           foreach ($previous in $versions) {
             $version = $previous.version

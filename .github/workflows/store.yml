@@ -44,10 +44,10 @@ jobs:
           }
       - name: Diagnostic local sur les fournisseurs Windows, sans maintenance
         run: |
-          $result = cargo test --locked --features store -- --ignored --exact --test-threads=1 windows::tests::live_overview windows::tests::live_startup windows::tests::live_storage
+          $result = cargo test --locked --features store -- --ignored --exact --test-threads=1 windows::tests::live_overview windows::tests::live_startup windows::tests::live_storage windows::monitor::tests::live_monitor
           $code = $LASTEXITCODE
           $result | Write-Output
-          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 3 passed;')) { throw 'Expected three Windows diagnostic tests' }
+          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 4 passed;')) { throw 'Expected four Windows diagnostic tests' }
       - name: MakePri, MakeAppx et contrôle du contenu x64
         run: python installer/msix.py
       - name: Tester une copie signée uniquement sur la VM jetable

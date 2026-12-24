@@ -8,6 +8,7 @@ mod events;
 mod feed;
 mod http;
 mod inventory;
+pub(crate) mod monitor;
 mod optimization;
 mod protection;
 mod registry;
