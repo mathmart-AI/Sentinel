@@ -1,4 +1,6 @@
 //! Windows APIs live here. Each operation runs on a dedicated worker thread.
+#[cfg(not(test))]
+pub(crate) mod appearance;
 pub(crate) mod apps;
 mod drivers;
 mod elevation;

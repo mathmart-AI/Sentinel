@@ -33,7 +33,7 @@ jobs:
           cargo test --locked --features store
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $images = @(Get-ChildItem $env:SENTINEL_STORE_IMAGES -Filter '*.png')
-          if ($images.Count -ne 3) { throw 'Expected three application images' }
+          if ($images.Count -ne 4) { throw 'Expected four application images' }
           Add-Type -AssemblyName System.Drawing
           foreach ($image in $images) {
             $png = [Drawing.Image]::FromFile($image.FullName)
@@ -42,6 +42,12 @@ jobs:
               Write-Host "$($image.Name) · $($png.Width) x $($png.Height)"
             } finally { $png.Dispose() }
           }
+      - name: Diagnostic local sur les fournisseurs Windows, sans maintenance
+        run: |
+          $result = cargo test --locked --features store -- --ignored --exact --test-threads=1 windows::tests::live_overview windows::tests::live_startup windows::tests::live_storage
+          $code = $LASTEXITCODE
+          $result | Write-Output
+          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 3 passed;')) { throw 'Expected three Windows diagnostic tests' }
       - name: MakePri, MakeAppx et contrôle du contenu x64
         run: python installer/msix.py
       - name: Tester une copie signée uniquement sur la VM jetable
@@ -111,3 +117,29 @@ jobs:
             dist/store/SHA256SUMS.txt
             dist/store/Logo-*.png
             dist/store/screenshots/*.png
+
+  attest-store:
+    needs: store
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository_id == '1309076352' && github.repository_owner_id == '53969379'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Sentinel-Store-x64
+          path: dist
+      - name: Vérifier les fichiers du SDK
+        working-directory: dist
+        run: sha256sum --strict -c SHA256SUMS.txt
+      - name: Attester la provenance sans publier sur le Store
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          create-storage-record: false
+          subject-path: |
+            dist/*.msix
+            dist/*.msixupload

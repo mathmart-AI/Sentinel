@@ -14,11 +14,11 @@ Le stockage est analysé à votre demande. Les noms, dates et tailles sont lus p
 
 ## Édition de diagnostic Microsoft Store (MSIX)
 
-Les résultats restent dans la session de Sentinel et sont abandonnés à la fermeture de l’application. Cette édition ne crée ni historique de maintenance ni rapport de support. Elle ne lance pas l’installateur externe, WinGet, le catalogue de Sentinel ou une recherche de version sur GitHub. Les mises à jour de l’application relèvent du Microsoft Store. Les liens d’aide et de confidentialité ouvrent GitHub dans votre navigateur uniquement si vous cliquez dessus. Windows et ses composants peuvent avoir leurs propres journaux et connexions.
+Seul le choix du thème est mémorisé par Sentinel dans les paramètres locaux du paquet. Les résultats restent dans la session de Sentinel et sont abandonnés à la fermeture de l’application. Cette édition ne crée ni historique de maintenance ni rapport de support. Elle ne lance pas l’installateur externe, WinGet, le catalogue de Sentinel ou une recherche de version sur GitHub. Les mises à jour de l’application relèvent du Microsoft Store. Les liens d’aide et de confidentialité ouvrent GitHub dans votre navigateur uniquement si vous cliquez dessus. Windows et ses composants peuvent avoir leurs propres journaux et connexions.
 
 ## Édition complète GitHub (Setup et ZIP)
 
-Des opérations supplémentaires peuvent lire les préférences Windows, le registre, les caches et les informations nécessaires aux mises à jour. Les profils utilisent un identifiant local de la machine pour éviter d’appliquer une sauvegarde à un autre PC. Les préférences et sauvegardes de restauration du compte utilisent notamment `HKCU\Software\SentinelMaintenance`.
+Des opérations supplémentaires peuvent lire les préférences Windows, le registre, les caches et les informations nécessaires aux mises à jour. Les profils utilisent un identifiant local de la machine pour éviter d’appliquer une sauvegarde à un autre PC. Les préférences, dont le thème d’affichage, et les sauvegardes de restauration du compte utilisent notamment `HKCU\Software\SentinelMaintenance`.
 
 Les bilans et traces utilisent `%LOCALAPPDATA%\SentinelMaintenance`, avec rotation jusqu’à 30 bilans et 30 traces. Ce dossier peut aussi contenir le cache du catalogue et les ZIP que vous enregistrez. Les rapports et ZIP ne sont pas chiffrés par Sentinel : les permissions de votre compte Windows en protègent l’accès. Ne les placez pas dans un dossier public. Le résumé de diagnostic est prévisualisé et enregistré localement, jamais transmis automatiquement.
 
@@ -28,7 +28,7 @@ Pour consulter ces données, ouvrez **Historique > Ouvrir le dossier**. Après a
 
 La version complète contacte GitHub en HTTPS à l’ouverture pour vérifier la version et actualiser le catalogue signé. Le catalogue est revérifié environ toutes les six heures pendant l’utilisation, et lors de certaines recherches. Une vérification n’installe pas la nouvelle version. Les recherches et installations demandées peuvent contacter Windows Update, WinGet, Microsoft Store, les sources configurées et les éditeurs ou leurs hébergeurs, par exemple NVIDIA, Intel, RARLAB et GitHub. Les services Windows de sécurité, de certificats et de mise à jour appliquent leurs propres politiques.
 
-Selon l’opération, ces services reçoivent des données de connexion (adresse IP, date, logiciel client, ressource demandée), et peuvent recevoir des identifiants techniques, de matériel ou de paquets pour rechercher et distribuer les bons fichiers. Le site de présentation sur mathmart.ch ne comporte ni publicité, ni formulaire, ni traceur ajouté par mathmart. Son hébergeur Infomaniak (Suisse) peut traiter les données de connexion nécessaires au service, aux journaux techniques et à la sécurité.
+Selon l’opération, ces services reçoivent des données de connexion (adresse IP, date, logiciel client, ressource demandée), et peuvent recevoir des identifiants techniques, de matériel ou de paquets pour rechercher et distribuer les bons fichiers. Le navigateur peut mémoriser le choix clair ou sombre dans le stockage local du site (sentinel.theme). Sélectionner « Système » ou effacer les données du site retire ce choix. Le site de présentation sur mathmart.ch ne comporte ni publicité, ni formulaire, ni traceur ajouté par mathmart. Son hébergeur Infomaniak (Suisse) peut traiter les données de connexion nécessaires au service, aux journaux techniques et à la sécurité.
 
 Les services tiers, dont Microsoft et GitHub, peuvent traiter des informations hors de Suisse, notamment aux États-Unis. Consultez leurs règles de conservation, de transfert et de protection : [Microsoft](https://privacy.microsoft.com/fr-fr/privacystatement), [GitHub](https://docs.github.com/fr/site-policy/privacy-policies/github-general-privacy-statement), [Infomaniak](https://www.infomaniak.com/fr/cgv/politique-de-confidentialite) et les conditions des sources que vous utilisez.
 
@@ -54,11 +54,11 @@ Storage analysis is on demand. It reads names, timestamps and sizes. Duplicate d
 
 ## Microsoft Store diagnostic edition (MSIX)
 
-Results are held for the app session and discarded on exit. This edition does not create maintenance history or support reports, start an external installer, run WinGet or request the Sentinel catalog or GitHub releases. The Microsoft Store manages app updates. Help and privacy links open GitHub in your browser only when clicked. Windows components may maintain their own logs and connections.
+The only preference saved by this edition is the theme in the package’s local settings. Results are held for the app session and discarded on exit. This edition does not create maintenance history or support reports, start an external installer, run WinGet or request the Sentinel catalog or GitHub releases. The Microsoft Store manages app updates. Help and privacy links open GitHub in your browser only when clicked. Windows components may maintain their own logs and connections.
 
 ## Full GitHub edition (Setup and ZIP)
 
-Maintenance may also access Windows settings, registry entries, caches and update information. Profiles use a local machine identifier to avoid restoring a backup on another PC. Preferences and recovery data are stored under `HKCU\Software\SentinelMaintenance` in the user registry.
+Maintenance may also access Windows settings, registry entries, caches and update information. Profiles use a local machine identifier to avoid restoring a backup on another PC. Preferences, including the display theme, and recovery data are stored under `HKCU\Software\SentinelMaintenance` in the user registry.
 
 Sentinel rotates up to 30 reports and 30 operation logs in `%LOCALAPPDATA%\SentinelMaintenance`. The same folder can hold a catalog cache and ZIP files you save. Windows account permissions protect access. Sentinel does not encrypt these files. Do not store them in a public folder. A diagnostic summary can be previewed and saved locally. It is not automatically sent.
 
@@ -68,7 +68,7 @@ Open **Historique > Ouvrir le dossier** to inspect this information. Once Sentin
 
 On launch, the full edition contacts GitHub over HTTPS to check the release and refresh the signed catalog. The catalog is checked about every six hours during use and during some searches. A check does not install a new version. Searches and installations you request may contact Windows Update, WinGet, Microsoft Store, configured sources and publishers or hosting providers such as NVIDIA, Intel, RARLAB and GitHub. Windows security, certificate and update services follow their own policies.
 
-Depending on the operation, recipients receive connection details (IP address, time, client and requested resource) and may receive technical, hardware or package identifiers to find and deliver the appropriate files. The mathmart.ch project pages have no advertising, contact forms or tracking added by mathmart. Infomaniak (Switzerland) may process connection data for hosting, technical logging and security.
+Depending on the operation, recipients receive connection details (IP address, time, client and requested resource) and may receive technical, hardware or package identifiers to find and deliver the appropriate files. The browser can remember the light or dark theme in site-local storage (sentinel.theme). Select System or clear site data to remove this preference. The mathmart.ch project pages have no advertising, contact forms or tracking added by mathmart. Infomaniak (Switzerland) may process connection data for hosting, technical logging and security.
 
 Third parties including Microsoft and GitHub may process information outside Switzerland, including in the United States. For retention, transfer and protection information see [Microsoft](https://privacy.microsoft.com/en-us/privacystatement), [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement), [Infomaniak](https://www.infomaniak.com/fr/cgv/politique-de-confidentialite) and the terms of the sources you use.
 

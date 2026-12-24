@@ -243,10 +243,14 @@ fn storage_render_with_real_inventory_at_both_sizes() {
                 iced::Size::new(w as f32, h as f32),
                 app.view(),
             );
-            let png = sim.snapshot(&crate::ui::theme()).unwrap();
-            if let Some(dir) = std::env::var_os("SENTINEL_UI_TEST_DIR") {
-                png.matches_image(PathBuf::from(dir).join(format!("Storage-{tab:?}-{w}")))
+            for (dark, suffix) in [(false, ""), (true, "-dark")] {
+                let png = sim.snapshot(&crate::ui::palette::theme(dark)).unwrap();
+                if let Some(dir) = std::env::var_os("SENTINEL_UI_TEST_DIR") {
+                    png.matches_image(
+                        PathBuf::from(dir).join(format!("Storage-{tab:?}-{w}{suffix}")),
+                    )
                     .unwrap();
+                }
             }
         }
     }

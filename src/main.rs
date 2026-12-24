@@ -2,6 +2,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod app;
+mod appearance;
 mod apps;
 mod battery;
 mod catalog;

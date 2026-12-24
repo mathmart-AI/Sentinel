@@ -1,0 +1,71 @@
+<section class="hero">
+  <div class="wrap intro">
+    <div class="pitch">
+      <p class="eyebrow">Windows 10 et 11 · x64</p>
+      <h1>Votre PC,<br>à livre ouvert<span>.</span></h1>
+      <p class="lead">Un bilan pour comprendre ce qui ralentit Windows, voir où passe l’espace disque et choisir les mises à jour à installer.</p>
+      <div class="buttons">
+        <a class="button" href="@@SETUP@@">Télécharger le Setup <small>.exe</small></a>
+        <a class="alternative" href="@@ZIP@@">Version ZIP</a>
+      </div>
+      <p class="fine">Sentinel @@VERSION@@ · En français · Sans compte Sentinel</p>
+      <a class="verify" href="#installer">Vérifier le téléchargement</a>
+    </div>
+    <figure>
+      <a href="@@ROOT@@media/bilan.png" title="Agrandir le bilan">
+        <img src="@@ROOT@@media/bilan.png" width="2300" height="1550" alt="Accueil de Sentinel avec le bouton Lancer le bilan et les raccourcis de maintenance.">
+      </a>
+      <figcaption>Vue d’ensemble · Édition complète</figcaption>
+    </figure>
+  </div>
+</section>
+<section class="wrap tour" id="decouvrir">
+  <p class="eyebrow">Dans Sentinel</p>
+  <h2>Par où commencer ?</h2>
+  <div class="explore">
+    <div class="choices">
+      <details open data-view="disque">
+        <summary>Mon disque est plein</summary>
+        <p>Choisissez un disque ou un dossier. La carte montre les dossiers les plus lourds. Comparez deux analyses ou vérifiez les doublons avant de décider quoi garder.</p>
+        <a href="@@ROOT@@media/disque.png">Agrandir la carte</a>
+      </details>
+      <details data-view="mises-a-jour">
+        <summary>Mes logiciels sont-ils à jour ?</summary>
+        <p>Comparez les versions trouvées par WinGet, Windows Update et le catalogue complémentaire. Installez la sélection ou le lot compatible. Certains éditeurs exigent encore une intervention.</p>
+        <a href="@@ROOT@@media/mises-a-jour.png">Agrandir les mises à jour</a>
+      </details>
+      <details data-view="profils">
+        <summary>Je veux jouer sur ce PC</summary>
+        <p>Comparez les réglages de jeu, d’équilibre et d’autonomie. Prévisualisez le changement de profil et restaurez les réglages sauvegardés quand vous le souhaitez.</p>
+        <a href="@@ROOT@@media/profils.png">Agrandir les profils</a>
+      </details>
+    </div>
+    <figure>
+      <a id="zoom" href="@@ROOT@@media/disque.png">
+        <img id="screen" src="@@ROOT@@media/disque.png" width="2300" height="1550" alt="Carte des dossiers et espace occupé par volume dans Sentinel." loading="lazy">
+      </a>
+      <figcaption>Captures de l’application · Données de démonstration</figcaption>
+    </figure>
+  </div>
+</section>
+<section class="install" id="installer">
+  <div class="wrap split">
+    <div>
+      <p class="eyebrow">Installation</p>
+      <h2>Un seul Setup pour Windows.</h2>
+      <p>Le ZIP contient le même installateur. Si Sentinel 5.6 ou plus récent est déjà installé, ouvrez <strong>Mises à jour</strong> pour vérifier votre version.</p>
+      <a class="more" href="https://github.com/mathmart-AI/Sentinel/releases/latest">Dernière version sur GitHub</a>
+    </div>
+    <div class="answers">
+      <h3>Pourquoi « Éditeur inconnu » ?</h3>
+      <p>Le Setup GitHub n’est pas signé avec un certificat Authenticode. Vérifiez le fichier avant de l’ouvrir. Gardez SmartScreen et votre antivirus actifs.</p>
+      <div class="links"><a href="@@HASHES@@">Empreintes SHA-256</a> <a href="https://github.com/mathmart-AI/Sentinel/blob/main/docs/publication.md">Vérifier la provenance</a></div>
+      <h3>Et le Microsoft Store ?</h3>
+      <p>L’édition de diagnostic en lecture seule est en préparation. Les téléchargements proposés ici concernent l’édition complète distribuée sur GitHub, avec des opérations pouvant demander les droits administrateur.</p>
+    </div>
+  </div>
+</section>
+<aside class="wrap help">
+  <h2>Besoin d’aide ?</h2>
+  <a class="button dark" href="@@ROOT@@support/">Consulter le support</a>
+</aside>

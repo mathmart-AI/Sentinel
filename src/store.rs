@@ -36,6 +36,8 @@ pub fn permits(action: &Message) -> bool {
         Go(p) => page(*p),
         Request(j) => job(j),
         Minimize
+        | Appearance(_)
+        | SystemDark(_)
         | Close
         | Tick
         | Progress(_)
@@ -181,6 +183,7 @@ mod tests {
                 assert!(sim.click(label).is_err(), "{label} on {page:?}");
             }
             sim.snapshot(&ui::theme()).unwrap();
+            sim.snapshot(&ui::palette::theme(true)).unwrap();
         }
     }
 
@@ -211,16 +214,25 @@ mod tests {
             p.arch = "x64".into();
             app.programs.data.rows.push(p);
         }
-        for page in [Page::Home, Page::Programs] {
+        for (page, appearance, suffix) in [
+            (Page::Home, crate::appearance::Appearance::System, ""),
+            (Page::Home, crate::appearance::Appearance::Dark, "-dark"),
+            (Page::Programs, crate::appearance::Appearance::Light, ""),
+        ] {
+            app.appearance = appearance;
             app.page = page;
             let mut sim = iced_test::Simulator::with_size(
                 iced::Settings::default(),
                 iced::Size::new(1440., 900.),
                 app.view(),
             );
-            let image = sim.snapshot(&ui::theme()).unwrap();
+            let image = sim.snapshot(&app.theme()).unwrap();
             if let Some(dir) = &target {
-                assert!(image.matches_image(dir.join(format!("{page:?}"))).unwrap());
+                assert!(
+                    image
+                        .matches_image(dir.join(format!("{page:?}{suffix}")))
+                        .unwrap()
+                );
             }
         }
     }
