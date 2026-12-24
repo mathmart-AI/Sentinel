@@ -1,5 +1,7 @@
 use super::*;
-use crate::app::{App, Message, Page};
+#[cfg(not(feature = "store"))]
+use crate::app::Page;
+use crate::app::{App, Message};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 fn fixture(i: usize) -> Product {
@@ -144,6 +146,7 @@ fn batch_stops_between_items_and_handles_partial_failure_and_restart() {
 }
 
 #[test]
+#[cfg(not(feature = "store"))]
 fn cancel_or_leave_discards_review_and_no_general_job_can_overlap() {
     let mut app = App::default();
     app.page = Page::Programs;
@@ -242,6 +245,7 @@ fn filters_and_list_do_not_convert_an_ambiguous_source_into_a_command() {
 }
 
 #[test]
+#[cfg(not(feature = "store"))]
 fn product_previews_require_the_exact_current_selection() {
     let mut panel = Panel::default();
     panel.data = inventory();
@@ -260,6 +264,7 @@ fn product_previews_require_the_exact_current_selection() {
 }
 
 #[test]
+#[cfg(not(feature = "store"))]
 fn application_controls_render_at_minimum_size_and_confirm_explicitly() {
     let mut app = App::default();
     app.page = Page::Programs;
@@ -298,6 +303,7 @@ fn application_controls_render_at_minimum_size_and_confirm_explicitly() {
 }
 
 #[test]
+#[cfg(not(feature = "store"))]
 fn application_history_keeps_outcomes_but_not_paths_or_replayable_actions() {
     let mut app = App::default();
     app.programs.work = Some(Work::Apply);
@@ -352,6 +358,7 @@ fn compatible_filter_preserves_selection_and_winget_includes_associations() {
 }
 
 #[test]
+#[cfg(not(feature = "store"))]
 fn sort_and_review_selected_products_across_pages() {
     let mut p = Panel::default();
     p.data.rows = (1..=16).map(fixture).collect();

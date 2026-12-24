@@ -990,10 +990,12 @@ fn all_pages_render_at_minimum_and_normal_sizes() {
                 iced::Size::new(w as f32, h as f32),
                 app.view(),
             );
-            let png = sim.snapshot(&ui::theme()).unwrap();
-            if let Some(dir) = &target {
-                png.matches_image(dir.join(format!("{page:?}-{w}")))
-                    .unwrap();
+            for (dark, suffix) in [(false, ""), (true, "-dark")] {
+                let png = sim.snapshot(&ui::palette::theme(dark)).unwrap();
+                if let Some(dir) = &target {
+                    png.matches_image(dir.join(format!("{page:?}-{w}{suffix}")))
+                        .unwrap();
+                }
             }
         }
     }

@@ -1,0 +1,239 @@
+//! Store edition policy. Unknown pages, jobs and commands are denied by
+//! default. This is decided at build time, never by a preference or argument.
+use crate::{
+    Destination,
+    app::{Message, Page},
+    apps::Event as Program,
+    model::Job,
+    storage::Message as Disk,
+};
+
+pub const ENABLED: bool = cfg!(feature = "store");
+pub const READ_ONLY: &str = "Édition Microsoft Store : diagnostic en lecture seule.";
+
+pub fn page(page: Page) -> bool {
+    matches!(
+        page,
+        Page::Home
+            | Page::Devices
+            | Page::Protection
+            | Page::Startup
+            | Page::Storage
+            | Page::Programs
+    )
+}
+
+pub fn job(job: &Job) -> bool {
+    matches!(
+        job,
+        Job::Overview | Job::Inventory | Job::Startup | Job::Protection
+    )
+}
+
+pub fn permits(action: &Message) -> bool {
+    use Message::*;
+    match action {
+        Go(p) => page(*p),
+        Request(j) => job(j),
+        Minimize
+        | Appearance(_)
+        | SystemDark(_)
+        | Close
+        | Tick
+        | Progress(_)
+        | Completed(_)
+        | Filter(_)
+        | OnlyIssues(_)
+        | DevicePage(_)
+        | SearchStartup(_)
+        | StartupPage(_)
+        | StartupFilter(_)
+        | Open(Destination::Defender | Destination::Privacy | Destination::Support) => true,
+        Programs(event) => matches!(
+            event,
+            Program::Refresh
+                | Program::Pick
+                | Program::Forget(_)
+                | Program::Measure(_)
+                | Program::BySize(_)
+                | Program::Query(_)
+                | Program::Filter(_)
+                | Program::Page(_)
+                | Program::Details(_)
+                | Program::Progress(_)
+                | Program::Finished(_)
+        ),
+        Storage(event) => matches!(
+            event,
+            Disk::Refresh
+                | Disk::Pick
+                | Disk::Path(_)
+                | Disk::Scan
+                | Disk::Drive(_)
+                | Disk::Pause
+                | Disk::Stop
+                | Disk::Visit(_)
+                | Disk::Select(_)
+                | Disk::Reveal(_)
+                | Disk::Tab(_)
+                | Disk::Page(_)
+                | Disk::Extension(_)
+                | Disk::Minimum(_)
+                | Disk::Age(_)
+                | Disk::Apply
+                | Disk::Compare
+                | Disk::Progress(_)
+                | Disk::Finish(_)
+        ),
+        _ => false,
+    }
+}
+
+#[cfg(all(test, feature = "store"))]
+mod tests {
+    use super::*;
+    use crate::{
+        app::App,
+        apps,
+        model::{AdminTask, ResultSet},
+        storage, ui,
+    };
+    use std::path::PathBuf;
+
+    #[test]
+    fn boot_is_idle_no_release_and_no_writable_history() {
+        let (mut app, task) = App::boot();
+        assert_eq!(task.units(), 0);
+        assert!(app.admin.is_none() && app.busy.is_none() && app.release.is_none());
+        assert_eq!(app.page, Page::Home);
+        app.busy = Some(Job::Overview);
+        let _ = app.update(Message::Completed(ResultSet::default().into()));
+        assert!(app.last.contains_key(&Page::Home));
+        assert!(app.entries.is_empty() && app.notice.is_none());
+    }
+
+    #[test]
+    fn mutation_and_external_update_commands_are_unreachable() {
+        let mut app = App::default();
+        for msg in [
+            Message::Go(Page::Updates),
+            Message::Go(Page::Maintenance),
+            Message::Go(Page::Profiles),
+            Message::Repair,
+            Message::Confirm,
+            Message::AcceptAndInstall,
+            Message::UpdateAll,
+            Message::Open(Destination::Reports),
+            Message::Request(Job::Connect),
+            Message::Request(Job::Search),
+            Message::Request(Job::CheckRelease),
+            Message::StartupChecked(Ok(None)),
+            Message::Request(Job::Admin(AdminTask::CheckSystem)),
+            Message::Request(Job::RepairAll { quick_scan: true }),
+            Message::Storage(Disk::Prepare(0, storage::Action::Move)),
+            Message::Storage(Disk::Prepare(0, storage::Action::Recycle)),
+            Message::Storage(Disk::Confirm),
+            Message::Programs(Program::Review(apps::Action::Remove)),
+            Message::Programs(Program::Review(apps::Action::Repair)),
+            Message::Programs(Program::Confirm),
+        ] {
+            assert!(!permits(&msg), "{msg:?}");
+            let _ = app.update(msg);
+            assert!(app.idle() && app.confirmation.is_none() && app.page == Page::Home);
+            assert!(app.notice.take().is_some());
+        }
+        assert!(permits(&Message::Storage(Disk::Compare)));
+        assert!(permits(&Message::Programs(Program::Measure(0))));
+        for job in [Job::Overview, Job::Inventory, Job::Protection, Job::Startup] {
+            assert!(permits(&Message::Request(job)));
+        }
+    }
+
+    #[test]
+    fn only_diagnostic_controls_at_minimum_size() {
+        let mut app = App::default();
+        for page in [
+            Page::Home,
+            Page::Devices,
+            Page::Protection,
+            Page::Storage,
+            Page::Startup,
+            Page::Programs,
+        ] {
+            let _ = app.update(Message::Go(page));
+            assert_eq!(app.page, page);
+            let mut sim = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(880., 580.),
+                app.view(),
+            );
+            for label in [
+                "Tout corriger",
+                "Mises à jour",
+                "Activer les droits",
+                "Profils",
+                "Entretien",
+                "Audit avancé",
+                "Lancer l’analyse rapide",
+                "Désinstaller…",
+                "Déplacer…",
+                "Corbeille…",
+                "Gérables",
+            ] {
+                assert!(sim.click(label).is_err(), "{label} on {page:?}");
+            }
+            sim.snapshot(&ui::theme()).unwrap();
+            sim.snapshot(&ui::palette::theme(true)).unwrap();
+        }
+    }
+
+    // Render the actual views with public example data, never a runner's inventory.
+    #[test]
+    fn listing_images() {
+        let target = std::env::var_os("SENTINEL_STORE_IMAGES").map(PathBuf::from);
+        let mut app = App::default();
+        app.programs.loaded = true;
+        for (i, (name, version, size)) in [
+            ("Atelier photo", "4.1", 870),
+            ("Bibliothèque audio", "2.7", 260),
+            ("Carnet de voyage", "1.5", 193),
+            ("Éditeur vidéo", "5.0", 620),
+            ("Lecteur de documents", "2.1", 72),
+            ("Notes", "1.2", 16),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut p = apps::Product::new(
+                apps::Identity::Package(format!("demo{i}")),
+                name.into(),
+                version.into(),
+            );
+            p.publisher = "Éditeur de démonstration".into();
+            p.size = apps::Size::Estimated(size * 1_048_576);
+            p.arch = "x64".into();
+            app.programs.data.rows.push(p);
+        }
+        for (page, appearance, suffix) in [
+            (Page::Home, crate::appearance::Appearance::System, ""),
+            (Page::Home, crate::appearance::Appearance::Dark, "-dark"),
+            (Page::Programs, crate::appearance::Appearance::Light, ""),
+        ] {
+            app.appearance = appearance;
+            app.page = page;
+            let mut sim = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(1440., 900.),
+                app.view(),
+            );
+            let image = sim.snapshot(&app.theme()).unwrap();
+            if let Some(dir) = &target {
+                assert!(
+                    image
+                        .matches_image(dir.join(format!("{page:?}{suffix}")))
+                        .unwrap()
+                );
+            }
+        }
+    }
+}

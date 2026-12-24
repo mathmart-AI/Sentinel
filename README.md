@@ -1,12 +1,12 @@
-# Sentinel Maintenance 6.0
+# Sentinel Maintenance 6.0.1
 
 [Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Feuille de route et calendrier](ROADMAP.md) · [Jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Assistance](SUPPORT.md) · [Sécurité](SECURITY.md) · [Contribuer](CONTRIBUTING.md)
 
-**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.0/Sentinel-Setup-6.0.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.0/Sentinel-6.0.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
+**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.1/Sentinel-Setup-6.0.1-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.1/Sentinel-6.0.1-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.1/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
 
-Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser Sentinel 6.0.
+Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser Sentinel 6.0.1.
 
-**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. Vous pouvez passer directement de la 5.7, 5.8 ou 5.9 à la 6.0, sans installer les versions intermédiaires. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
+**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. Vous pouvez passer directement de la 5.7, 5.8, 5.9 ou 6.0 à la 6.0.1, sans installer les versions intermédiaires. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
 
 **Déjà sur la 5.4 ou la 5.5 ?** Le dépôt a été renommé. Fermez Sentinel, téléchargez le Setup ci-dessus et lancez-le une fois, sans désinstaller l’ancienne version. Laissez **Relancer Sentinel** coché et cliquez sur **Terminer**. [Guide 5.6 : mise à niveau, démarrage et analyses](docs/guide-5.6.md).
 
@@ -16,10 +16,16 @@ Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AM
 
 **Depuis la 6.0** · [Applications](docs/applications.md) : recherchez les logiciels de bureau, MSIX, WinGet et portables, mesurez un dossier compatible et prévisualisez la réparation ou le retrait de produits MSI vérifiés. Les autres fiches restent en lecture seule.
 
+## Nouveautés de la 6.0.1
+
+- **Thème**, en bas du menu : Système, Clair ou Sombre. Le choix reste local, indépendant des profils de maintenance. Changer de thème n’interrompt pas un diagnostic. Le site a son propre sélecteur.
+- Le **Setup et le ZIP GitHub** restent l’édition complète. L’[édition MSIX de diagnostic](docs/microsoft-store.md), distincte, est en préparation. Elle n’est pas distribuée par la release GitHub.
+- [Confidentialité, en français et en anglais](PRIVACY.md) · [Support](SUPPORT.md) · [Site de présentation](https://mathmart.ch/sentinel/).
+
 ## Sur le PC Windows
 
-1. Téléchargez **Sentinel-Setup-6.0.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v6.0.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.0.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
-2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-6.0.0-x64.exe -Algorithm SHA256` aux empreintes publiées. Pour vérifier la [provenance GitHub](https://github.com/mathmart-AI/Sentinel/attestations), utilisez `gh attestation verify .\Sentinel-Setup-6.0.0-x64.exe -R mathmart-AI/Sentinel --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Procédure de vérification](docs/publication.md).
+1. Téléchargez **Sentinel-Setup-6.0.1-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v6.0.1](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.0.1), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
+2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-6.0.1-x64.exe -Algorithm SHA256` aux empreintes publiées. Pour vérifier la [provenance GitHub](https://github.com/mathmart-AI/Sentinel/attestations), utilisez `gh attestation verify .\Sentinel-Setup-6.0.1-x64.exe -R mathmart-AI/Sentinel --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Procédure de vérification](docs/publication.md).
 3. Fermez toute version de Sentinel déjà ouverte. Double-cliquez sur le Setup et autorisez l’installation pour le PC. À la fin de l’installation, cochez **Ouvrir Sentinel** ou utilisez le raccourci du menu Démarrer ou du Bureau. L’installation ne lance aucun nettoyage, aucune mise à jour ni optimisation.
 4. Ouvrez Sentinel normalement, puis acceptez la demande Windows pour cette session. **Lancer le bilan** donne un résumé rapide. **Diagnostics → Diagnostic complet** enregistre un rapport local, sans modifier les réglages.
 5. Pour rechercher des virus, ouvrez **Sécurité → Analyse rapide**. Dans **Mises à jour**, choisissez **Tout mettre à jour** pour le lot global, ou cochez uniquement les pilotes, paquets Windows et applications souhaités puis cliquez sur **Installer la sélection**. Vérifiez le récapitulatif et les accords avant de confirmer.

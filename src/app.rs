@@ -64,6 +64,8 @@ pub enum Message {
     UpdateSentinel(Release),
     RemindLater,
     Go(Page),
+    Appearance(crate::appearance::Appearance),
+    SystemDark(bool),
     ReviewUpdates,
     DismissReview,
     Minimize,
@@ -121,6 +123,9 @@ pub struct App {
     /// None: no worker, Some(false): a different account authorised Windows only.
     pub admin: Option<bool>,
     pub page: Page,
+    pub appearance: crate::appearance::Appearance,
+    pub system_dark: bool,
+    pub appearance_unsaved: bool,
     pub storage: crate::storage::Panel,
     pub programs: crate::apps::Panel,
     pub busy: Option<Job>,
@@ -175,7 +180,11 @@ pub fn run() -> iced::Result {
     let rgba = include_bytes!(concat!(env!("OUT_DIR"), "/icon.rgba")).to_vec();
     iced::application(App::boot, App::update, App::view)
         .default_font(crate::ui::BODY)
-        .title("Sentinel   ·   Maintenance Windows")
+        .title(if crate::store::ENABLED {
+            "Sentinel   ·   Diagnostic Windows"
+        } else {
+            "Sentinel   ·   Maintenance Windows"
+        })
         .window(window::Settings {
             size: iced::Size::new(1150., 775.),
             min_size: Some(iced::Size::new(880., 580.)),
@@ -184,11 +193,18 @@ pub fn run() -> iced::Result {
             ..Default::default()
         })
         .centered()
-        .theme(|_: &App| crate::ui::theme())
+        .theme(App::theme)
         .subscription(|app: &App| {
-            let close = window::close_requests().map(|_| Message::Close);
+            let close = Subscription::batch([
+                window::close_requests().map(|_| Message::Close),
+                appearance_events(),
+            ]);
             #[cfg(windows)]
-            let close = Subscription::batch([close, Subscription::run(catalog_timer)]);
+            let close = if crate::store::ENABLED {
+                close
+            } else {
+                Subscription::batch([close, Subscription::run(catalog_timer)])
+            };
             if app.busy.is_some() {
                 Subscription::batch([close, Subscription::run(timer)])
             } else if app.held_count() > 0 {
@@ -198,6 +214,22 @@ pub fn run() -> iced::Result {
             }
         })
         .run()
+}
+
+// A custom iced theme can pin the native title bar. Read the actual user
+// preference on focus too, instead of treating our own title bar as the OS.
+fn appearance_events() -> Subscription<Message> {
+    #[cfg(all(windows, not(test)))]
+    {
+        iced::event::listen_with(|event, _, _| match event {
+            iced::Event::Window(window::Event::Focused | window::Event::Opened { .. }) => Some(
+                Message::SystemDark(crate::windows::appearance::system_dark()),
+            ),
+            _ => None,
+        })
+    }
+    #[cfg(not(all(windows, not(test))))]
+    iced::system::theme_changes().map(|mode| Message::SystemDark(mode == iced::theme::Mode::Dark))
 }
 
 // The subscription lasts only while Sentinel is open. It wakes after
@@ -370,7 +402,27 @@ impl App {
         self.busy.is_none() && !self.storage.running() && !self.programs.running()
     }
 
-    fn boot() -> (Self, Task<Message>) {
+    pub(crate) fn boot() -> (Self, Task<Message>) {
+        let (app, task) = Self::startup();
+        #[cfg(all(windows, not(test)))]
+        let app = Self {
+            appearance: crate::windows::appearance::load(),
+            system_dark: crate::windows::appearance::system_dark(),
+            ..app
+        };
+        (app, task)
+    }
+
+    pub fn theme(&self) -> iced::Theme {
+        crate::ui::palette::theme(self.appearance.dark(self.system_dark))
+    }
+
+    fn startup() -> (Self, Task<Message>) {
+        // No shared HKCU preferences, local logs, release probe, catalogue
+        // timer or privileged session for the Store. Results live in RAM.
+        if crate::store::ENABLED {
+            return (Self::default(), Task::none());
+        }
         let app = Self::new();
         #[cfg(all(windows, not(test)))]
         {
@@ -385,7 +437,7 @@ impl App {
         (app, Task::none())
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg(any(all(windows, not(test)), all(test, not(feature = "store"))))]
     pub(crate) fn check_on_open(
         &mut self,
         lookup: impl FnOnce() -> Result<Option<Release>, String> + Send + 'static,
@@ -632,6 +684,9 @@ impl App {
     }
 
     fn validate(&self, job: &Job) -> Result<(), String> {
+        if crate::store::ENABLED && !crate::store::job(job) {
+            return Err(crate::store::READ_ONLY.into());
+        }
         if self.programs.plan.is_some() {
             return Err("Annulez d’abord l’aperçu en cours dans Applications.".into());
         }
@@ -908,6 +963,9 @@ impl App {
     }
 
     fn remember(&mut self, entry: &Entry) {
+        if crate::store::ENABLED {
+            return;
+        }
         if let Some(dir) = &self.archive {
             if let Err(e) = history::record(dir, entry) {
                 self.notice = Some(Finding::error("Rapport non enregistré", e));
@@ -943,7 +1001,7 @@ impl App {
             self.programs.invalidate();
         }
         #[cfg(all(windows, not(test)))]
-        {
+        if !crate::store::ENABLED {
             self.admin = crate::windows::session();
         }
         if job == Job::Connect {
@@ -1087,6 +1145,25 @@ impl App {
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         use Message::*;
+        if crate::store::ENABLED && !crate::store::permits(&msg) {
+            return self.reject(crate::store::READ_ONLY);
+        }
+        match msg {
+            SystemDark(dark) => {
+                self.system_dark = dark;
+                return Task::none();
+            }
+            Appearance(next) => {
+                self.appearance = next;
+                #[cfg(all(windows, not(test)))]
+                {
+                    self.appearance_unsaved = !crate::windows::appearance::save(next);
+                    self.system_dark = crate::windows::appearance::system_dark();
+                }
+                return Task::none();
+            }
+            _ => {}
+        }
         if let Programs(event) = msg {
             use crate::apps::{Event, Work};
             let available = self.busy.is_none()
@@ -1653,10 +1730,10 @@ impl App {
             }
             #[cfg(windows)]
             CatalogStatus(_) => (),
-            Programs(_) | Storage(_) | StartupChecked(_) | RemindLater | UpdateSentinel(_)
-            | ReviewUpdates | Minimize | Tick | Confirm | Cancel | AcceptAndInstall
-            | Progress(_) | Completed(_) | Close | IncludeApps(_) | Unknown(_) | Pinned(_)
-            | QuickScan(_) | Optional(_) => (),
+            Appearance(_) | SystemDark(_) | Programs(_) | Storage(_) | StartupChecked(_)
+            | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize | Tick | Confirm
+            | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close | IncludeApps(_)
+            | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
         }
         Task::none()
     }

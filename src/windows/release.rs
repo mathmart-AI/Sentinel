@@ -264,6 +264,7 @@ fn live_stable_channel() {
         ("5.8.0", remote.as_slice() > &[5, 8, 0]),
         ("5.9.0", remote.as_slice() > &[5, 9, 0]),
         ("6.0.0", remote.as_slice() > &[6, 0, 0]),
+        ("6.0.1", remote.as_slice() > &[6, 0, 1]),
     ] {
         assert_eq!(
             release::check(&metadata, previous).unwrap(),

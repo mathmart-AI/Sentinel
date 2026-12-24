@@ -18,6 +18,12 @@ Une modification de `main`, de `master`, du wiki ou du [catalogue](catalogue.md)
 4. Préparer une release en brouillon sur un **nouveau tag** `vX.Y.Z` visant ce SHA. Inclure les notes, limites, lien de mise à niveau et les trois fichiers : `Sentinel-Setup-X.Y.Z-x64.exe`, `Sentinel-X.Y.Z-Windows-x64.zip` et `SHA256SUMS.txt`. Attendre la fin des trois transferts avant publication.
 5. Une fois la publication décidée, publier la stable avec **Set as latest release**. Ne pas déplacer un tag existant. Un simple tag, un brouillon ou une préversion ne suffit pas pour le canal stable.
 
+## Canaux distincts depuis la 6.0.1
+
+Le [workflow Store](../.github/workflows/store.yml) teste le MSIX de diagnostic. Sa tâche manuelle sur `main` conserve le paquet et les visuels sept jours, sans soumettre de produit. L’attestation de provenance n’est pas un certificat d’installation. Ne pas joindre ce MSIX non signé aux téléchargements de la version complète. Voir le [dossier Partner Center](microsoft-store.md).
+
+Pour le site, construire avec Python 3.11+ : `python3 tools/site_build.py`, puis `python3 -m unittest discover -s tools`. Prévisualiser uniquement `dist/site`. Le site ne partage pas de code avec le dashboard local historique dans `web/`. Après validation des trois téléchargements de la release, sauvegarder la version en ligne et déployer les seuls fichiers produits sous `dist/site/sentinel/`. Le ZIP `dist/Sentinel-site-X.Y.Z.zip` contient ce sous-dossier, **pas** la racine du site. Éviter les dossiers générés automatiquement par le gestionnaire d’archives. Retirer le ZIP du serveur après extraction. Vérifier les pages en HTTPS, puis déployer `dist/site/index.html` séparément si l'accueil doit pointer sur Sentinel. Ne jamais envoyer `dist/`, les sources, les dossiers cachés ni un fichier de configuration.
+
 ## Contrôle après publication
 
 Le [workflow du canal](../.github/workflows/release-channel.yml) s’exécute pour une publication stable (`release.published`) ou manuellement sur `main`. Il ne modifie ni le dépôt ni la release.
@@ -29,17 +35,17 @@ Le [workflow du canal](../.github/workflows/release-channel.yml) s’exécute po
 
 ### Relancer sans publier
 
-Exemple pour la 6.0.0 après publication. Omettre le paramètre de tag du workflow pour vérifier la stable en cours.
+Exemple pour la 6.0.1 après publication. Omettre le paramètre de tag du workflow pour vérifier la stable en cours.
 
 ```sh
-gh workflow run release-channel.yml --ref main -f expected_tag=v6.0.0
+gh workflow run release-channel.yml --ref main -f expected_tag=v6.0.1
 ```
 
 Localement, avec Python 3.11+ et GitHub CLI récent authentifié pour les attestations :
 
 ```sh
 python3 -m unittest discover -s installer -p 'test_release_channel.py'
-python3 installer/release_channel.py --expected-tag v6.0.0
+python3 installer/release_channel.py --expected-tag v6.0.1
 ```
 
 Le script ne lance pas l’installateur. Il utilise un répertoire temporaire pour les vérifications avec `gh attestation verify`. Ne pas ajouter les téléchargements au dépôt.

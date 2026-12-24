@@ -17,12 +17,18 @@ fn item<'a>(i: &'a Item, idle: bool) -> View<'a> {
     .spacing(4)
     .width(Fill);
     if let Some(org) = &i.publisher {
-        name = name.push(text(format!("Signature · {org}")).color(TEAL).size(12));
+        name = name.push(
+            text(format!("Signature · {org}"))
+                .style(TEAL.text())
+                .size(12),
+        );
     }
     let mut actions = column![badge(i.state.label(), tone)]
         .spacing(6)
         .align_x(iced::Alignment::End);
-    if let Some(change) = &i.change {
+    if !crate::store::ENABLED
+        && let Some(change) = &i.change
+    {
         actions = actions.push(action(
             if change.restore {
                 "Restaurer"
@@ -33,7 +39,7 @@ fn item<'a>(i: &'a Item, idle: bool) -> View<'a> {
             false,
         ));
     } else {
-        actions = actions.push(text("Lecture seule").size(12).color(MUTED));
+        actions = actions.push(text("Lecture seule").size(12).style(MUTED.text()));
     }
     let impact = i
         .metrics
@@ -44,9 +50,9 @@ fn item<'a>(i: &'a Item, idle: bool) -> View<'a> {
         row![
             name,
             column![
-                text("Démarrage").size(12).color(MUTED),
+                text("Démarrage").size(12).style(MUTED.text()),
                 label(impact),
-                text(format!("RAM · {memory}")).size(13).color(MUTED)
+                text(format!("RAM · {memory}")).size(13).style(MUTED.text())
             ]
             .spacing(3)
             .width(138),
@@ -60,7 +66,7 @@ fn item<'a>(i: &'a Item, idle: bool) -> View<'a> {
             &i.target
         })
         .size(13)
-        .color(MUTED)
+        .style(MUTED.text())
     ]
     .spacing(8);
     if let Some(detail) = i.detail {
@@ -70,11 +76,14 @@ fn item<'a>(i: &'a Item, idle: bool) -> View<'a> {
         body = body.push(
             text(format!("À examiner · {reason}"))
                 .size(14)
-                .color(if reason == crate::startup::ACTIVE {
-                    RED
-                } else {
-                    WARM
-                })
+                .style(
+                    if reason == crate::startup::ACTIVE {
+                        RED
+                    } else {
+                        WARM
+                    }
+                    .text(),
+                )
                 .font(MEDIUM),
         );
     }
@@ -115,10 +124,10 @@ pub(super) fn view(app: &App) -> View<'_> {
     let mut about=column![
         label("Ouverture de session et démarrage du PC"),
         note("Temps relevé par Windows lors d’un ralentissement sur 7 jours. RAM actuelle des processus du même chemin, pas un coût de démarrage. Les valeurs ne s’additionnent pas."),
-        note("« À examiner » est un indice, pas un diagnostic de virus. Seules certaines applications signées de votre compte sont modifiables.")
+        note(if crate::store::ENABLED { "« À examiner » est un indice, pas un diagnostic de virus. Aucune entrée n’est modifiée." } else { "« À examiner » est un indice, pas un diagnostic de virus. Seules certaines applications signées de votre compte sont modifiables." })
     ].spacing(6);
     for msg in &data.notes {
-        about = about.push(text(*msg).size(13).color(WARM));
+        about = about.push(text(*msg).size(13).style(WARM.text()));
     }
     let tab = |label: &str, filter| {
         let n = data.items.iter().filter(|i| i.matches(filter, "")).count();
@@ -134,7 +143,7 @@ pub(super) fn view(app: &App) -> View<'_> {
             row![
                 tab("Tout", Filter::All),
                 tab("À examiner", Filter::Review),
-                tab("Gérables", Filter::Compatible),
+                (!crate::store::ENABLED).then(|| tab("Gérables", Filter::Compatible)),
                 tab("Mesures", Filter::Measured)
             ]
             .spacing(8),

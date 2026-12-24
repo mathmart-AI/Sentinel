@@ -490,7 +490,7 @@ fn remove(local: &Path, item: &Candidate, now: SystemTime) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "store")))]
 pub fn clean(local: &Path, preview: &Preview, now: SystemTime) -> ResultSet {
     clean_checked(local, preview, now, |_| Some(false))
 }

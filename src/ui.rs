@@ -11,23 +11,13 @@ use crate::{
 };
 use iced::{
     Alignment::Center,
-    Border, Color, Element, Fill, Font, Length, Theme, color, font,
+    Border, Color, Element, Fill, Font, Length, color, font,
     widget::{button, checkbox, column, container, row, scrollable, space, svg, text, text_input},
 };
 type View<'a> = Element<'a, Message>;
 
-const BG: Color = color!(0xf2f5f9);
-const PAPER: Color = Color::WHITE;
-const INK: Color = color!(0x152840);
-const MUTED: Color = color!(0x50647b);
-const LINE: Color = color!(0xdce5ee);
-const NAV: Color = color!(0x0d2038);
-const TEAL: Color = color!(0x007367);
-const MINT: Color = color!(0x71f0d7);
-const PALE: Color = color!(0xb6cadd);
-const WARM: Color = color!(0x965411);
-const RED: Color = color!(0xad2f3e);
-const BLUE: Color = color!(0x245891);
+pub(crate) mod palette;
+use palette::*;
 #[cfg(windows)]
 pub const BODY: Font = Font::with_name("Segoe UI");
 #[cfg(not(windows))]
@@ -42,21 +32,12 @@ const BOLD: Font = Font {
 };
 const PER_PAGE: usize = 25;
 
-pub fn theme() -> Theme {
-    Theme::custom(
-        "Sentinel",
-        iced::theme::Palette {
-            background: BG,
-            text: INK,
-            primary: TEAL,
-            success: TEAL,
-            warning: WARM,
-            danger: RED,
-        },
-    )
+#[cfg(test)]
+pub fn theme() -> iced::Theme {
+    palette::theme(false)
 }
 
-fn color_for(level: Level) -> Color {
+fn color_for(level: Level) -> Tone {
     match level {
         Level::Info => BLUE,
         Level::Ok => TEAL,
@@ -83,20 +64,20 @@ fn card<'a>(content: impl Into<View<'a>>) -> View<'a> {
     container(content)
         .width(Fill)
         .padding(18)
-        .style(|_| surface(PAPER, LINE, 14.))
+        .style(|t| surface(PAPER.get(t), LINE.get(t), 14.))
         .into()
 }
 
 fn label<'a>(s: impl text::IntoFragment<'a>) -> View<'a> {
-    text(s).size(16).font(MEDIUM).color(INK).into()
+    text(s).size(16).font(MEDIUM).style(INK.text()).into()
 }
 fn note<'a>(s: impl text::IntoFragment<'a>) -> View<'a> {
-    text(s).size(14).color(MUTED).into()
+    text(s).size(14).style(MUTED.text()).into()
 }
-fn badge<'a>(s: impl text::IntoFragment<'a>, tone: Color) -> View<'a> {
-    container(text(s).size(12).font(MEDIUM).color(tone))
+fn badge<'a>(s: impl text::IntoFragment<'a>, tone: Tone) -> View<'a> {
+    container(text(s).size(12).font(MEDIUM).style(tone.text()))
         .padding([4, 9])
-        .style(move |_| surface(tone.scale_alpha(0.085), Color::TRANSPARENT, 7.))
+        .style(move |t| surface(tone.get(t).scale_alpha(0.085), Color::TRANSPARENT, 7.))
         .into()
 }
 
@@ -104,18 +85,18 @@ fn action<'a>(s: impl text::IntoFragment<'a>, msg: Option<Message>, primary: boo
     button(text(s).size(14).font(MEDIUM))
         .padding([10, 15])
         .on_press_maybe(msg)
-        .style(move |_, status| {
+        .style(move |t, status| {
             let (bg, fg, stroke) = match (primary, status) {
-                (_, button::Status::Disabled) => (color!(0xe6ecf2), color!(0x728299), LINE),
+                (_, button::Status::Disabled) => (DISABLED, DIM, LINE),
                 (true, button::Status::Active) => (TEAL, PAPER, TEAL),
-                (true, _) => (color!(0x035b54), PAPER, color!(0x035b54)),
+                (true, _) => (HOVER, PAPER, HOVER),
                 (false, button::Status::Active) => (PAPER, INK, LINE),
-                (false, _) => (color!(0xe5f6f2), TEAL, TEAL),
+                (false, _) => (HIGHLIGHT, TEAL, TEAL),
             };
             button::Style {
-                background: Some(bg.into()),
-                text_color: fg,
-                border: edge(stroke, 9.),
+                background: Some(bg.get(t).into()),
+                text_color: fg.get(t),
+                border: edge(stroke.get(t), 9.),
                 ..Default::default()
             }
         })
@@ -152,7 +133,8 @@ enum Icon {
     Lightning,
 }
 
-fn icon<'a>(kind: Icon, tone: Color, size: u16) -> View<'a> {
+fn icon<'a>(kind: Icon, tone: impl Into<Tone>, size: u16) -> View<'a> {
+    let tone = tone.into();
     let path = match kind {
         Icon::Programs => "M3 4h18v16H3z M3 9h18 M7 6.5h.3 M10 6.5h.3 M8 9v11",
         Icon::Storage => {
@@ -183,7 +165,9 @@ fn icon<'a>(kind: Icon, tone: Color, size: u16) -> View<'a> {
     svg(svg::Handle::from_memory(data.into_bytes()))
         .width(f32::from(size))
         .height(f32::from(size))
-        .style(move |_, _| svg::Style { color: Some(tone) })
+        .style(move |t, _| svg::Style {
+            color: Some(tone.get(t)),
+        })
         .into()
 }
 
@@ -207,11 +191,17 @@ fn sidebar(app: &App) -> View<'_> {
     ))
     .width(39)
     .height(39);
-    let brand = row![logo, text("Sentinel").color(PAPER).size(25).font(BOLD)]
-        .spacing(10)
-        .align_y(Center);
-    let mut list = column![container(brand).padding([6, 10]), space().height(9)].spacing(3);
+    let brand = row![
+        logo,
+        text("Sentinel").color(Color::WHITE).size(25).font(BOLD)
+    ]
+    .spacing(10)
+    .align_y(Center);
+    let mut list = column![].spacing(3);
     for (page, symbol) in NAVIGATION {
+        if crate::store::ENABLED && !crate::store::page(page) {
+            continue;
+        }
         let name = page.label();
         let active = app.page == page;
         let tint = if active { MINT } else { PALE };
@@ -267,7 +257,14 @@ fn sidebar(app: &App) -> View<'_> {
             .on_press_maybe(app.confirmation.is_none().then_some(Message::Go(page)));
         list = list.push(nav);
     }
-    let rights: View<'_> = if let Some(same) = app.admin {
+    let rights: View<'_> = if crate::store::ENABLED {
+        column![
+            text("Diagnostic local").size(14).font(MEDIUM).color(MINT),
+            text("Lecture seule").size(13).color(PALE),
+        ]
+        .spacing(4)
+        .into()
+    } else if let Some(same) = app.admin {
         row![
             icon(Icon::Shield, MINT, 16),
             text(if same {
@@ -288,7 +285,20 @@ fn sidebar(app: &App) -> View<'_> {
             false,
         )
     };
+    let selector = iced::widget::pick_list(
+        crate::appearance::Appearance::ALL,
+        Some(app.appearance),
+        Message::Appearance,
+    )
+    .text_size(13)
+    .width(Fill)
+    .padding([6, 8]);
     let footer = column![
+        row![text("Thème").size(13).color(PALE), selector]
+            .spacing(8)
+            .align_y(Center),
+        app.appearance_unsaved
+            .then(|| text("Pour cette session").size(12).color(PALE)),
         rights,
         text(concat!("Sentinel   ·   v", env!("CARGO_PKG_VERSION")))
             .size(12)
@@ -296,8 +306,12 @@ fn sidebar(app: &App) -> View<'_> {
     ]
     .spacing(8);
     container(
-        list.push(space::vertical())
-            .push(container(footer).padding([9, 12])),
+        column![
+            container(brand).padding([6, 10]),
+            scrollable(list).height(Fill).width(Fill),
+            container(footer).padding([6, 9]).width(Fill)
+        ]
+        .spacing(9),
     )
     .height(Fill)
     .width(212)
@@ -307,9 +321,12 @@ fn sidebar(app: &App) -> View<'_> {
 }
 
 fn heading<'a>(title: &'a str, subtitle: &'a str) -> View<'a> {
-    column![text(title).font(BOLD).size(29).color(INK), note(subtitle)]
-        .spacing(6)
-        .into()
+    column![
+        text(title).font(BOLD).size(29).style(INK.text()),
+        note(subtitle)
+    ]
+    .spacing(6)
+    .into()
 }
 fn finding(item: &Finding) -> View<'_> {
     let mut details = column![label(item.title.as_str()), note(item.detail.as_str())]
@@ -332,12 +349,14 @@ fn finding(item: &Finding) -> View<'_> {
             FollowUp::Diagnostics => ("Diagnostics", Message::Go(Page::Diagnostics)),
             FollowUp::Startup => ("Gérer le démarrage", Message::Go(Page::Startup)),
         };
-        details = details.push(
-            button(text(name).size(13).font(MEDIUM).color(TEAL))
-                .padding([4, 0])
-                .style(button::text)
-                .on_press(msg),
-        );
+        if !crate::store::ENABLED || crate::store::permits(&msg) {
+            details = details.push(
+                button(text(name).size(13).font(MEDIUM).style(TEAL.text()))
+                    .padding([4, 0])
+                    .style(button::text)
+                    .on_press(msg),
+            );
+        }
     }
     row![
         container(badge(item.level.label(), color_for(item.level))).width(98),
@@ -384,11 +403,11 @@ fn health_strip(health: &crate::health::Health) -> View<'static> {
             _ => MUTED,
         };
         column![
-            text(name).size(13).color(MUTED),
+            text(name).size(13).style(MUTED.text()),
             text(crate::health::display(score))
                 .size(16)
                 .font(MEDIUM)
-                .color(tone)
+                .style(tone.text())
         ]
         .width(Fill)
         .spacing(5)
@@ -397,7 +416,7 @@ fn health_strip(health: &crate::health::Health) -> View<'static> {
     for (area, name, _) in crate::health::AREAS {
         scores = scores.push(metric(name, health.score(area)));
     }
-    column![container(scores).padding(12).width(Fill).style(|_|surface(BG,LINE,9.)),
+    column![container(scores).padding(12).width(Fill).style(|t|surface(BG.get(t),LINE.get(t),9.)),
         note("Indices indicatifs sur les contrôles du bilan. Ils ne remplacent pas une analyse antivirus.")].spacing(9).into()
 }
 
@@ -411,10 +430,17 @@ fn new_version(release: &crate::release::Release) -> View<'_> {
     let heading = row![
         container(icon(Icon::Download, TEAL, 24))
             .padding(10)
-            .style(|_| surface(color!(0xcef3ea), Color::TRANSPARENT, 12.)),
-        column![text(version).size(20).font(BOLD).color(INK), note(info)]
-            .width(Fill)
-            .spacing(4)
+            .style(|t| surface(
+                ACCENT_LINE.get(t).scale_alpha(0.35),
+                Color::TRANSPARENT,
+                12.
+            )),
+        column![
+            text(version).size(20).font(BOLD).style(INK.text()),
+            note(info)
+        ]
+        .width(Fill)
+        .spacing(4)
     ]
     .align_y(Center)
     .spacing(12);
@@ -424,7 +450,7 @@ fn new_version(release: &crate::release::Release) -> View<'_> {
         row![go("Mettre à jour maintenant", Message::UpdateSentinel(release.clone())),
             light("Plus tard",Message::RemindLater)].spacing(10)
     ].spacing(13)).width(Fill).padding(18)
-        .style(|_| surface(color!(0xf4fffc),color!(0x8acfc1),14.)).into()
+        .style(|t| surface(HIGHLIGHT.get(t),ACCENT_LINE.get(t),14.)).into()
 }
 
 pub fn view(app: &App) -> View<'_> {
@@ -549,7 +575,7 @@ fn home(app: &App) -> View<'_> {
     let hero = row![
         column![
             text(status).color(MINT).size(13).font(MEDIUM),
-            text("Santé du PC").size(31).color(PAPER).font(BOLD),
+            text("Santé du PC").size(31).color(Color::WHITE).font(BOLD),
             text("Vérifiez le matériel, le stockage et la protection de votre ordinateur.")
                 .size(15)
                 .color(PALE),
@@ -573,7 +599,7 @@ fn home(app: &App) -> View<'_> {
                     match state {
                         button::Status::Active => MINT,
                         button::Status::Disabled => PALE,
-                        _ => PAPER,
+                        _ => Color::WHITE,
                     }
                     .into()
                 ),
@@ -600,9 +626,20 @@ fn home(app: &App) -> View<'_> {
     .align_y(Center);
     let mut page = column![
         row![
-            heading("Vue d’ensemble", "Bilan et entretien du PC."),
+            heading(
+                "Vue d’ensemble",
+                if crate::store::ENABLED {
+                    "Diagnostic local · résultats conservés jusqu’à la fermeture."
+                } else {
+                    "Bilan et entretien du PC."
+                }
+            ),
             space::horizontal(),
-            action("Tout corriger", app.idle().then_some(Message::Repair), true)
+            (!crate::store::ENABLED).then(|| action(
+                "Tout corriger",
+                app.idle().then_some(Message::Repair),
+                true
+            ))
         ]
         .align_y(Center),
         container(hero).padding([23, 26]).style(|_| surface(
@@ -656,13 +693,17 @@ fn home(app: &App) -> View<'_> {
         }
         page = page.push(report(out));
     }
-    let tile = |name: &'static str, desc: &'static str, symbol, tone, dest| {
+    let tile = |name: &'static str, desc: &'static str, symbol, tone: Tone, dest| {
         button(
             column![
                 row![
                     container(icon(symbol, tone, 22))
                         .padding(9)
-                        .style(move |_| surface(tone.scale_alpha(0.09), Color::TRANSPARENT, 10.)),
+                        .style(move |t| surface(
+                            tone.get(t).scale_alpha(0.09),
+                            Color::TRANSPARENT,
+                            10.
+                        )),
                     space::horizontal(),
                     icon(Icon::Arrow, MUTED, 19)
                 ]
@@ -674,14 +715,14 @@ fn home(app: &App) -> View<'_> {
         )
         .width(Fill)
         .padding(18)
-        .style(move |_, status| button::Style {
-            background: Some(PAPER.into()),
-            text_color: INK,
+        .style(move |t, status| button::Style {
+            background: Some(PAPER.get(t).into()),
+            text_color: INK.get(t),
             border: edge(
                 if status == button::Status::Active {
-                    LINE
+                    LINE.get(t)
                 } else {
-                    tone
+                    tone.get(t)
                 },
                 14.,
             ),
@@ -689,6 +730,22 @@ fn home(app: &App) -> View<'_> {
         })
         .on_press(Message::Go(dest))
     };
+    if crate::store::ENABLED {
+        return page
+            .push(row![
+                tile("Stockage", "Explorez les dossiers volumineux et repérez les doublons.", Icon::Storage, TEAL, Page::Storage),
+                tile("Applications", "Comparez les versions et les tailles sur le disque.", Icon::Programs, BLUE, Page::Programs)
+            ].spacing(14))
+            .push(card(column![
+                label("À propos du diagnostic"),
+                note("Aucun réglage n’est modifié. Les résultats restent sur ce PC. Certaines données peuvent être indisponibles avec les droits de votre compte."),
+                row![
+                    light("Confidentialité", Message::Open(Destination::Privacy)),
+                    light("Assistance", Message::Open(Destination::Support)),
+                    note("Liens externes · GitHub")
+                ].spacing(10).align_y(Center)
+            ].spacing(10))).into();
+    }
     page = page
         .push(
             row![
@@ -723,7 +780,7 @@ fn home(app: &App) -> View<'_> {
                     "Profils d’optimisation",
                     "Choisir entre jeu, équilibre et autonomie.",
                     Icon::Lightning,
-                    color!(0x7351ab),
+                    VIOLET,
                     Page::Profiles
                 ),
                 tile(
@@ -747,11 +804,11 @@ fn devices(app: &App) -> View<'_> {
         ),
         row![
             launch(app, "Actualiser", Job::Inventory, true),
-            light("Mises à jour", Message::Go(Page::Updates)),
-            light(
+            (!crate::store::ENABLED).then(|| light("Mises à jour", Message::Go(Page::Updates))),
+            (!crate::store::ENABLED).then(|| light(
                 "Gestionnaire de périphériques",
                 Message::Open(Destination::DeviceManager)
-            )
+            ))
         ]
         .spacing(10)
     ]
@@ -1079,7 +1136,7 @@ fn updates(app: &App) -> View<'_> {
             .align_y(Center),
         )
         .padding([11, 14])
-        .style(|_| surface(color!(0xe3f4f1), color!(0xbfe2db), 11.)),
+        .style(|t| surface(HIGHLIGHT.get(t), ACCENT_LINE.get(t), 11.)),
     );
 
     if is_apps {
@@ -1152,7 +1209,7 @@ fn updates(app: &App) -> View<'_> {
                             label(p.name.as_str()),
                             text(sub)
                                 .size(12)
-                                .color(if available { MUTED } else { WARM })
+                                .style(if available { MUTED } else { WARM }.text())
                         ]
                         .spacing(3)
                         .width(Fill)
@@ -1164,7 +1221,7 @@ fn updates(app: &App) -> View<'_> {
                     text(&p.available)
                         .size(14)
                         .font(MEDIUM)
-                        .color(TEAL)
+                        .style(TEAL.text())
                         .width(Length::FillPortion(2))
                 ]
                 .spacing(10)
@@ -1184,7 +1241,7 @@ fn updates(app: &App) -> View<'_> {
                         p.explain(attempt)
                     ))
                     .size(13)
-                    .color(WARM),
+                    .style(WARM.text()),
                 );
             }
         }
@@ -1269,7 +1326,7 @@ fn updates(app: &App) -> View<'_> {
                     row![
                         note(format!("Installée : {current}")),
                         icon(Icon::Arrow, MUTED, 14),
-                        text(target).size(14).color(TEAL).font(MEDIUM),
+                        text(target).size(14).style(TEAL.text()).font(MEDIUM),
                         note(&*d.date)
                     ]
                     .spacing(8)
@@ -1295,7 +1352,7 @@ fn updates(app: &App) -> View<'_> {
             }
             details = details.push(line.align_y(Center));
             if let Some(reason) = reason {
-                details = details.push(text(reason).size(13).color(WARM));
+                details = details.push(text(reason).size(13).style(WARM.text()));
             }
             group = group.push(row![toggle, details].align_y(Center).spacing(12));
         }
@@ -1305,6 +1362,15 @@ fn updates(app: &App) -> View<'_> {
         .into()
 }
 fn protection(app: &App) -> View<'_> {
+    if crate::store::ENABLED {
+        return column![
+            heading("Sécurité", "Consultez les informations de protection disponibles pour votre compte."),
+            row![launch(app, "Vérifier la protection", Job::Protection, true),
+                light("Sécurité Windows", Message::Open(Destination::Defender))].spacing(10),
+            note("Ce bilan ne recherche pas de virus. Pour lancer une analyse, ouvrez Sécurité Windows."),
+            app.last.get(&Page::Protection).map(report),
+        ].spacing(15).into();
+    }
     let mut body = column![
         heading(
             "Sécurité",
@@ -1472,7 +1538,7 @@ fn profiles(app: &App) -> View<'_> {
                         ),
                         text(target)
                             .size(14)
-                            .color(tone)
+                            .style(tone.text())
                             .width(Length::FillPortion(3))
                     ]
                     .spacing(12)
@@ -1607,7 +1673,7 @@ fn diagnostic_results<'a>(app: &'a App, entry: &'a Entry) -> View<'a> {
     .spacing(10);
     let body = column![
         row![
-            text(&*entry.task).font(BOLD).size(25).color(INK),
+            text(&*entry.task).font(BOLD).size(25).style(INK.text()),
             space::horizontal(),
             note(crate::dates::timestamp(entry.when))
         ]
@@ -1786,6 +1852,13 @@ fn history(app: &App) -> View<'_> {
             note(r"%LOCALAPPDATA%\SentinelMaintenance")
         ]
         .spacing(12)
+        .align_y(Center),
+        row![
+            light("Confidentialité", Message::Open(Destination::Privacy)),
+            light("Assistance", Message::Open(Destination::Support)),
+            note("Liens externes · GitHub")
+        ]
+        .spacing(10)
         .align_y(Center)
     ]
     .spacing(14);
@@ -1793,8 +1866,8 @@ fn history(app: &App) -> View<'_> {
         return body.push(card(column![
             label("Aperçu du ZIP local"),
             note("Le ZIP contiendra uniquement ce texte dans diagnostic.txt. Aucun journal brut, nom de fichier ou chemin ne sera joint. Aucun envoi automatique."),
-            container(text(preview.text()).color(INK).size(15)).padding(12)
-                .width(Fill).style(|_| surface(BG,LINE,9.)),
+            container(text(preview.text()).style(INK.text()).size(15)).padding(12)
+                .width(Fill).style(|t| surface(BG.get(t),LINE.get(t),9.)),
             row![light("Annuler",Message::CancelSupport),go("Enregistrer le ZIP",Message::SaveSupport)].spacing(10)
         ].spacing(12))).into();
     }

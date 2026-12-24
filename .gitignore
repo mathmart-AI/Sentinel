@@ -32,6 +32,14 @@ __pycache__/
 /docs/HISTORIQUE.md
 /docs/CHANGEMENTS.md
 *.zip
+*.msix
+*.msixupload
+*.pfx
+*.p12
+*.cer
+*.pvk
+*.key
+/installer/identity.local.json
 
 # Fichiers système
 .DS_Store

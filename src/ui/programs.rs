@@ -153,7 +153,7 @@ pub(super) fn view(app: &App) -> View<'_> {
     }
     let mut body = column![heading(
         "Applications",
-        "Logiciels installés et fichiers portables. Les mises à jour restent dans Mises à jour."
+        if crate::store::ENABLED { "Inventaire local, versions et espace occupé. Les fichiers portables ajoutés ne sont pas exécutés." } else { "Logiciels installés et fichiers portables. Les mises à jour restent dans Mises à jour." }
     )]
     .spacing(14);
     if p.running() {
@@ -167,7 +167,7 @@ pub(super) fn view(app: &App) -> View<'_> {
                     idle.then_some(send(Event::Pick)),
                     false
                 ),
-                light("Mises à jour", Message::Go(Page::Updates))
+                (!crate::store::ENABLED).then(|| light("Mises à jour", Message::Go(Page::Updates)))
             ]
             .spacing(8),
         );
@@ -198,6 +198,9 @@ pub(super) fn view(app: &App) -> View<'_> {
         Source::Winget,
         Source::Portable,
     ] {
+        if crate::store::ENABLED && source == Source::Winget {
+            continue;
+        }
         filters = filters.push(action(
             source.label(),
             idle.then_some(send(Event::Filter(Some(source)))),
@@ -214,38 +217,42 @@ pub(super) fn view(app: &App) -> View<'_> {
         .padding(10),
         filters,
         row![
-            checkbox(p.compatible)
+            (!crate::store::ENABLED).then(|| checkbox(p.compatible)
                 .label("Modifiables")
                 .text_size(14)
-                .on_toggle_maybe(idle.then_some(|v| send(Event::Compatible(v)))),
+                .on_toggle_maybe(idle.then_some(|v| send(Event::Compatible(v))))),
             checkbox(p.by_size)
                 .label("Taille décroissante")
                 .text_size(14)
                 .on_toggle_maybe(idle.then_some(|v| send(Event::BySize(v)))),
-            checkbox(p.selected_only)
+            (!crate::store::ENABLED).then(|| checkbox(p.selected_only)
                 .label("Ma sélection")
                 .text_size(14)
                 .on_toggle_maybe(
                     (idle && !p.selected.is_empty()).then_some(|v| send(Event::SelectedOnly(v)))
-                )
+                ))
         ]
         .spacing(14),
-        note(format!(
-            "{} résultat(s) sur {} entrées · {} sélectionnée(s)",
-            count,
-            p.data.rows.len(),
-            p.selected.len()
-        ))
+        note(if crate::store::ENABLED {
+            format!("{count} résultat(s) sur {} entrées", p.data.rows.len())
+        } else {
+            format!(
+                "{} résultat(s) sur {} entrées · {} sélectionnée(s)",
+                count,
+                p.data.rows.len(),
+                p.selected.len()
+            )
+        })
     ]
     .spacing(10);
-    if !authorized {
+    if !crate::store::ENABLED && !authorized {
         tools = tools.push(note(if app.restart {
             "Redémarrez avant toute modification."
         } else {
             "Pour modifier des produits, activez les droits administrateur du même compte."
         }));
     }
-    if !p.selected.is_empty() {
+    if !crate::store::ENABLED && !p.selected.is_empty() {
         let review = |action| {
             (authorized && idle && p.permitted(action)).then_some(send(Event::Review(action)))
         };
@@ -274,9 +281,10 @@ pub(super) fn view(app: &App) -> View<'_> {
             row.request(Action::Repair).is_some() || row.request(Action::Remove).is_some();
         let mut line = column![
             row![
-                checkbox(p.selected.contains(&row.id)).on_toggle_maybe(
-                    (idle && editable).then_some(move |v| send(Event::Toggle(i, v)))
-                ),
+                (!crate::store::ENABLED)
+                    .then(|| checkbox(p.selected.contains(&row.id)).on_toggle_maybe(
+                        (idle && editable).then_some(move |v| send(Event::Toggle(i, v)))
+                    )),
                 column![
                     label(row.name.as_str()),
                     note(format!(

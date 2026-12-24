@@ -185,7 +185,11 @@ fn registry(report: &mut Report, root: &RegKey, path: &str, source: Source, view
             match local_kind(path) {
                 Some(Local::File) if index < 100 => {
                     if let Ok((_file, org)) = trust::signed_file(path) {
-                        if source == Source::Account && row.review.is_none() && name == row.name {
+                        if !crate::store::ENABLED
+                            && source == Source::Account
+                            && row.review.is_none()
+                            && name == row.name
+                        {
                             row.change = change::offer(root, &name, &raw, &row.target, &org);
                         }
                         row.publisher = Some(clean(&org, 120));

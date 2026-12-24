@@ -186,6 +186,7 @@ jobs:
             @{ version = '5.7.0'; asset = '924665499'; hash = '3deaea44f4014cb18ee9d6f41f0ccc7486cabbc8ca078c3c0d2cb64fd2b04cdf' }
             @{ version = '5.8.0'; asset = '930423459'; hash = '88cf0e8958bcd2baa642d0746e37b6a3a561bf993006161022136868bc0abc8d' }
             @{ version = '5.9.0'; asset = '930507224'; hash = 'cbe6720a2e6d666698c7ac3d88dbe96ceb261486ac55c0a45443e4c604a43e0b' }
+            @{ version = '6.0.0'; asset = '930625557'; hash = '4c87f668ec64956ecf0ad2dd76f3ee5f9a40186c2f02a0601e829e2ab6399343' }
           )
           foreach ($previous in $versions) {
             $version = $previous.version

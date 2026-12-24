@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="@@LANG@@">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>@@TITLE@@ · mathmart</title>
+  <meta name="description" content="@@DESCRIPTION@@">
+  <meta name="theme-color" content="#0c2036">
+  <link rel="canonical" href="https://mathmart.ch/sentinel/@@PATH@@">
+  <link rel="icon" href="@@ROOT@@media/sentinel.svg" type="image/svg+xml">
+  <script src="@@ROOT@@site.js"></script>
+  <link rel="stylesheet" href="@@ROOT@@style.css">
+</head>
+<body>
+  <a class="skip" href="#main">@@SKIP@@</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="@@ROOT@@" aria-label="Sentinel · mathmart"><img src="@@ROOT@@media/sentinel.svg" width="38" height="38" alt="">Sentinel</a>
+      <nav aria-label="Navigation">
+        <a href="@@ROOT@@#decouvrir">@@TOUR@@</a>
+        <a href="@@ROOT@@support/">Support</a>
+        <a href="@@ROOT@@privacy/">@@PRIVACY@@</a>
+        <a href="https://github.com/mathmart-AI/Sentinel">GitHub</a>
+      </nav>
+      <label id="appearance" hidden>@@THEME@@
+        <select id="theme">
+          <option value="system">@@SYSTEM@@</option>
+          <option value="light">@@LIGHT@@</option>
+          <option value="dark">@@DARK@@</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main id="main">
+@@BODY@@
+  </main>
+  <footer>
+    <div class="wrap bar">
+      <span>© 2026 Mathis Martini · mathmart.ch</span>
+      <nav aria-label="@@FOOTER@@">
+        <a href="@@ROOT@@">Sentinel</a>
+        <a href="@@ROOT@@support/">Support</a>
+        <a href="@@ROOT@@privacy/">@@PRIVACY@@</a>
+        <a href="https://github.com/mathmart-AI/Sentinel/security/policy">@@SECURITY@@</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

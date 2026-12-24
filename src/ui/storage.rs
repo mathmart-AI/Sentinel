@@ -108,9 +108,9 @@ fn source(app: &App) -> View<'_> {
             let tone = if used > 0.9 { WARM } else { TEAL };
             let bar = iced::widget::progress_bar(0.0..=1.0, used)
                 .girth(6)
-                .style(move |_| iced::widget::progress_bar::Style {
-                    background: LINE.into(),
-                    bar: tone.into(),
+                .style(move |t| iced::widget::progress_bar::Style {
+                    background: LINE.get(t).into(),
+                    bar: tone.get(t).into(),
                     border: edge(Color::TRANSPARENT, 3.),
                 });
             drives = drives.push(
@@ -132,13 +132,13 @@ fn source(app: &App) -> View<'_> {
                 .width(Fill)
                 .padding(10)
                 .on_press(send(Event::Drive(chunk.0 * 3 + index)))
-                .style(move |_, status| button::Style {
-                    background: Some(if selected { color!(0xe9f8f4) } else { BG }.into()),
+                .style(move |t, status| button::Style {
+                    background: Some(if selected { HIGHLIGHT } else { BG }.get(t).into()),
                     border: edge(
                         if selected || status == button::Status::Hovered {
-                            TEAL
+                            TEAL.get(t)
                         } else {
-                            LINE
+                            LINE.get(t)
                         },
                         9.,
                     ),
@@ -170,7 +170,7 @@ pub fn view(app: &App) -> View<'_> {
     let p = &app.storage;
     let mut body = column![heading(
         "Stockage",
-        "L’analyse est en lecture seule. Déplacer un fichier ou le mettre à la corbeille demande confirmation."
+        if crate::store::ENABLED { "Explorez l’espace occupé, les doublons et l’évolution des dossiers sans modifier les fichiers." } else { "L’analyse est en lecture seule. Déplacer un fichier ou le mettre à la corbeille demande confirmation." }
     )]
     .spacing(14);
     if p.running() {
@@ -223,7 +223,7 @@ pub fn view(app: &App) -> View<'_> {
     }
     body = body.push(source(app));
     if let Some(error) = &p.error {
-        body = body.push(text(error).color(RED).size(14));
+        body = body.push(text(error).style(RED.text()).size(14));
     }
     if let Some(tree) = p.tree.as_deref() {
         body = body.push(results(app, tree));
@@ -299,7 +299,7 @@ fn details(tree: &Tree, i: usize, available: bool) -> View<'static> {
                 light("Fermer", send(Event::Select(i)))
             ]
             .spacing(8),
-            row![
+            (!crate::store::ENABLED).then(|| row![
                 action(
                     "Déplacer…",
                     available.then_some(send(Event::Prepare(i, crate::storage::Action::Move))),
@@ -311,7 +311,7 @@ fn details(tree: &Tree, i: usize, available: bool) -> View<'static> {
                     false
                 )
             ]
-            .spacing(8)
+            .spacing(8))
         ]
         .spacing(8),
     )
@@ -376,7 +376,10 @@ fn results<'a>(app: &'a App, tree: &'a Tree) -> View<'a> {
         let count = item.size;
         body = body.push(
             row![
-                text(bytes(count.bytes)).size(23).font(BOLD).color(INK),
+                text(bytes(count.bytes))
+                    .size(23)
+                    .font(BOLD)
+                    .style(INK.text()),
                 note("logiques"),
                 space::horizontal(),
                 label(bytes(count.allocated)),
@@ -466,7 +469,7 @@ fn list<'a>(p: &'a Panel, tree: &'a Tree) -> View<'a> {
             text(if folder { format!("›  {name}") } else { name })
                 .size(15)
                 .font(MEDIUM)
-                .color(if folder { TEAL } else { INK })
+                .style(if folder { TEAL } else { INK }.text())
         ]
         .width(Fill);
         if largest {
@@ -485,12 +488,12 @@ fn list<'a>(p: &'a Panel, tree: &'a Tree) -> View<'a> {
                 .on_press(link(tree, i))
                 .width(Fill)
                 .padding([7, 10])
-                .style(|_, status| button::Style {
+                .style(|t, status| button::Style {
                     background: Some(
                         if status == button::Status::Hovered {
-                            color!(0xe4f6f1)
+                            HIGHLIGHT.get(t)
                         } else {
-                            BG
+                            BG.get(t)
                         }
                         .into(),
                     ),
@@ -527,7 +530,7 @@ fn changes(p: &Panel, tree: &Tree) -> View<'static> {
         body = body.push(
             text("Mesures partielles : un écart peut provenir d’un fichier inaccessible.")
                 .size(14)
-                .color(WARM),
+                .style(WARM.text()),
         );
     }
     for change in diff.changes.iter().skip(p.page * PAGE_SIZE).take(PAGE_SIZE) {
@@ -611,8 +614,8 @@ struct Tile {
 
 fn tiles(tree: &Tree, folder: usize) -> Vec<Tile> {
     let palette = [
-        TEAL,
-        BLUE,
+        TEAL.0,
+        BLUE.0,
         color!(0x465484),
         color!(0x246e84),
         color!(0x6a517e),
@@ -641,7 +644,7 @@ fn tiles(tree: &Tree, folder: usize) -> Vec<Tile> {
         tiles.push(Tile {
             target: None,
             weight: other,
-            color: MUTED,
+            color: MUTED.0,
         });
     }
     tiles
@@ -670,11 +673,11 @@ fn partition(tree: &Tree, tiles: &[Tile], w: f32, h: f32) -> View<'static> {
             text(name)
                 .font(MEDIUM)
                 .size(14)
-                .color(PAPER)
+                .color(Color::WHITE)
                 .wrapping(text::Wrapping::None),
             text(bytes(tile.weight))
                 .size(13)
-                .color(PAPER)
+                .color(Color::WHITE)
                 .wrapping(text::Wrapping::None)
         ]
         .spacing(3);
@@ -684,7 +687,7 @@ fn partition(tree: &Tree, tiles: &[Tile], w: f32, h: f32) -> View<'static> {
             .padding(7)
             .clip(true)
             .on_press_maybe(tile.target.map(|i| link(tree, i)))
-            .style(move |_, status| button::Style {
+            .style(move |t, status| button::Style {
                 background: Some(
                     if status == button::Status::Hovered {
                         NAV
@@ -693,7 +696,7 @@ fn partition(tree: &Tree, tiles: &[Tile], w: f32, h: f32) -> View<'static> {
                     }
                     .into(),
                 ),
-                border: edge(PAPER, 7.),
+                border: edge(PAPER.get(t), 7.),
                 ..Default::default()
             })
             .into();

@@ -241,6 +241,9 @@ impl Panel {
 
     pub fn update(&mut self, msg: Event, available: bool, authorized: bool) -> Task<Event> {
         use Event::*;
+        if crate::store::ENABLED && matches!(msg, Review(_) | Confirm) {
+            return Task::none();
+        }
         match msg {
             Finished(result) => self.finish(*result),
             Progress(step) if self.running() => self.step = step,

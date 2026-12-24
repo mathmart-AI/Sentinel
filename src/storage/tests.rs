@@ -202,7 +202,9 @@ fn storage_render_with_real_inventory_at_both_sizes() {
     tree.root = PathBuf::from(r"D:\Bibliothèque");
     let mut app = App::default();
     app.page = Page::Storage;
-    app.admin = Some(true);
+    if !crate::store::ENABLED {
+        app.admin = Some(true);
+    }
     let p = &mut app.storage;
     p.input = tree.root.display().to_string();
     p.volumes = vec![
@@ -218,6 +220,21 @@ fn storage_render_with_real_inventory_at_both_sizes() {
         },
     ];
     p.tree = Some(Arc::new(tree));
+    if let Some(dir) = std::env::var_os("SENTINEL_STORE_IMAGES")
+        && crate::store::ENABLED
+    {
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1440., 900.),
+            app.view(),
+        );
+        assert!(
+            sim.snapshot(&crate::ui::theme())
+                .unwrap()
+                .matches_image(PathBuf::from(dir).join("Storage"))
+                .unwrap()
+        );
+    }
     for tab in [Tab::Folders, Tab::Largest, Tab::Changes, Tab::Duplicates] {
         app.storage.tab = tab;
         for (w, h) in [(880, 580), (1150, 775)] {
@@ -226,10 +243,14 @@ fn storage_render_with_real_inventory_at_both_sizes() {
                 iced::Size::new(w as f32, h as f32),
                 app.view(),
             );
-            let png = sim.snapshot(&crate::ui::theme()).unwrap();
-            if let Some(dir) = std::env::var_os("SENTINEL_UI_TEST_DIR") {
-                png.matches_image(PathBuf::from(dir).join(format!("Storage-{tab:?}-{w}")))
+            for (dark, suffix) in [(false, ""), (true, "-dark")] {
+                let png = sim.snapshot(&crate::ui::palette::theme(dark)).unwrap();
+                if let Some(dir) = std::env::var_os("SENTINEL_UI_TEST_DIR") {
+                    png.matches_image(
+                        PathBuf::from(dir).join(format!("Storage-{tab:?}-{w}{suffix}")),
+                    )
                     .unwrap();
+                }
             }
         }
     }
@@ -256,11 +277,16 @@ fn worker_result_survives_navigation_and_an_interrupted_scan_keeps_the_baseline(
     let _ = app.update(Event::Storage(Message::Path(root.display().to_string())));
     let task = app.update(Event::Storage(Message::Scan));
     assert_eq!(app.storage.work, Some(Work::Scan));
-    let _ = app.update(Event::Go(Page::History));
+    let other = if crate::store::ENABLED {
+        Page::Devices
+    } else {
+        Page::History
+    };
+    let _ = app.update(Event::Go(other));
     let _ = app.update(Event::Request(crate::model::Job::Overview));
     assert!(app.busy.is_none() && app.notice.is_some());
     deliver(&mut app, task);
-    assert_eq!(app.page, Page::History);
+    assert_eq!(app.page, other);
     assert!(!app.storage.running());
     assert_eq!(app.storage.tree.as_ref().unwrap().nodes[0].size.bytes, 4);
     let _ = app.update(Event::Go(Page::Storage));

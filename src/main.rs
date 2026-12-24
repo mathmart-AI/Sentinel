@@ -2,6 +2,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod app;
+mod appearance;
 mod apps;
 mod battery;
 mod catalog;
@@ -24,8 +25,9 @@ mod release;
 mod security;
 mod startup;
 mod storage;
+mod store;
 mod support;
-#[cfg(test)]
+#[cfg(all(test, not(feature = "store")))]
 mod tests;
 mod ui;
 mod vendors;
@@ -35,6 +37,8 @@ mod winget;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Destination {
+    Privacy,
+    Support,
     Defender,
     Reports,
     Downloads,
@@ -48,6 +52,11 @@ enum Destination {
 #[cfg(windows)]
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    // Nothing in the Store entry point accepts worker arguments, even if
+    // somebody invokes the executable directly instead of using Start.
+    if store::ENABLED && !args.is_empty() {
+        std::process::exit(2);
+    }
     if let Err(e) = windows::setup() {
         windows::show_error(&e);
         return;
