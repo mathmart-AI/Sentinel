@@ -1,6 +1,108 @@
 use super::*;
 use crate::app::{App, Message, Page};
+use iced::{
+    Task,
+    futures::{StreamExt, executor::block_on},
+};
+use iced_test::runtime::{Action, task::into_stream, window::Action as Window};
 use std::sync::Arc;
+
+fn visibility(app: &mut App, minimized: bool) -> Task<Message> {
+    let mut actions = into_stream(app.update(Message::Tick)).unwrap();
+    let Some(Action::Window(Window::GetOldest(tx))) = block_on(actions.next()) else {
+        panic!("no window query")
+    };
+    let id = iced::window::Id::unique();
+    tx.send(Some(id)).unwrap();
+    let Some(Action::Window(Window::GetMinimized(target, tx))) = block_on(actions.next()) else {
+        panic!("missing visibility query")
+    };
+    assert_eq!(id, target);
+    tx.send(Some(minimized)).unwrap();
+    let Some(Action::Output(event @ Message::Monitor(Event::Minimized(m)))) =
+        block_on(actions.next())
+    else {
+        panic!("no visibility event")
+    };
+    assert_eq!(m, minimized);
+    assert!(block_on(actions.next()).is_none());
+    app.update(event)
+}
+
+fn idle(task: Task<Message>) {
+    if let Some(mut actions) = into_stream(task) {
+        assert!(block_on(actions.next()).is_none());
+    }
+}
+
+// Exercise the actual Windows workers but supply the window state here,
+// so the disposable runner does not need to interact with a user desktop.
+#[cfg(windows)]
+pub(crate) fn native_lifecycle() {
+    fn deliver(app: &mut App, task: Task<Message>) -> usize {
+        let mut actions = into_stream(task).unwrap();
+        let mut replies = 0;
+        while let Some(action) = block_on(actions.next()) {
+            if let Action::Output(event) = action {
+                assert!(matches!(event, Message::Monitor(_)));
+                idle(app.update(event));
+                replies += 1;
+            }
+        }
+        replies
+    }
+
+    let mut app = App::default();
+    app.busy = Some(crate::model::Job::Overview);
+    app.monitor.test_native = true;
+    let pending = app.update(Message::Go(Page::Monitor));
+    idle(visibility(&mut app, false)); // no second request while in flight
+    idle(app.update(Message::Monitor(Event::Toggle)));
+    assert_eq!(deliver(&mut app, pending), 2);
+    assert!(app.monitor.charts.is_empty() && app.monitor.sensors.is_none());
+    let restart = app.update(Message::Monitor(Event::Toggle));
+    assert_eq!(deliver(&mut app, restart), 2);
+    assert!(app.monitor.charts.contains_key(&Device::Ram));
+    assert!(app.monitor.sensors.is_some());
+    let pending = visibility(&mut app, false);
+    let reset = app.update(Message::Monitor(Event::Reset));
+    assert_eq!(deliver(&mut app, reset), 1); // only the slow provider is free
+    assert_eq!(deliver(&mut app, pending), 1);
+    assert!(app.monitor.last.is_none());
+    idle(visibility(&mut app, true));
+    idle(visibility(&mut app, true));
+    let restored = visibility(&mut app, false);
+    assert_eq!(deliver(&mut app, restored), 1);
+    let cpu = &app.monitor.charts[&Device::Cpu].tracks[&Metric::Cpu];
+    assert!(matches!(cpu.current(Instant::now()), Err(Missing::Warming)));
+    assert_eq!(app.operation_page(), Page::Home);
+    assert!(app.monitor.running() && app.admin.is_none());
+    let _ = app.update(Message::Go(Page::Home));
+    idle(app.update(Message::Tick));
+    println!("Verified: monitor workers, pause, reset, late results and simulated window state");
+}
+
+#[test]
+fn window_state_polling_stops_off_page_and_preserves_a_manual_pause() {
+    let mut app = App::default();
+    idle(app.update(Message::Tick));
+    let _ = app.update(Message::Go(Page::Monitor));
+    idle(visibility(&mut app, true));
+    assert!(!app.monitor.running());
+    idle(visibility(&mut app, false));
+    assert!(app.monitor.running());
+    idle(app.update(Message::Monitor(Event::Toggle)));
+    idle(app.update(Message::Tick));
+    let _ = app.update(Message::Go(Page::Devices));
+    idle(app.update(Message::Tick));
+    let _ = app.update(Message::Go(Page::Monitor));
+    idle(app.update(Message::Tick));
+    assert!(app.monitor.paused && !app.monitor.running());
+    idle(app.update(Message::Monitor(Event::Toggle)));
+    assert!(app.monitor.running());
+    let _ = app.update(Message::Go(Page::Home));
+    idle(app.update(Message::Tick));
+}
 
 fn at(start: Instant, second: u64) -> Stamp {
     Stamp {

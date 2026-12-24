@@ -41,6 +41,10 @@ pub struct Panel {
     requested_sensors: Option<Instant>,
     #[cfg(windows)]
     worker: Option<mpsc::SyncSender<oneshot::Sender<Frame>>>,
+    // Only the explicit, ignored Windows integration test may touch hardware.
+    // Ordinary render/navigation tests keep their deterministic fixtures.
+    #[cfg(all(windows, test))]
+    pub(crate) test_native: bool,
 }
 
 impl Panel {
@@ -194,7 +198,11 @@ impl Panel {
 #[cfg(windows)]
 impl Panel {
     fn collect(&mut self) -> Task<Message> {
-        if cfg!(test) || !self.running() {
+        #[cfg(test)]
+        if !self.test_native {
+            return Task::none();
+        }
+        if !self.running() {
             return Task::none();
         }
         let mut tasks = Vec::new();

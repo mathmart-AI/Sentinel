@@ -31,7 +31,9 @@ cargo test --locked windows::monitor::tests::live_monitor -- --exact --ignored -
 cargo test --release --locked windows::monitor::tests::live_overhead -- --exact --ignored --nocapture --test-threads=1
 ```
 
-Le test natif court attend une interface active, des compteurs de disque et un seul groupe de processeurs, comme sur les VM GitHub. Le second mesure le collecteur seul pendant 65 secondes, avec deux passages des capteurs de stockage. Pour une heure sur un poste de test, définir `$env:SENTINEL_MONITOR_HOUR = '1'` dans une nouvelle console avant la dernière commande puis fermer cette console. Les chiffres portent sur le processus de test (un cœur = 100 %, mémoire résidente, handles), pas sur la fenêtre ni sur le service WMI.
+Le test natif court attend une interface active, des compteurs de disque et un seul groupe de processeurs, comme sur les VM GitHub. Il utilise aussi les deux collecteurs réels derrière les commandes de l’interface : pause avec requêtes en vol, effacement, rejet des réponses tardives et reprise. Le changement d’état de la fenêtre est simulé dans ce test. Il ne remplace pas un essai à la souris.
+
+Le second test mesure le collecteur seul pendant 65 secondes, avec deux passages des capteurs de stockage. Pour une heure sur un poste de test, définir `$env:SENTINEL_MONITOR_HOUR = '1'` dans une nouvelle console avant la dernière commande puis fermer cette console. Les chiffres portent sur le processus de test (un cœur = 100 %, mémoire résidente, handles), pas sur la fenêtre ni sur le service WMI.
 
 Avant stabilisation, consigner sans nom de machine ni numéro de série :
 

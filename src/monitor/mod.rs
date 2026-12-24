@@ -9,6 +9,8 @@ pub use panel::Sensors;
 pub use panel::{Event, Panel};
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, windows))]
+pub(crate) use tests::native_lifecycle;
 
 use std::{
     collections::{BTreeMap, VecDeque},
