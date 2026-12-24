@@ -128,6 +128,27 @@ def advance(proc, finish, decline=False):
     raise RuntimeError(f"NSIS page unavailable: finish={finish}, button={last_button!r}, exit={proc.poll()}")
 
 
+def describe(pid):
+    """Classify a timed-out dialog, without recording window text or paths."""
+    for main in controls(pid):
+        try:
+            for h in controls(pid, main):
+                text = label(h)
+                for marker, reason in [
+                    ("Sentinel est encore ouvert", "application-file-busy"),
+                    ("Fermez Sentinel avant", "desktop-mutex"),
+                    ("Ouvrez Sentinel depuis", "relaunch-failed"),
+                    ("Installation incompl", "installation-failed"),
+                    ("Sentinel.exe", "application-file"),
+                    ("Licences.txt", "license-file"),
+                    ("Desinstaller.exe", "uninstaller"),
+                ]:
+                    if marker in text:
+                        print(f"Setup window: {reason}", flush=True)
+        except (PageChanged, RuntimeError):
+            continue
+
+
 def test_upgrade():
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_OS") != "Windows":
         raise RuntimeError("Only run this on a disposable GitHub Windows VM")
@@ -135,6 +156,38 @@ def test_upgrade():
     dist = (Path(__file__).resolve().parents[1] / "dist").resolve(strict=True)
     if setup.parent != dist or not setup.match("Sentinel-Setup-*-x64.exe"):
         raise RuntimeError("Unexpected installer")
+    if len(sys.argv) == 4 and sys.argv[2] == "--describe":
+        describe(int(sys.argv[3]))
+        return
+    if sys.argv[2:] == ["--expect-busy"]:
+        # Never acknowledge or ignore an error for the normal upgrade test.
+        # This specific test holds the installed image open on purpose.
+        with subprocess.Popen([str(setup), "/SENTINELUPDATE"], cwd=dist) as proc:
+            try:
+                # The updater shares a 15-second budget between the window
+                # and file checks. Avoid querying UI while it is still busy.
+                started = time.monotonic()
+                deadline = started + 30
+                while proc.poll() is None and time.monotonic() < deadline:
+                    if time.monotonic() - started < 14:
+                        time.sleep(0.25)
+                        continue
+                    for main in controls(proc.pid):
+                        if not enabled(main):
+                            continue
+                        try:
+                            if any("Sentinel est encore ouvert" in label(h)
+                                   for h in controls(proc.pid, main)):
+                                print("Verified: persistent file lock reported", flush=True)
+                                return
+                        except (PageChanged, RuntimeError):
+                            continue
+                    time.sleep(0.25)
+                raise RuntimeError("Missing busy-file explanation")
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+        return
     with subprocess.Popen([str(setup)], cwd=dist) as proc:
         try:
             advance(proc, finish=False)

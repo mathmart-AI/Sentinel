@@ -204,6 +204,7 @@ jobs:
           )
           foreach ($previous in $versions) {
             $version = $previous.version
+            Write-Host "Testing upgrade from $version"
             if ((Test-Path $app) -or (Test-Path $key)) { throw 'Existing installation' }
             $old = Join-Path $env:RUNNER_TEMP "Sentinel-Setup-${version}-x64.exe"
             Invoke-WebRequest "https://api.github.com/repositories/1309076352/releases/assets/$($previous.asset)" -Headers @{ Accept = 'application/octet-stream' } -OutFile $old -MaximumRetryCount 2
@@ -214,6 +215,20 @@ jobs:
             $expected = $file.Name -replace '^Sentinel-Setup-|-x64\.exe$',''
             $initial = Start-Process $old -ArgumentList '/S' -Wait -PassThru
             if ($initial.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne $version) { throw "$version not installed" }
+            if ($version -eq '5.9.0') {
+              $before = (Get-FileHash $app).Hash
+              $held = [IO.File]::Open($app, 'Open', 'Read', 'Read')
+              try {
+                python installer/test_upgrade.py $file.FullName --expect-busy
+                if ($LASTEXITCODE) { throw 'Persistent lock check failed' }
+                if ((Get-FileHash $app).Hash -ne $before -or (Get-ItemProperty $key).DisplayVersion -ne $version) {
+                  throw 'The previous installation was changed despite a file lock'
+                }
+                Write-Host 'Verified: previous executable and version preserved'
+              } finally {
+                $held.Dispose()
+              }
+            }
             function InstalledProcesses {
               Get-Process -Name Sentinel -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }
             }
@@ -231,10 +246,26 @@ jobs:
               $update = Start-Process $file.FullName -ArgumentList '/SENTINELUPDATE' -PassThru
               Start-Sleep -Milliseconds 1200
               if ($update.HasExited -or $p.HasExited) { throw 'Update did not wait for the desktop' }
-              if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Window did not close' }
+              $held = $null
+              try {
+                if ($version -eq '5.9.0') {
+                  $held = [IO.File]::Open($app, 'Open', 'Read', 'Read')
+                }
+                if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Window did not close' }
+                if ($null -ne $held) {
+                  Start-Sleep -Milliseconds 2200
+                  if ($update.HasExited -or (Get-ItemProperty $key).DisplayVersion -ne $version) {
+                    throw 'Setup did not wait for the locked executable'
+                  }
+                  Write-Host 'Verified: waiting for file release after desktop exit'
+                }
+              } finally {
+                if ($null -ne $held) { $held.Dispose() }
+              }
               if ($p.ExitCode -ne 0) { throw 'Unexpected application exit' }
               if (-not $update.WaitForExit(45000)) {
-                Write-Host "Setup timeout: $($update.MainWindowTitle)"
+                Write-Host "Setup timeout upgrading from $version, installed version: $((Get-ItemProperty $key).DisplayVersion)"
+                python installer/test_upgrade.py $file.FullName --describe $update.Id
                 $update.Kill()
                 throw 'In-app update timed out'
               }
