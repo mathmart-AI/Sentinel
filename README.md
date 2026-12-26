@@ -18,7 +18,9 @@ Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AM
 
 **Depuis la 6.0** · [Applications](docs/applications.md) : recherchez les logiciels de bureau, MSIX, WinGet et portables, mesurez un dossier compatible et prévisualisez la réparation ou le retrait de produits MSI vérifiés. Les autres fiches restent en lecture seule.
 
-## En préparation · Moniteur matériel 6.1
+## En préparation · Moniteur et caches 6.1
+
+**Estimer l’espace** compare en une lecture les fichiers temporaires et caches du compte âgés d’au moins 7, 30 ou 90 jours. [Voir les emplacements et exclusions](docs/nettoyage.md). Dans **Entretien** (bureau), changer de seuil décoche la sélection. La page **Caches** du futur MSIX ne permet aucune suppression.
 
 Ouvrez **Moniteur** pour suivre CPU, mémoire vive, GPU, mémoire vidéo, débits des disques et du réseau. Les cartes et capteurs dépendent du matériel et de ce que fournit Windows. Sélectionnez **1 min**, **5 min** ou **15 min** ; survolez la courbe pour lire une valeur à une heure précise. La pause fige la vue. Hors essai chronométré, quitter la page ou réduire la fenêtre suspend les nouvelles lectures.
 

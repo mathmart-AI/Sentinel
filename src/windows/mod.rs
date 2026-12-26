@@ -36,7 +36,7 @@ pub(crate) fn catalog_status(force: bool) -> String {
 
 use crate::{
     cleanup,
-    model::{AdminTask, Job, Level, Progress, ResultSet, bytes},
+    model::{AdminTask, Job, Level, Progress, ResultSet},
     profiles::{self, Backend},
 };
 use ::windows::{
@@ -49,7 +49,10 @@ use ::windows::{
             Threading::CreateMutexW,
         },
         UI::{
-            Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellExecuteW},
+            Shell::{
+                FOLDERID_LocalAppData, KF_FLAG_DEFAULT, KF_FLAG_NO_PACKAGE_REDIRECTION,
+                KNOWN_FOLDER_FLAG, SHGetKnownFolderPath, ShellExecuteW,
+            },
             WindowsAndMessaging::{MB_ICONERROR, MessageBoxW, SW_SHOWNORMAL},
         },
     },
@@ -115,8 +118,12 @@ pub fn show_error(message: &str) {
 }
 
 fn known_folder(id: &GUID) -> Result<PathBuf, String> {
+    folder_path(id, KF_FLAG_DEFAULT)
+}
+
+fn folder_path(id: &GUID, flags: KNOWN_FOLDER_FLAG) -> Result<PathBuf, String> {
     unsafe {
-        let raw = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).map_err(err)?;
+        let raw = SHGetKnownFolderPath(id, flags, None).map_err(err)?;
         let value = raw.to_string().map(PathBuf::from).map_err(err);
         CoTaskMemFree(Some(raw.0.cast()));
         value
@@ -240,6 +247,38 @@ fn diagnostic(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
         Job::Inventory => inventory::devices(&mut out, progress)?,
         Job::Protection => protection::audit(&mut out),
         Job::Startup => startup::inspect(&mut out, progress),
+        Job::PreviewCleanup => {
+            progress("Mesure des caches et fichiers temporaires du compte".into());
+            // Read the account's fixed cache locations, not the MSIX private folder.
+            // Keep the default known-folder behaviour for all app-owned storage.
+            let base = if crate::store::ENABLED {
+                folder_path(&FOLDERID_LocalAppData, KF_FLAG_NO_PACKAGE_REDIRECTION)?
+            } else {
+                local()?
+            };
+            if !storage::local(&base) {
+                return Err("Les caches doivent être sur un disque local.".into());
+            }
+            let preview = cleanup::preview(&base, SystemTime::now()).map_err(err)?;
+            out.push(
+                if preview.truncated || preview.skipped > 0 {
+                    Level::Warning
+                } else {
+                    Level::Info
+                },
+                "Estimation locale terminée",
+                format!(
+                    "Éléments ignorés : {}. {}",
+                    preview.skipped,
+                    if preview.truncated {
+                        "Résultat partiel : limite de fichiers, de dossiers ou de profils atteinte."
+                    } else {
+                        "Les volumes indiqués ne garantissent pas un gain d’espace libre."
+                    }
+                ),
+            );
+            out.cleanup = Some(preview);
+        }
         _ => return Err(crate::store::READ_ONLY.into()),
     }
     Ok(out)
@@ -272,7 +311,7 @@ pub fn execute_with_holds(
     let mut out = ResultSet::default();
     match job {
         Job::Connect => elevation::connect(progress)?,
-        Job::Overview | Job::Inventory | Job::Protection | Job::Startup => {
+        Job::Overview | Job::Inventory | Job::Protection | Job::Startup | Job::PreviewCleanup => {
             return Err("Diagnostic non pris en charge.".into());
         }
         Job::Search => {
@@ -381,30 +420,6 @@ pub fn execute_with_holds(
             inventory::profile_overview(&mut out);
         }
         Job::Admin(task) => return elevation::run(task, progress),
-        Job::PreviewCleanup => {
-            progress("Mesure des fichiers de plus de 7 jours".into());
-            let preview = cleanup::preview(&local()?, SystemTime::now()).map_err(err)?;
-            out.push(
-                if preview.truncated || preview.skipped > 0 {
-                    Level::Warning
-                } else {
-                    Level::Info
-                },
-                "Données éligibles (gain non garanti)",
-                format!(
-                    "{} · Fichiers trouvés · {}     Éléments ignorés · {}    {}",
-                    bytes(preview.size()),
-                    preview.count(),
-                    preview.skipped,
-                    if preview.truncated {
-                        "Estimation partielle : limite de fichiers, de dossiers ou de profils atteinte."
-                    } else {
-                        ""
-                    }
-                ),
-            );
-            out.cleanup = Some(preview);
-        }
         Job::Cleanup(preview) => {
             return Ok(cleanup::clean_checked(
                 &local()?,

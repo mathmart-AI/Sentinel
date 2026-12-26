@@ -44,6 +44,10 @@ Avant stabilisation, consigner sans nom de machine ni numéro de série :
 
 Comparer deux essais dans chaque édition : lancer A sur une minute, réduire la fenêtre pendant 30 s, revenir sur une autre page puis au moniteur. Vérifier la fin automatique, changer l’échelle et lancer B : il dure toujours une minute. Interrompre **Refaire B** ; vérifier les deux résultats conservés. Une carte retirée, un relevé manquant ou une reprise après veille ne doivent jamais produire un écart artificiel. Effacer les essais et vérifier que les courbes demeurent.
 
+### Estimation des caches 6.1
+
+Sur un profil de test, comparer **Entretien** (bureau) et **Caches** (MSIX installé) sur les mêmes fichiers témoins. Vérifier les trois seuils 7/30/90 jours, le tri par allocation, les dossiers non accessibles et l’absence de chemins dans les journaux. Aucun scan à la navigation. Vérifier que le MSIX mesure le profil du compte et non ses propres données privées ; aucun bouton de suppression ni demande UAC. Sur le bureau, changer le seuil après sélection, vérifier que les cases sont décochées, puis vérifier le récapitulatif et annuler.
+
 ## Depuis la 6.0.1 · apparence et diagnostic MSIX
 
 - Dans chaque édition, ouvrir **Thème** en bas à gauche. Tester **Sombre** puis **Clair** et vérifier la persistance après relance. Revenir à **Système**, changer le mode des applications dans Windows sur le PC de recette et revenir à la fenêtre. Les réglages Windows ne sont jamais écrits par ce sélecteur. Les deux éditions ne partagent pas leur option.

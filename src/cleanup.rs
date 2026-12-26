@@ -7,7 +7,30 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-const WEEK: Duration = Duration::from_secs(7 * 86400);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Age {
+    #[default]
+    Week,
+    Month,
+    Quarter,
+}
+
+impl Age {
+    pub const ALL: [Self; 3] = [Self::Week, Self::Month, Self::Quarter];
+
+    pub fn days(self) -> u64 {
+        match self {
+            Self::Week => 7,
+            Self::Month => 30,
+            Self::Quarter => 90,
+        }
+    }
+
+    fn minimum(self) -> Duration {
+        Duration::from_secs(self.days() * 86_400)
+    }
+}
+
 const MAX_FILES: usize = 100_000;
 const MAX_PROFILES: usize = 100;
 pub const TARGETS: [(&str, &str); 6] = [
@@ -19,21 +42,47 @@ pub const TARGETS: [(&str, &str); 6] = [
     ("Mozilla/Firefox/Profiles", "Cache Firefox"),
 ];
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub count: usize,
+    pub bytes: u64,
+    pub allocated: u64,
+}
+
+impl Totals {
+    pub fn add(&mut self, other: Self) {
+        self.count += other.count;
+        self.bytes = self.bytes.saturating_add(other.bytes);
+        self.allocated = self.allocated.saturating_add(other.allocated);
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
     pub profiles: usize,
     pub recent: usize,
     pub excluded: usize,
     pub oldest_days: u64,
-    pub allocated: u64,
+    totals: [Totals; Age::ALL.len()],
+}
+
+impl Stats {
+    pub fn totals(&self, age: Age) -> Totals {
+        self.totals[age as usize]
+    }
+
+    pub fn newer(&self, age: Age) -> usize {
+        self.recent + self.totals(Age::Week).count - self.totals(age).count
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Preview {
-    pub counts: [(usize, u64); TARGETS.len()],
+    pub age: Age,
     pub skipped: usize,
     pub truncated: bool,
     pub stats: Arc<[Stats; TARGETS.len()]>,
+    measured_at: Option<SystemTime>,
     files: Arc<Vec<Candidate>>,
 }
 
@@ -48,29 +97,39 @@ struct Candidate {
 }
 
 impl Preview {
+    pub fn total(&self, age: Age) -> Totals {
+        let mut result = Totals::default();
+        for stats in self.stats.iter() {
+            result.add(stats.totals(age));
+        }
+        result
+    }
     pub fn count(&self) -> usize {
-        self.files.len()
+        self.total(self.age).count
     }
     pub fn size(&self) -> u64 {
-        self.counts
-            .iter()
-            .fold(0u64, |sum, (_, n)| sum.saturating_add(*n))
+        self.total(self.age).bytes
     }
     pub fn selected(&self, enabled: [bool; TARGETS.len()]) -> Self {
         let mut subset = self.clone();
-        if enabled.into_iter().all(|v| v) {
+        if self.age == Age::Week && enabled.into_iter().all(|v| v) {
             return subset;
         }
         for (i, flag) in enabled.iter().enumerate() {
             if !flag {
-                subset.counts[i] = (0, 0);
                 Arc::make_mut(&mut subset.stats)[i] = Stats::default();
             }
         }
         subset.files = Arc::new(
             self.files
                 .iter()
-                .filter(|item| enabled[item.root])
+                .filter(|item| {
+                    enabled[item.root]
+                        && self.measured_at.is_some_and(|at| {
+                            at.duration_since(item.modified).unwrap_or_default()
+                                >= self.age.minimum()
+                        })
+                })
                 .cloned()
                 .collect(),
         );
@@ -200,6 +259,7 @@ fn inspect(
     root: usize,
     path: &Path,
     now: SystemTime,
+    minimum: Age,
     apply: bool,
 ) -> io::Result<Option<(Candidate, File)>> {
     let (file, identity) = open_target(path, apply)?;
@@ -208,7 +268,7 @@ fn inspect(
     if is_link(&meta)
         || !meta.is_file()
         || meta.permissions().readonly()
-        || now.duration_since(modified).unwrap_or_default() < WEEK
+        || now.duration_since(modified).unwrap_or_default() < minimum.minimum()
     {
         return Ok(None);
     }
@@ -389,7 +449,10 @@ fn directories(local: &Path, root: usize, stats: &mut Stats, truncated: &mut boo
 
 pub fn preview(local: &Path, now: SystemTime) -> io::Result<Preview> {
     safe_directory(local)?;
-    let mut summary = Preview::default();
+    let mut summary = Preview {
+        measured_at: Some(now),
+        ..Preview::default()
+    };
     let mut found = Vec::new();
     let mut remaining = MAX_FILES;
     for root in 0..TARGETS.len() {
@@ -426,21 +489,30 @@ pub fn preview(local: &Path, now: SystemTime) -> io::Result<Preview> {
                     continue;
                 }
                 let age = now.duration_since(node.modified).unwrap_or_default();
-                if age < WEEK {
+                if age < Age::Week.minimum() {
                     stats.recent += 1;
                     continue;
                 }
-                match inspect(root, &path, now, false) {
+                match inspect(root, &path, now, Age::Week, false) {
                     Ok(Some((item, _)))
                         if item.identity == (node.id.0, node.id.1)
                             && item.modified == node.modified
                             && item.bytes == node.size.bytes =>
                     {
-                        summary.counts[root].0 += 1;
-                        summary.counts[root].1 = summary.counts[root].1.saturating_add(item.bytes);
-                        stats.allocated = stats.allocated.saturating_add(item.allocated);
+                        for threshold in Age::ALL {
+                            if age >= threshold.minimum() {
+                                stats.totals[threshold as usize].add(Totals {
+                                    count: 1,
+                                    bytes: item.bytes,
+                                    allocated: item.allocated,
+                                });
+                            }
+                        }
                         stats.oldest_days = stats.oldest_days.max(age.as_secs() / 86_400);
-                        found.push(item);
+                        // The diagnostic edition only needs aggregate counts and sizes.
+                        if !crate::store::ENABLED {
+                            found.push(item);
+                        }
                     }
                     _ => stats.excluded += 1,
                 }
@@ -452,7 +524,7 @@ pub fn preview(local: &Path, now: SystemTime) -> io::Result<Preview> {
     Ok(summary)
 }
 
-fn remove(local: &Path, item: &Candidate, now: SystemTime) -> io::Result<()> {
+fn remove(local: &Path, item: &Candidate, now: SystemTime, age: Age) -> io::Result<()> {
     if !eligible_path(item.root, local, &item.path) {
         return Err(io::Error::other("Chemin hors périmètre"));
     }
@@ -461,7 +533,7 @@ fn remove(local: &Path, item: &Candidate, now: SystemTime) -> io::Result<()> {
             .parent()
             .ok_or_else(|| io::Error::other("Parent manquant"))?,
     )?;
-    let Some((current, file)) = inspect(item.root, &item.path, now, true)? else {
+    let Some((current, file)) = inspect(item.root, &item.path, now, age, true)? else {
         return Err(io::Error::other("Fichier devenu inéligible"));
     };
     if *item != current {
@@ -501,6 +573,15 @@ pub fn clean_checked(
     now: SystemTime,
     running: impl Fn(&str) -> Option<bool>,
 ) -> ResultSet {
+    if crate::store::ENABLED {
+        return ResultSet::failure("Nettoyage indisponible", crate::store::READ_ONLY);
+    }
+    if preview.count() != preview.files.len() {
+        return ResultSet::failure(
+            "Sélection incohérente",
+            "Relancez l’estimation du nettoyage.",
+        );
+    }
     const PROCESS: [&str; TARGETS.len()] = [
         "",
         "msedge.exe",
@@ -511,7 +592,7 @@ pub fn clean_checked(
     ];
     let mut result = ResultSet::default();
     for (root, (_, title)) in TARGETS.iter().enumerate() {
-        let (expected, _) = preview.counts[root];
+        let expected = preview.stats[root].totals(preview.age).count;
         if expected == 0 {
             continue;
         }
@@ -532,7 +613,7 @@ pub fn clean_checked(
         let mut size = 0u64;
         let mut allocated = 0u64;
         for item in preview.files.iter().filter(|item| item.root == root) {
-            if remove(local, item, now).is_ok() {
+            if remove(local, item, now, preview.age).is_ok() {
                 count += 1;
                 size = size.saturating_add(item.bytes);
                 allocated = allocated.saturating_add(item.allocated);
@@ -548,4 +629,146 @@ pub fn clean_checked(
             format!("{count} supprimé(s) · {} de données, {} alloués. Ignorés (modifiés, occupés ou inaccessibles) : {omitted}. Variation d’espace libre du disque : {change} (toutes activités).", bytes(size),bytes(allocated)));
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        app::{App, Message, Page},
+        model::Job,
+    };
+
+    fn fixture() -> (tempfile::TempDir, PathBuf, SystemTime, Preview) {
+        let keep = tempfile::tempdir().unwrap();
+        #[cfg(not(windows))]
+        let root = keep.path().canonicalize().unwrap();
+        #[cfg(windows)]
+        let root = keep.path().to_path_buf();
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_750_000_000);
+        let temp = root.join("Temp");
+        fs::create_dir(&temp).unwrap();
+        for (i, threshold) in Age::ALL.into_iter().enumerate() {
+            for (name, delay) in [("before", 60), ("exact", 0)] {
+                let path = temp.join(format!("{i}-{name}.tmp"));
+                fs::write(&path, [0; 10]).unwrap();
+                File::options()
+                    .write(true)
+                    .open(path)
+                    .unwrap()
+                    .set_modified(now - threshold.minimum() + Duration::from_secs(delay))
+                    .unwrap();
+            }
+        }
+        let snapshot = preview(&root, now).unwrap();
+        (keep, root, now, snapshot)
+    }
+
+    #[test]
+    fn exact_age_is_included_and_newer_files_are_not() {
+        let (_keep, _, _, snapshot) = fixture();
+        for (age, count) in Age::ALL.into_iter().zip([5, 3, 1]) {
+            let total = snapshot.total(age);
+            assert_eq!(total.count, count);
+            assert_eq!(total.bytes, count as u64 * 10);
+            assert_eq!(snapshot.stats[0].newer(age), 6 - count);
+        }
+        assert_eq!(
+            snapshot.files.len(),
+            if crate::store::ENABLED { 0 } else { 5 }
+        );
+    }
+
+    fn render(app: &App) {
+        let target = std::env::var_os("SENTINEL_UI_TEST_DIR").map(PathBuf::from);
+        for (w, h) in [(880, 580), (1150, 900)] {
+            let mut sim = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(w as f32, h as f32),
+                app.view(),
+            );
+            assert_eq!(
+                sim.find("Tout sélectionner").is_ok(),
+                !crate::store::ENABLED
+            );
+            assert_eq!(sim.find("Nettoyer · 0 o").is_ok(), !crate::store::ENABLED);
+            assert_eq!(sim.find("Tout corriger").is_ok(), !crate::store::ENABLED);
+            for dark in [false, true] {
+                let frame = sim.snapshot(&crate::ui::palette::theme(dark)).unwrap();
+                if let Some(dir) = &target {
+                    assert!(
+                        frame
+                            .matches_image(dir.join(format!("caches-{w}-{dark}")))
+                            .unwrap()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cache_filters_work_offline_with_no_store_mutation() {
+        let (_keep, root, now, preview) = fixture();
+        let mut app = App::default();
+        let _ = app.update(Message::Go(Page::CACHE_PAGE));
+        assert!(app.idle() && app.cleanup.is_none());
+        app.busy = Some(Job::PreviewCleanup);
+        let _ = app.update(Message::Completed(
+            ResultSet {
+                cleanup: Some(preview),
+                ..Default::default()
+            }
+            .into(),
+        ));
+        assert!(app.entries.is_empty() && app.admin.is_none());
+        app.last.get_mut(&Page::CACHE_PAGE).unwrap().when =
+            time::OffsetDateTime::from_unix_timestamp(1_750_000_000).unwrap();
+        if !crate::store::ENABLED {
+            let _ = app.update(Message::CleanupAll(true));
+            assert!(app.cleanup_enabled[0]);
+        }
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(880., 580.),
+            app.view(),
+        );
+        sim.click("30 j · 30 o").unwrap();
+        let msg = sim.into_messages().next().unwrap();
+        assert!(matches!(msg, Message::CleanupAge(Age::Month)));
+        assert_eq!(app.update(msg).units(), 0);
+        assert!(!app.cleanup_enabled.into_iter().any(|v| v));
+        assert_eq!(app.cleanup.as_ref().unwrap().count(), 3);
+        assert_eq!(fs::read_dir(root.join("Temp")).unwrap().count(), 6);
+        render(&app);
+        if crate::store::ENABLED {
+            let preview = app.cleanup.clone().unwrap();
+            for msg in [
+                Message::CleanupAll(true),
+                Message::RequestCleanup,
+                Message::Request(Job::Cleanup(preview.clone())),
+            ] {
+                let _ = app.update(msg);
+                assert!(app.idle() && app.confirmation.is_none());
+            }
+            assert_eq!(
+                clean_checked(&root, &preview, now, |_| panic!()).level(),
+                Level::Error
+            );
+            assert_eq!(fs::read_dir(root.join("Temp")).unwrap().count(), 6);
+        } else {
+            let _ = app.update(Message::CleanupAll(true));
+            let _ = app.update(Message::RequestCleanup);
+            let Some(Job::Cleanup(plan)) = &app.confirmation else {
+                panic!("no preview")
+            };
+            assert_eq!(
+                (plan.age, plan.count(), plan.files.len()),
+                (Age::Month, 3, 3)
+            );
+            // Simulate a clock rollback: recheck the selected age, not just seven days.
+            clean_checked(&root, plan, now - Duration::from_secs(60), |_| Some(false));
+            assert!(root.join("Temp/1-exact.tmp").exists());
+            assert!(!root.join("Temp/2-exact.tmp").exists());
+        }
+    }
 }

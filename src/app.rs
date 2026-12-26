@@ -27,11 +27,18 @@ pub enum Page {
     Profiles,
     Storage,
     Programs,
+    Caches,
     Maintenance,
     History,
 }
 
 impl Page {
+    pub const CACHE_PAGE: Self = if crate::store::ENABLED {
+        Self::Caches
+    } else {
+        Self::Maintenance
+    };
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Home => "Vue d’ensemble",
@@ -44,6 +51,7 @@ impl Page {
             Self::Profiles => "Profils",
             Self::Storage => "Stockage",
             Self::Programs => "Applications",
+            Self::Caches => "Caches",
             Self::Maintenance => "Entretien",
             Self::History => "Historique",
         }
@@ -77,6 +85,7 @@ pub enum Message {
     AcceptAndInstall,
     Close,
     CleanupTarget(usize, bool),
+    CleanupAge(crate::cleanup::Age),
     CleanupAll(bool),
     RequestCleanup,
     Detail(Option<usize>),
@@ -806,8 +815,12 @@ impl App {
                     return Err("Aperçu obsolète.".into());
                 }
             }
+            Job::PreviewCleanup if self.page != Page::CACHE_PAGE => {
+                return Err("Ouvrez d’abord la page d’estimation des caches.".into());
+            }
             Job::Cleanup(preview)
-                if preview.count() == 0
+                if self.page != Page::Maintenance
+                    || preview.count() == 0
                     || self
                         .cleanup
                         .as_ref()
@@ -1513,9 +1526,19 @@ impl App {
                 }
                 return self.start(job);
             }
+            CleanupAge(age) => {
+                if let Some(preview) = &mut self.cleanup
+                    && preview.age != age
+                {
+                    preview.age = age;
+                    self.cleanup_enabled.fill(false);
+                }
+            }
             CleanupAll(enabled) => {
                 if let Some(preview) = &self.cleanup {
-                    self.cleanup_enabled = preview.counts.map(|(count, _)| enabled && count > 0);
+                    self.cleanup_enabled = std::array::from_fn(|i| {
+                        enabled && preview.stats[i].totals(preview.age).count > 0
+                    });
                 }
             }
             CleanupTarget(i, enabled) => {
