@@ -488,7 +488,7 @@ impl App {
             && self.confirmation.is_none()
             && !self.storage.running()
             && !self.programs.running()
-            && self.storage.plan.is_none()
+            && !self.storage.previewing()
             && self.programs.plan.is_none()
         {
             self.release.as_ref()
@@ -1277,6 +1277,11 @@ impl App {
                         | Event::Compare
                         | Event::Scan
                         | Event::Prepare(..)
+                        | Event::Saves
+                        | Event::PreviewBackup
+                        | Event::PreviewRestore(..)
+                        | Event::BrowseDisk
+                        | Event::Cancel
                         | Event::Confirm
                 );
             let report_completion = self.page != Page::Storage
@@ -1291,7 +1296,7 @@ impl App {
                 );
             let task = self.storage.update(event, available).map(Storage);
             if self.page != Page::Storage {
-                self.storage.plan = None;
+                self.storage.dismiss();
             }
             if report_completion {
                 self.completed_page = Some(Page::Storage);
@@ -1346,7 +1351,7 @@ impl App {
             if self.programs.work == Some(crate::apps::Work::Apply) {
                 return self.reject("Une installation est en cours. Réduisez la fenêtre ou demandez l’arrêt entre deux produits.");
             }
-            if self.storage.plan.take().is_some() {
+            if self.storage.dismiss() {
                 return top();
             }
             if self.storage.work == Some(crate::storage::Work::Change) {
@@ -1456,7 +1461,7 @@ impl App {
             }
             Go(page) => {
                 self.completed_page = None;
-                self.storage.plan = None;
+                self.storage.dismiss();
                 self.programs.plan = None;
                 self.support = None;
                 self.notice = None;

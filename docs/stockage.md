@@ -24,6 +24,10 @@ Le calcul sur les autres lettres de lecteur prend la plus grande des tailles log
 
 **Aucun déplacement ni lancement depuis Jeux.** Utilisez le gestionnaire de bibliothèque du lanceur concerné. Ni commandes de jeu, ni services, ni lecture de comptes. Le classement reste local, en mémoire, et est effacé à la nouvelle analyse ou au changement de dossier.
 
+## Sauvegardes de jeux · branche de développement après la 6.1
+
+L’édition bureau permet de [préparer une copie de parties et de les restaurer à part](parties.md) sans lancer une analyse complète du disque. Cette fonction est indépendante de la mesure de la taille des bibliothèques et absente du diagnostic Microsoft Store.
+
 ## Doublons
 
 Dans le dossier voulu, ouvrez **Doublons**, puis **Rechercher les doublons**. Seuls les fichiers non vides de même taille sont relus. Sentinel vérifie identité, date et taille, calcule une empreinte SHA-256 puis compare le contenu octet par octet. Les fichiers modifiés, liés ou occupés peuvent être écartés. Le résultat est limité à 500 groupes et 10 000 copies ; les dix premiers chemins par groupe sont affichés. L’estimation des copies n’est pas une promesse d’espace récupérable.

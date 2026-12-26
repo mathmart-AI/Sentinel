@@ -2,6 +2,7 @@ use super::*;
 use crate::storage::{Message as Event, PAGE_SIZE, Panel, Tab, Tree, Work};
 use iced::widget::column;
 use std::time::SystemTime;
+mod saves;
 
 fn send(event: Event) -> Message {
     Message::Storage(event)
@@ -62,6 +63,12 @@ pub(super) fn progress(app: &App) -> View<'_> {
                 report.skipped.denied, report.skipped.unavailable
             )));
         }
+    } else if p.saves_open && matches!(work, Work::Change | Work::SavePreview) {
+        info = info.push(note(format!(
+            "{} · {} lus sur cette passe",
+            files(report.files),
+            bytes(report.bytes)
+        )));
     } else if work == Work::Duplicates {
         info = info.push(note(format!(
             "{} empreintes · {} lus",
@@ -168,6 +175,9 @@ fn source(app: &App) -> View<'_> {
 
 pub fn view(app: &App) -> View<'_> {
     let p = &app.storage;
+    if p.saves_open && !crate::store::ENABLED {
+        return saves::view(app);
+    }
     let mut body = column![heading(
         "Stockage",
         if crate::store::ENABLED { "Explorez l’espace occupé, les doublons et l’évolution des dossiers sans modifier les fichiers." } else { "L’analyse est en lecture seule. Déplacer un fichier ou le mettre à la corbeille demande confirmation." }
@@ -220,6 +230,16 @@ pub fn view(app: &App) -> View<'_> {
     }
     if let Some(result) = &p.result {
         body = body.push(card(label(result.as_str())));
+    }
+    if !crate::store::ENABLED {
+        body = body.push(row![
+            space::horizontal(),
+            action(
+                "Sauvegardes de jeux",
+                app.idle().then_some(send(Event::Saves)),
+                false
+            )
+        ]);
     }
     body = body.push(source(app));
     if let Some(error) = &p.error {

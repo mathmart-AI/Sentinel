@@ -3,6 +3,7 @@ mod actions;
 mod compare;
 mod games;
 mod panel;
+pub(crate) mod saves;
 mod scan;
 #[cfg(test)]
 mod tests;

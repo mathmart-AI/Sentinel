@@ -52,6 +52,10 @@ Sur un profil de test, comparer **Entretien** (bureau) et **Caches** (MSIX insta
 
 Sur le PC de test, sélectionner une bibliothèque locale, cliquer sur **Analyser**, puis ouvrir **Jeux**. Comparer les tailles aux propriétés des dossiers et au lanceur. Tester une racine Steam, un jeu inconnu et deux dossiers portant un même nom sur des disques différents. Vérifier la recherche, les dossiers partagés et les cinq éléments les plus volumineux. Actualiser les volumes et contrôler l’estimation de place sur une autre lettre, y compris si elle est insuffisante. Si l’inventaire est incomplet, l’estimation doit être masquée. Aucun déplacement, lancement ou nettoyage depuis cet onglet.
 
+### Parties · branche de développement après la 6.1
+
+Suivre la [recette sur fichiers fictifs](parties.md#essai-sur-fichiers-fictifs) avec un compte standard. Vérifier les deux thèmes, la comparaison et la restauration dans un répertoire neuf. Aucun essai sur une vraie partie synchronisée. Le diagnostic Store ne doit proposer ni sauvegarde ni restauration.
+
 ## Depuis la 6.0.1 · apparence et diagnostic MSIX
 
 - Dans chaque édition, ouvrir **Thème** en bas à gauche. Tester **Sombre** puis **Clair** et vérifier la persistance après relance. Revenir à **Système**, changer le mode des applications dans Windows sur le PC de recette et revenir à la fenêtre. Les réglages Windows ne sont jamais écrits par ce sélecteur. Les deux éditions ne partagent pas leur option.

@@ -106,6 +106,14 @@ fn verify_name(file: &File, expected: &Path) -> Result<(), String> {
 
 fn pin_dirs(path: &Path, expected: Identity, pins: &mut Vec<File>) -> Result<(), String> {
     let parent = path.parent().ok_or("Dossier parent absent.")?;
+    pin_directory(parent, expected, pins)
+}
+
+pub(crate) fn pin_directory(
+    parent: &Path,
+    expected: Identity,
+    pins: &mut Vec<File>,
+) -> Result<(), String> {
     for dir in parent.ancestors().collect::<Vec<_>>().into_iter().rev() {
         let file = OpenOptions::new()
             .access_mode(FILE_READ_ATTRIBUTES.0)
