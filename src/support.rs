@@ -11,6 +11,65 @@ use std::{
 pub struct Preview(String);
 
 impl Preview {
+    /// Strict allowlist: no event ID, free text, executable names, clocks,
+    /// paths or sizes. Preview and ZIP are the same immutable string.
+    #[cfg(not(feature = "store"))]
+    pub fn from_period(t: &crate::timeline::Timeline, reports: &[Entry]) -> Option<Self> {
+        use crate::timeline::Origin;
+        let w = t.window(reports, time::OffsetDateTime::now_utc());
+        if w.rows.is_empty() {
+            return None;
+        }
+        let mut counts = std::collections::BTreeMap::new();
+        for r in &w.rows {
+            let source = match r.origin {
+                Origin::Report(..) => "Rapport",
+                Origin::Event(_) => "Journal",
+                Origin::Space(_) => "Mesure",
+            };
+            *counts.entry((source, r.topic, r.level)).or_insert(0_usize) += 1;
+        }
+        let mut text = format!(
+            "Sentinel · chronologie locale · {}\nPériode : {} → {} (UTC, {})\nFiltre : {} · {}\nObservations : {}\n",
+            env!("CARGO_PKG_VERSION"),
+            dates::day(w.start.date()),
+            dates::day(w.end.date()),
+            if t.around.is_some() {
+                "incident ± 30 min dans la période"
+            } else {
+                t.span.label()
+            },
+            t.filter.map_or("Tout", |topic| topic.label()),
+            if t.warnings {
+                "avertissements et erreurs"
+            } else {
+                "tous niveaux"
+            },
+            w.rows.len()
+        );
+        if let Some(batch) = &t.loaded {
+            let _ = writeln!(
+                text,
+                "Journaux indisponibles : {} ; limités : {} ; hors fenêtre de collecte : {}.",
+                batch.missing.len(),
+                batch.truncated.len(),
+                batch.ignored
+            );
+        } else {
+            text.push_str("Sans données des journaux Windows.\n");
+        }
+        text.push_str("Échantillon limité. Les observations rapprochées ne prouvent pas de lien de cause à effet.\n");
+        for ((source, topic, level), n) in counts {
+            let _ = writeln!(
+                text,
+                "{source} · {} · {} : {n}",
+                topic.label(),
+                level.label()
+            );
+        }
+        Some(Self(text))
+    }
+
     pub fn from_entry(entry: &Entry) -> Self {
         let task = match entry.task.as_str() {
             "Bilan du PC" => "Bilan du PC",

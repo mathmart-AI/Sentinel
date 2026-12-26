@@ -89,6 +89,8 @@ pub enum Message {
     CleanupAll(bool),
     RequestCleanup,
     Detail(Option<usize>),
+    #[cfg(not(feature = "store"))]
+    Timeline(crate::timeline::Action),
     PreviewSupport,
     SaveSupport,
     CancelSupport,
@@ -186,6 +188,8 @@ pub struct App {
     pub store: Option<crate::components::Store>,
     pub cleanup_enabled: [bool; crate::cleanup::TARGETS.len()],
     pub entries: Vec<Entry>,
+    #[cfg(not(feature = "store"))]
+    pub timeline: crate::timeline::Timeline,
     pub support: Option<crate::support::Preview>,
     pub detail: Option<usize>,
     pub last: HashMap<Page, Entry>,
@@ -1244,6 +1248,32 @@ impl App {
         }
         match msg {
             Monitor(event) => return self.monitor.update(event),
+            #[cfg(not(feature = "store"))]
+            Timeline(action) => {
+                use crate::timeline::Action;
+                if matches!(action, Action::Received(_)) {
+                    return self.timeline.update(action);
+                }
+                if self.page != Page::History
+                    || self.detail.is_some()
+                    || self.support.is_some()
+                    || self.confirmation.is_some()
+                    || (!self.timeline.open && !matches!(action, Action::Toggle))
+                {
+                    return Task::none();
+                }
+                if matches!(action, Action::Preview) {
+                    if self.idle() && !self.timeline.reading {
+                        self.support =
+                            crate::support::Preview::from_period(&self.timeline, &self.entries);
+                        self.notice = None;
+                        return top();
+                    }
+                    return Task::none();
+                }
+                let task = self.timeline.update(action);
+                return Task::batch([task, top()]);
+            }
             SystemDark(dark) => {
                 self.system_dark = dark;
                 return Task::none();
@@ -1348,7 +1378,15 @@ impl App {
                             | crate::storage::Work::Change
                     )
                 );
+            #[cfg(not(feature = "store"))]
+            let scanned = matches!(event, Event::Finish(Ok(_)))
+                && self.storage.work == Some(crate::storage::Work::Scan);
             let task = self.storage.update(event, available).map(Storage);
+            #[cfg(not(feature = "store"))]
+            if scanned && let Some(tree) = self.storage.tree.as_deref() {
+                self.timeline
+                    .remember_scan(tree, self.storage.changes.as_deref());
+            }
             if self.page != Page::Storage {
                 self.storage.dismiss();
             }
@@ -1874,6 +1912,8 @@ impl App {
             }
             #[cfg(windows)]
             CatalogStatus(_) => (),
+            #[cfg(not(feature = "store"))]
+            Timeline(_) => (),
             Appearance(_) | SystemDark(_) | Programs(_) | Storage(_) | Monitor(_)
             | StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize
             | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close

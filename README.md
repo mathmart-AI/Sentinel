@@ -182,6 +182,8 @@ Dans **Entretien**, [estimez les fichiers temporaires et caches](docs/nettoyage.
 
 ## Historique et désinstallation
 
+En développement pour le bureau 6.3 : [chronologie locale](docs/chronologie.md) · rapports, journaux Windows facultatifs, contexte d’un incident et export expurgé sur une période.
+
 **Historique → Ouvrir le dossier** ou **Win + R** puis `%LOCALAPPDATA%\SentinelMaintenance`. Le dossier conserve jusqu’à 30 bilans `bilan-*.json` et 30 traces `operation-*.log`. La trace commence au lancement de l’opération et note les étapes ; sans ligne de fin, la fin n’est pas confirmée. L’estimation de nettoyage et la lecture de profil ne sont pas archivées. Les rapports 5.1 restent lisibles.
 
 Le bilan de recherche détaille jusqu’à 100 offres Windows et pilotes, 200 offres d’applications exploitables, l’état du catalogue signé, les motifs d’exclusion, les échecs récents de Windows Update et jusqu’à 32 périphériques à vérifier. Les rapports peuvent contenir des noms de logiciels, de matériels et de menaces. Ils n’incluent ni les identifiants Plug-and-Play bruts ni la sortie brute de WinGet. Relisez-les avant partage. Les [journaux détaillés de WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/troubleshooting) restent dans `%LOCALAPPDATA%\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir`.

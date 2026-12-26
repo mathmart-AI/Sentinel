@@ -62,6 +62,12 @@ jobs:
           $code = $LASTEXITCODE
           $result | Write-Output
           if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) { throw 'Monitor test missing or failed' }
+      - name: Chronologie des journaux Windows en lecture seule
+        run: |
+          $result = cargo test --locked windows::events::live_timeline -- --exact --ignored --nocapture
+          $code = $LASTEXITCODE
+          $result | Write-Output
+          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) { throw 'Timeline test missing or failed' }
       - name: Inventaire et produit MSI témoin sur machine jetable
         timeout-minutes: 5
         env:
