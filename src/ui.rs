@@ -461,6 +461,13 @@ fn new_version(release: &crate::release::Release) -> View<'_> {
 
 pub fn view(app: &App) -> View<'_> {
     let mut body = column![].spacing(16).width(Fill);
+    if app.resume_profile && app.idle() && app.confirmation.is_none() && !crate::store::ENABLED {
+        body = body.push(card(column![
+            label("Session de jeu à vérifier"),
+            note("Vérifiez la sauvegarde dans Profils. Aucun réglage n’est restauré sans votre confirmation au redémarrage."),
+            light("Vérifier dans Profils", Message::Go(Page::Profiles))
+        ].spacing(8)));
+    }
     if app.monitor.recording() && app.page != Page::Monitor {
         body = body.push(card(monitor::trial_progress(&app.monitor)));
     }
@@ -513,6 +520,11 @@ pub fn view(app: &App) -> View<'_> {
             ),
         ]
         .spacing(16);
+        if let Job::Play(req) = job {
+            progress = progress.push(label(format!("{} · {}", req.plan.profile.name(), req.game)))
+                .push(action("Terminer et restaurer", (!req.stop.requested()).then_some(Message::StopGame), true))
+                .push(note("La fermeture de ce processus ou de Sentinel déclenche la restauration. Le jeu reste ouvert si vous arrêtez la session ici."));
+        }
         if !app.previous_steps.is_empty() {
             progress = progress.push(label("Étapes précédentes"));
             for step in app.previous_steps.iter().rev() {
@@ -1459,7 +1471,21 @@ fn profiles(app: &App) -> View<'_> {
             "Profils d’optimisation",
             "Les réglages s’appliquent à votre compte. Une sauvegarde conserve votre état initial."
         ),
-        launch(app, "Actualiser les profils", Job::ReadProfiles, false),
+        row![
+            launch(app, "Actualiser les profils", Job::ReadProfiles, false),
+            (app.selected_profile().game() && app.environment.is_some()).then(|| {
+                action(
+                    if app.session_mode {
+                        "Revenir au profil permanent"
+                    } else {
+                        "Pour une seule partie"
+                    },
+                    app.idle().then_some(Message::ToggleSession),
+                    app.session_mode,
+                )
+            })
+        ]
+        .spacing(10),
     ]
     .spacing(14);
     let readings = app.last.get(&Page::Profiles);
@@ -1513,7 +1539,20 @@ fn profiles(app: &App) -> View<'_> {
             ]
             .spacing(8),
         );
-    let mut content = column![label(selected.name()), note(selected.description())].spacing(14);
+    if app.session_mode && selected.game() {
+        body = body.push(session_card(app, env, selected));
+        if let Some(entry) = readings {
+            body = body.push(report(entry));
+        }
+        return body.push(options).into();
+    }
+    let mut content = column![
+        label(if selected.game() {format!("{} · jusqu’à restauration", selected.name())}
+            else {selected.name().into()}),
+        note(if app.resume_profile && selected == Profile::Restore {
+            "Récupérez les réglages de la session interrompue. Le plan d’alimentation actuel est conservé."
+        } else {selected.description()})
+    ].spacing(14);
     match env.plan(selected) {
         Ok(plan) => {
             if let Some(msg) = &plan.note {
@@ -1860,6 +1899,57 @@ fn history(app: &App) -> View<'_> {
     body.into()
 }
 
+fn session_card<'a>(
+    app: &'a App,
+    env: &crate::profiles::Environment,
+    selected: Profile,
+) -> View<'a> {
+    let mut body = column![
+        label("Pour cette partie uniquement"),
+        note("Lancez le jeu vous-même, puis choisissez sa fenêtre, pas le lanceur. Le profil temporaire agit sur le compte entier jusqu’à la fermeture du processus. Alimentation inchangée."),
+    ].spacing(10);
+    if app.restart {
+        return card(body.push(note("Redémarrez avant d’ouvrir une session de jeu.")));
+    }
+    match env.session_plan(selected) {
+        Ok(plan) => {
+            body = body.push(launch(
+                app,
+                "Lister les fenêtres ouvertes",
+                Job::GameWindows,
+                false,
+            ));
+            if !app.games.is_empty() {
+                body = body.push(
+                    iced::widget::pick_list(
+                        app.games.as_slice(),
+                        app.selected_game.as_ref(),
+                        Message::SelectGame,
+                    )
+                    .width(Fill)
+                    .text_size(15)
+                    .padding(8)
+                    .placeholder("Choisir le jeu en cours"),
+                );
+            }
+            if let Some(game) = app.selected_game.as_ref().filter(|g| app.games.contains(g)) {
+                for change in plan.changes() {
+                    body = body.push(note(change));
+                }
+                let request = crate::profiles::session::Request::new(game.clone(), plan);
+                body = body.push(launch(
+                    app,
+                    "Préparer cette session",
+                    Job::Play(Box::new(request)),
+                    true,
+                ));
+            }
+        }
+        Err(msg) => body = body.push(note(msg)),
+    }
+    card(body)
+}
+
 fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
     let body = column![heading(job.title(), "Confirmation")].spacing(12);
     let mut agreement = None;
@@ -1979,8 +2069,22 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
                     .push(note(format!("Versions inconnues : {} · Épinglages non bloquants : {} · Options dans Profils.",if options.unknown {"incluses"} else {"exclues"}, if options.pinned {"inclus"} else {"exclus"})));
             }
         }
+        Job::Play(req) => {
+            details = details.push(badge("Profil temporaire · compte entier", WARM))
+                .push(label(format!("{} · {}", req.plan.profile.name(), req.game)))
+                .push(note("La sauvegarde précède les changements. Laissez Sentinel ouvert ou réduit. Le profil se termine quand ce processus se ferme, quand vous arrêtez la session ou à la fermeture de Sentinel. Aucun jeu lancé ni arrêté."))
+                .push(note("En cas d’arrêt brutal, ouvrez Profils → Restaurer. Les autres opérations de maintenance attendront la fin de la session."));
+            for change in req.plan.changes() {
+                details = details.push(label(change));
+            }
+            if let Some(msg) = &req.plan.note {
+                details = details.push(note(msg.as_str()));
+            }
+        }
         Job::Apply(plan) => {
-            details = details.push(note(plan.profile.description()));
+            details = details.push(note(if plan.temporary {
+                "Restaurer les réglages de la session interrompue sans changer le plan d’alimentation."
+            } else {plan.profile.description()}));
             for change in plan.changes() {
                 details = details.push(label(change));
             }

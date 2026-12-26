@@ -1,6 +1,7 @@
 //! Changes apply to the current user only. A single journal in HKCU keeps
 //! the exact pre-profile state, including values that did not exist.
 use serde::{Deserialize, Serialize};
+pub mod session;
 pub const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 pub const SAVER: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
 pub const PERFORMANCE: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
@@ -17,6 +18,10 @@ pub enum Profile {
 }
 
 impl Profile {
+    pub fn game(self) -> bool {
+        matches!(self, Self::Gaming | Self::Competitive | Self::Recording)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Gaming => "Jeu",
@@ -102,6 +107,10 @@ impl Settings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Backup {
+    // Keep ordinary profiles compatible with previous versions. No process
+    // identifier, executable name or user path is stored in this journal.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub temporary: bool,
     pub machine: String,
     pub original: Settings,
     pub applied: Settings,
@@ -142,6 +151,7 @@ pub struct Environment {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
+    pub temporary: bool,
     pub profile: Profile,
     pub env: Environment,
     pub target: Settings,
@@ -173,6 +183,14 @@ impl Environment {
                 .is_some_and(|b| b.machine != self.machine)
         {
             return Err("La sauvegarde ne correspond pas à cet ordinateur.".into());
+        }
+        if self.backup.as_ref().is_some_and(|b| b.temporary) {
+            if profile != Profile::Restore {
+                return Err(
+                    "Session de jeu interrompue. Restaurez les réglages avant de continuer.".into(),
+                );
+            }
+            return self.session_restore();
         }
         if self.backup.as_ref().is_some_and(|b| b.pending.is_some()) && profile != Profile::Restore
         {
@@ -255,6 +273,7 @@ impl Environment {
             }
         }
         Ok(Plan {
+            temporary: false,
             profile,
             env: self.clone(),
             target,
@@ -332,19 +351,35 @@ pub fn apply(backend: &mut impl Backend, plan: &Plan) -> Result<(), String> {
     if &now.plan(plan.profile)? != plan {
         return Err("Le PC a changé depuis l’aperçu. Actualisez le profil.".into());
     }
+    commit(backend, plan, now, || Ok(()))
+}
+
+fn commit(
+    backend: &mut impl Backend,
+    plan: &Plan,
+    now: Environment,
+    validate: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
     if plan.target == now.current && plan.profile != Profile::Restore {
         return Ok(());
     }
 
-    let mut journal = Backup {
-        machine: now.machine.clone(),
-        original: now
-            .backup
-            .as_ref()
-            .map(|b| b.original.clone())
-            .unwrap_or_else(|| now.current.clone()),
-        applied: now.current.clone(),
-        pending: Some(plan.target.clone()),
+    // Keep the original write set during a temporary restore. If a second
+    // interruption occurs mid-restore, its target must not hide that set.
+    let mut journal = if let Some(saved) = now.backup.as_ref().filter(|b| b.temporary) {
+        saved.clone()
+    } else {
+        Backup {
+            temporary: plan.temporary,
+            machine: now.machine.clone(),
+            original: now
+                .backup
+                .as_ref()
+                .map(|b| b.original.clone())
+                .unwrap_or_else(|| now.current.clone()),
+            applied: now.current.clone(),
+            pending: Some(plan.target.clone()),
+        }
     };
     backend.store(Some(&journal))?;
     let before = backend.inspect()?;
@@ -359,6 +394,10 @@ pub fn apply(backend: &mut impl Backend, plan: &Plan) -> Result<(), String> {
         backend.store(now.backup.as_ref())?;
         return Err("Le PC a changé. Aucun réglage appliqué.".into());
     }
+    if let Err(reason) = validate() {
+        backend.store(now.backup.as_ref())?;
+        return Err(reason);
+    }
     let mut written = now.current.clone();
     let result = write_changes(backend, &now.current, &plan.target, &mut written).and_then(|_| {
         journal.applied = plan.target.clone();
@@ -367,6 +406,11 @@ pub fn apply(backend: &mut impl Backend, plan: &Plan) -> Result<(), String> {
         backend.store(final_backup)
     });
     if let Err(failure) = result {
+        if plan.temporary && plan.profile == Profile::Restore {
+            // A partial undo is safe to resume with the original journal.
+            // Do not re-enable temporary settings that are already restored.
+            return Err(format!("{failure} Restauration à reprendre dans Profils."));
+        }
         return Err(match rollback(backend, &now, &written) {
             Ok(()) => format!("{failure} Changements annulés."),
             Err(e) => format!("{failure} Restauration incomplète ({e}). Vérifiez le profil."),
