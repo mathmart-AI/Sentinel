@@ -222,3 +222,28 @@ fn check_directory(path: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+
+/// Read a user-chosen local capture with the same exclusions as duplicate
+/// detection. The handle is read-only and denies concurrent writers on Windows.
+pub(crate) fn open_capture(path: &Path) -> io::Result<File> {
+    let invalid =
+        || io::Error::other("Choisissez une capture .csv locale, sans lien ni fichier en ligne.");
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("csv"))
+        || !native::local(path)
+    {
+        return Err(invalid());
+    }
+    let parent = path.parent().ok_or_else(invalid)?;
+    check_directory(parent)?;
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() || excluded(&meta) {
+        return Err(invalid());
+    }
+    let (info, file) = native::info(path, true)?;
+    if info.directory || info.len != meta.len() {
+        return Err(invalid());
+    }
+    file.ok_or_else(invalid)
+}

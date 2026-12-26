@@ -1,6 +1,7 @@
 //! Volatile, read-only measurements. Only the Windows sampler deals with native
 //! handles. Everything below can also be exercised with a deterministic clock.
 mod counters;
+pub mod frames;
 mod sessions;
 #[cfg(any(test, windows))]
 pub(crate) use counters::*;

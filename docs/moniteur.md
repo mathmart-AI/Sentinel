@@ -47,7 +47,7 @@ Le moniteur n’écrit pas de rapports, n’ajoute rien au ZIP d’assistance et
 | Moteurs GPU, mémoire dédiée et partagée | Compteurs Windows par adaptateur si disponibles ; [WDDM 2.0 ou supérieur](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/) | Ne pas additionner naïvement les pourcentages des moteurs. Éviter de compter deux fois la mémoire partagée. |
 | État et température de stockage, usure, batterie | Réutiliser les fournisseurs actuels, dont les [compteurs de fiabilité](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-storagereliabilitycounter) si exposés | Les ponts USB, certains pilotes ou la politique Windows peuvent masquer des valeurs. Une température de disque ne mesure pas celle du CPU. |
 | Température CPU/GPU, ventilation, puissance | Connecteur facultatif d’un fournisseur compatible, après vérification de ses droits d’utilisation | Ne pas présenter une zone thermique générique comme une sonde précise du processeur. Ne pas promettre de capteur universel. |
-| Temps d’image et FPS | Étude séparée en 6.2 avec [PresentMon](https://github.com/GameTechDev/PresentMon), sur demande | L’activité GPU n’est pas une mesure de FPS. |
+| Temps d’image et FPS | Après la 6.1.0, en développement : [import local de deux captures PresentMon](temps-image.md) sur demande | L’activité GPU n’est pas une mesure de FPS. |
 
 ## Fournisseurs optionnels
 

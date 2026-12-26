@@ -13,6 +13,7 @@ pub struct Sensors {
 
 #[derive(Clone, Debug)]
 pub enum Event {
+    Frames(frames::Action),
     Compare,
     Begin,
     CancelTrial,
@@ -27,6 +28,7 @@ pub enum Event {
 
 #[derive(Default)]
 pub struct Panel {
+    pub imports: frames::Imports,
     pub comparison: Comparison,
     pub charts: BTreeMap<Device, Chart>,
     pub unavailable: Vec<(&'static str, Missing)>,
@@ -148,6 +150,11 @@ impl Panel {
 
     pub fn update(&mut self, event: Event) -> Task<Message> {
         match event {
+            Event::Frames(action) => {
+                if matches!(action, frames::Action::Loaded(..)) || self.open {
+                    return self.imports.update(action);
+                }
+            }
             Event::Sample(id, frame) => {
                 self.sampling = None;
                 if self.running() && self.generation == id {
