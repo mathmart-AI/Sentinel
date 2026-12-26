@@ -1,6 +1,6 @@
 # Un profil pour une partie
 
-**Après la 6.1.0, en développement pour l’édition GitHub complète.** Aucune modification du diagnostic Microsoft Store. Ce mode est temporaire, mais les réglages de Windows s’appliquent à l’ensemble du compte, pas à un seul fichier .exe. Le jeu sert de repère pour restaurer les réglages, pas de cible à modifier.
+**Depuis la 6.2.0 dans l’édition GitHub complète.** Aucune modification du diagnostic Microsoft Store. Ce mode est temporaire, mais les réglages de Windows s’appliquent à l’ensemble du compte, pas à un seul fichier .exe. Le jeu sert de repère pour restaurer les réglages, pas de cible à modifier.
 
 ## Démarrer
 

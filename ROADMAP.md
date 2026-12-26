@@ -4,7 +4,7 @@
 
 [Suivi des jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Tickets de planification](https://github.com/mathmart-AI/Sentinel/issues?q=is%3Aissue%20label%3Aroadmap) · [Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Décisions sur le moniteur](docs/moniteur.md)
 
-**Guides des versions 5.8 à 6.1** · [Stockage](docs/stockage.md) · [Nettoyage](docs/nettoyage.md) · [Applications](docs/applications.md) · [Moniteur](docs/moniteur.md) · [Vérifications sur PC](docs/validation-windows.md)
+**Guides des versions 5.8 à 6.2** · [Stockage](docs/stockage.md) · [Nettoyage](docs/nettoyage.md) · [Applications](docs/applications.md) · [Moniteur](docs/moniteur.md) · [Jeux](docs/session-jeu.md) · [Vérifications sur PC](docs/validation-windows.md)
 
 ## Calendrier initial
 
@@ -22,7 +22,7 @@ gantt
     6.0 Applications               :done, v60, 2027-03-15, 2027-04-17
     6.1 Moniteur                   :done, v61, 2027-04-19, 2027-05-22
     section Suivi
-    6.2 Jeu                        :v62, 2027-05-24, 2027-06-26
+    6.2 Jeu                        :done, v62, 2027-05-24, 2027-06-26
     6.3 Chronologie                :v63, 2027-06-28, 2027-07-24
 ```
 
@@ -71,7 +71,7 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 
 **Édition GitHub 6.1.0** · [Moniteur et essais A/B](docs/moniteur.md), [estimation des caches sur trois durées](docs/nettoyage.md) et [premier volet des bibliothèques de jeux](docs/stockage.md). Les profils par jeu et les mesures de FPS restent distincts. La recette sur PC client reste ouverte.
 
-**En développement** · [Guide des mesures et limites](docs/moniteur.md) · [Recette matérielle](docs/validation-windows.md). La présence du code sur la branche de travail ne vaut ni publication ni certification.
+[Recette matérielle](docs/validation-windows.md) · [Guide des mesures et limites](docs/moniteur.md).
 
 - Mesurer CPU, mémoire, disques et réseau avec les API Windows. Afficher GPU et mémoire vidéo lorsque le pilote les fournit.
 - Tracer les courbes et le maximum récent par composant, horodater chaque valeur et expliciter les mesures indisponibles ou périmées.
@@ -83,12 +83,12 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 
 ### 6.2 · Jeu et performances mesurées
 
-**En développement, hors 6.1.0** · [Comparaison de deux captures PresentMon](docs/temps-image.md) dans le moniteur, sans lancer de collecteur.
+**Édition GitHub 6.2.0** · [Comparaison de deux captures PresentMon](docs/temps-image.md) dans le moniteur, [profil temporaire](docs/session-jeu.md) et [copies locales de parties](docs/parties.md). Ces fonctions ne changent pas le MSIX soumis.
 
 - Inventorier les bibliothèques de jeux choisies et leur occupation. Confier les déplacements au lanceur compatible.
-- Proposer un profil par jeu sur activation explicite. Restaurer les réglages à la sortie et prévoir la reprise en cas d’arrêt inattendu. [Session temporaire en développement après la 6.1.0](docs/session-jeu.md).
-- Évaluer PresentMon pour la mesure facultative des temps d’image et des FPS. Afficher méthode, durée, percentiles et limites de comparaison.
-- Permettre une sauvegarde locale des sauvegardes de jeux reconnues avec aperçu de la restauration et gestion des conflits cloud.
+- Choisir une fenêtre de jeu sur activation explicite. Restaurer les réglages du compte à la sortie et proposer une reprise en cas d’arrêt inattendu.
+- Importer deux CSV PresentMon pour la comparaison facultative des temps d’image et des FPS. Afficher méthode, durée, percentiles et limites de comparaison.
+- Copier les sauvegardes locales reconnues, comparer le contenu puis restaurer à part. La synchronisation cloud reste sous le contrôle du joueur et du lanceur.
 
 **Recette :** Deux sessions comparables, jeu inconnu, échec de mesure et interruption brutale. Contrôler la restauration des réglages et des sauvegardes sur jeu de test ; aucune diminution des protections Windows.
 
@@ -106,7 +106,7 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 - Navigation et réduction possibles pendant une analyse. Pas de maintenance ni de téléchargement d’un installateur au démarrage sans accord.
 - Une mesure absente est inconnue, pas nulle. Conserver les protections Windows et ne jamais contourner une demande d’autorisation.
 - Prévisualiser les effets d’une action, confirmer les changements, mesurer le résultat et conserver une voie de restauration quand elle existe. Une mise à la corbeille n’est pas un gain immédiat d’espace libre.
-- Pour les versions 5.8, 5.9, 6.0 et 6.1 : CI, tests natifs, installation, mise à niveau depuis la stable précédente, relance et provenance sur Windows Server 2025 x64 avant publication. La recette complémentaire sur PC Windows 10 et 11 est réalisée par le propriétaire après publication. Une VM Windows Server ne remplace pas ces essais. Voir [la recette](docs/validation-windows.md).
+- Pour les versions 5.8, 5.9, 6.0, 6.1 et 6.2 : CI, tests natifs, installation, mise à niveau depuis la stable précédente, relance et provenance sur Windows Server 2025 x64 avant publication. La recette complémentaire sur PC Windows 10 et 11 est réalisée par le propriétaire après publication. Une VM Windows Server ne remplace pas ces essais. Voir [la recette](docs/validation-windows.md).
 - Pour une stable : Setup x64, ZIP contenant le même Setup, empreintes, provenance, essai depuis la version précédente et contrôle du canal GitHub. [Mode opératoire](docs/publication.md).
 
 ## À arbitrer après le premier cycle

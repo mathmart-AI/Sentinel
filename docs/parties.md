@@ -1,6 +1,6 @@
-# Copies locales de parties · édition bureau en développement
+# Copies locales de parties · édition GitHub 6.2
 
-Cette fonction est prévue après la 6.1. Elle n’est pas dans le MSIX de diagnostic. Elle ne demande pas les droits administrateur et ne nécessite ni analyse du disque ni installation d’un lanceur.
+Cette fonction est disponible depuis la 6.2 sur GitHub. Elle n’est pas dans le MSIX de diagnostic. Elle ne demande pas les droits administrateur et ne nécessite ni analyse du disque ni installation d’un lanceur.
 
 ## Préparer une copie
 

@@ -1,6 +1,6 @@
 # Comparer la fluidité de deux parties
 
-**Fonction en développement après la 6.1.0**, pour le bureau et la version de diagnostic de test. L’import ne lance ni ne télécharge PresentMon ; sans capture, les [essais du moniteur](moniteur.md) restent disponibles et ne constituent pas une mesure de FPS.
+**Depuis la 6.2 sur GitHub.** Cette fonction est aussi testée dans le diagnostic de développement, mais pas dans le MSIX 6.0.1. L’import ne lance ni ne télécharge PresentMon ; sans capture, les [essais du moniteur](moniteur.md) restent disponibles et ne constituent pas une mesure de FPS.
 
 ## Essayer
 

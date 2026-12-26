@@ -22,7 +22,7 @@ Cette procédure sépare les essais de lecture des opérations qui modifient un 
 
 ## 6.1 · Moniteur matériel
 
-Tests du [moniteur](moniteur.md) en lecture seule. La CI vérifie aussi le format, Clippy, les deux éditions, l’installation du futur MSIX sur VM sans soumission et le Setup de bureau depuis la 6.0.1. Ces essais Windows Server ne remplacent pas un PC client.
+Tests du [moniteur](moniteur.md) en lecture seule. La CI vérifie aussi le format, Clippy, les deux éditions, l’installation du futur MSIX sur VM sans soumission et le Setup de bureau depuis la 6.0.1 et la 6.1.0. Ces essais Windows Server ne remplacent pas un PC client.
 
 ```powershell
 cargo test --locked monitor::tests
@@ -52,7 +52,13 @@ Sur un profil de test, comparer **Entretien** (bureau) et **Caches** (MSIX insta
 
 Sur le PC de test, sélectionner une bibliothèque locale, cliquer sur **Analyser**, puis ouvrir **Jeux**. Comparer les tailles aux propriétés des dossiers et au lanceur. Tester une racine Steam, un jeu inconnu et deux dossiers portant un même nom sur des disques différents. Vérifier la recherche, les dossiers partagés et les cinq éléments les plus volumineux. Actualiser les volumes et contrôler l’estimation de place sur une autre lettre, y compris si elle est insuffisante. Si l’inventaire est incomplet, l’estimation doit être masquée. Aucun déplacement, lancement ou nettoyage depuis cet onglet.
 
-### Parties · branche de développement après la 6.1
+## 6.2 · Jeux sur le bureau
+
+### Fluidité et temps d’image
+
+Sur deux [captures PresentMon](temps-image.md) terminées et comparables, vérifier le flux et la mesure retenus, la durée, le 1 % low, le P95 et le P99. Annuler la sélection, essayer un CSV incomplet et comparer deux mesures incompatibles. Contrôler que Sentinel n’installe ni ne lance de collecteur. L’import ne modifie pas les fichiers.
+
+### Parties · copies et récupération séparée
 
 Suivre la [recette sur fichiers fictifs](parties.md#essai-sur-fichiers-fictifs) avec un compte standard. Vérifier les deux thèmes, la comparaison et la restauration dans un répertoire neuf. Aucun essai sur une vraie partie synchronisée. Le diagnostic Store ne doit proposer ni sauvegarde ni restauration.
 
@@ -85,7 +91,7 @@ Utilisez un dossier de test non synchronisé et des fichiers sans valeur. L’an
 
 ## Essais avec modifications, sur machine dédiée
 
-**Après la 6.1 · session de jeu temporaire en développement**
+**Depuis la 6.2 GitHub · session de jeu temporaire**
 
 Sur un **compte jetable Windows 10 puis 11**, sans profil existant, relever les valeurs initiales et absentes, le plan d’alimentation et l’état des protections. Suivre [le parcours de session](session-jeu.md). Fermer le jeu avant de confirmer : aucune écriture attendue. Relancer le même programme, actualiser la liste et tester un profil. Réduire Sentinel, naviguer dans le moniteur puis fermer le jeu : vérifier le retour aux valeurs d’origine et la suppression du journal temporaire. Refaire le test avec **Terminer et restaurer**, puis en fermant Sentinel ; le jeu ne doit pas être arrêté.
 
@@ -139,7 +145,7 @@ Depuis la 5.7, `live_signed_catalog` vérifie le [catalogue public](catalogue.md
 Le [workflow Windows](../.github/workflows/validation-windows.yml) est manuel, sans publication de version. On peut le déclencher depuis l’onglet Actions sur la révision à vérifier ou avec `gh workflow run validation-windows.yml --ref main`. Vérifiez toujours le commit associé à l’exécution.
 
 - Les deux tâches utilisent des VM Windows Server 2025 x64 jetables. La compatibilité v4 vérifie PowerShell 5.1, le dashboard et les dépendances npm. La tâche native vérifie Rust, les fournisseurs Windows et les requêtes de lecture. DISM peut différer son analyse si Windows demande un redémarrage.
-- La tâche native vérifie également l’accès aux publications de GitHub par identifiant de dépôt et le téléchargement d’un Setup de référence sans l’exécuter. Elle compile en MSVC, vérifie le contenu de l’installateur, installe silencieusement sur la VM, compare les exécutables, installe successivement les versions officielles 5.7.0, 5.8.0, 5.9.0, 6.0.0 et 6.0.1 après vérification de leurs empreintes, teste la mise à jour intégrée pendant que la fenêtre est ouverte et exige une nouvelle fenêtre réactive, y compris après réduction et restauration. Elle installe aussi le Setup officiel 5.4.0 après contrôle de son empreinte et parcourt l’assistant de mise à niveau jusqu’à la relance. La VM vérifie la version et la désinstallation dans chaque parcours. Le mode silencieux `/S` ne doit pas ouvrir l’interface. L’artefact de test `Sentinel-Windows-x64` contient le Setup, le ZIP et leurs empreintes pendant sept jours. Le test de recherche Windows Update n’exécute pas de mise à jour : s’il trouve WinGet, il demande sa version et la liste, sans accepter les accords.
+- La tâche native vérifie également l’accès aux publications de GitHub par identifiant de dépôt et le téléchargement d’un Setup de référence sans l’exécuter. Elle compile en MSVC, vérifie le contenu de l’installateur, installe silencieusement sur la VM, compare les exécutables, installe successivement les versions officielles 5.7.0, 5.8.0, 5.9.0, 6.0.0, 6.0.1 et 6.1.0 après vérification de leurs empreintes, teste la mise à jour intégrée pendant que la fenêtre est ouverte et exige une nouvelle fenêtre réactive, y compris après réduction et restauration. Elle installe aussi le Setup officiel 5.4.0 après contrôle de son empreinte et parcourt l’assistant de mise à niveau jusqu’à la relance. La VM vérifie la version et la désinstallation dans chaque parcours. Le mode silencieux `/S` ne doit pas ouvrir l’interface. L’artefact de test `Sentinel-Windows-x64` contient le Setup, le ZIP et leurs empreintes pendant sept jours. Le test de recherche Windows Update n’exécute pas de mise à jour : s’il trouve WinGet, il demande sa version et la liste, sans accepter les accords.
 - La mise à niveau depuis 5.9.0 contrôle deux cas de fichier occupé sur la VM. Avec le fichier de l’application maintenu ouvert sans partage en écriture, le Setup doit signaler le blocage avant toute modification et conserver l’empreinte et la version précédentes. Avec une libération 2,2 secondes après la fermeture de la fenêtre, il doit poursuivre seul et relancer exactement une fenêtre. L’attente du Setup est limitée à 15 secondes pour la fenêtre et le fichier ensemble ; il ne termine aucun processus utilisateur.
 - Une troisième tâche isolée sur Linux, sans copie du code source ni droits de publication de release, vérifie les empreintes des fichiers récupérés après validation. Sur la branche main du dépôt d’origine, elle atteste leur provenance via [GitHub et Sigstore](https://docs.github.com/en/actions/concepts/security/artifact-attestations). Pour vérifier un fichier, utiliser `gh attestation verify FICHIER -R mathmart-AI/Sentinel --signer-workflow mathmart-AI/Sentinel/.github/workflows/validation-windows.yml --source-digest COMMIT --deny-self-hosted-runners` en remplaçant COMMIT par la révision complète du tag. Ce n’est pas une signature Authenticode et cela ne garantit pas le fonctionnement sur chaque PC.
 - Les tests sur Linux (Codex Cloud) ou macOS vérifient la logique portable et les rendus simulés. Ils ne remplacent ni les API Windows ni un test sur un Windows 10/11 avec un vrai GPU. L’acceptation ou le refus interactif de l’UAC et les opérations de maintenance avec modification restent à tester manuellement sur un compte dédié.

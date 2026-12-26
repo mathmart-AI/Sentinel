@@ -24,7 +24,7 @@ Le calcul sur les autres lettres de lecteur prend la plus grande des tailles log
 
 **Aucun déplacement ni lancement depuis Jeux.** Utilisez le gestionnaire de bibliothèque du lanceur concerné. Ni commandes de jeu, ni services, ni lecture de comptes. Le classement reste local, en mémoire, et est effacé à la nouvelle analyse ou au changement de dossier.
 
-## Sauvegardes de jeux · branche de développement après la 6.1
+## Sauvegardes de jeux · depuis la 6.2 sur GitHub
 
 L’édition bureau permet de [préparer une copie de parties et de les restaurer à part](parties.md) sans lancer une analyse complète du disque. Cette fonction est indépendante de la mesure de la taille des bibliothèques et absente du diagnostic Microsoft Store.
 

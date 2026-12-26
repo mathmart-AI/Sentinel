@@ -1,6 +1,6 @@
 # Confidentialité de Sentinel
 
-26 décembre 2026 · Sentinel-Maintenance pour Windows · GitHub 6.1.0 et diagnostic Store 6.0.1 · Français et anglais
+26 décembre 2026 · Sentinel-Maintenance pour Windows · GitHub 6.2.0 et diagnostic Store 6.0.1 · Français et anglais
 
 **Responsable :** Mathis Martini (mathmart), Suisse. Contact : [support@mathmart.ch](mailto:support@mathmart.ch). [Assistance du projet](https://github.com/mathmart-AI/Sentinel/blob/main/SUPPORT.md). Ne publiez pas de données personnelles dans un ticket.
 
@@ -19,6 +19,8 @@ Seul le choix du thème est mémorisé par Sentinel dans les paramètres locaux 
 ## Édition complète GitHub (Setup et ZIP)
 
 Dans la 6.1, le moniteur consulte les compteurs locaux. Un essai démarré par l’utilisateur continue pendant la durée choisie, même fenêtre réduite. Les courbes et les résultats comparatifs restent en mémoire, sans export automatique. L’onglet Jeux réutilise les noms et tailles du dossier analysé pour classer les bibliothèques, sans ouvrir de compte de jeu ni transmettre cet inventaire. L’estimation des caches examine les métadonnées des fichiers admissibles. Une estimation seule ne supprime aucun fichier.
+
+Dans la 6.2 GitHub, les captures CSV choisies (programme, PID, flux et mesures) sont analysées localement en mémoire. La session temporaire identifie le jeu par son exécutable, son PID et son heure de création. Elle conserve une sauvegarde des réglages du compte pour la reprise, sans inscrire ces identifiants dans le journal du profil. Les copies de parties, leurs métadonnées (noms, tailles, dates et empreintes) et les restaurations séparées ne sont pas chiffrées par Sentinel. Elles restent dans les sous-dossiers Parties et Restaurations de `%LOCALAPPDATA%\SentinelMaintenance` jusqu’à leur suppression manuelle. Sentinel ne synchronise pas ces données.
 
 Des opérations supplémentaires peuvent lire les préférences Windows, le registre, les caches et les informations nécessaires aux mises à jour. Les profils utilisent un identifiant local de la machine pour éviter d’appliquer une sauvegarde à un autre PC. Les préférences, dont le thème d’affichage, et les sauvegardes de restauration du compte utilisent notamment `HKCU\Software\SentinelMaintenance`.
 
@@ -42,7 +44,7 @@ Pour poser une question, demander l’accès à vos données, leur rectification
 
 # Sentinel privacy notice
 
-26 December 2026 · Sentinel-Maintenance for Windows · GitHub 6.1.0 and Store diagnostic 6.0.1
+26 December 2026 · Sentinel-Maintenance for Windows · GitHub 6.2.0 and Store diagnostic 6.0.1
 
 **Controller:** Mathis Martini (mathmart), Switzerland. Contact: [support@mathmart.ch](mailto:support@mathmart.ch). [Project support](https://github.com/mathmart-AI/Sentinel/blob/main/SUPPORT.md). Do not post personal data in a public issue.
 
@@ -61,6 +63,8 @@ The only preference saved by this edition is the theme in the package’s local 
 ## Full GitHub edition (Setup and ZIP)
 
 In 6.1 the monitor reads local counters. A user-started trial continues for the selected duration even if the window is minimized. Graphs and comparisons stay in memory and are not exported automatically. The Games tab reuses names and sizes from the scanned folder to classify libraries without accessing a game account or sending the inventory. Cache estimates use eligible file metadata. An estimate alone does not delete files.
+
+In the GitHub 6.2 release, selected CSV captures (process name, PID, stream and measurements) are parsed locally in memory. Temporary game sessions identify the chosen executable by name, PID and creation time. Account settings are backed up for recovery without logging these identifiers in the profile log. Local game save copies, metadata (names, sizes, dates and checksums) and separate restores are not encrypted by Sentinel. They remain in the Parties and Restaurations subfolders of `%LOCALAPPDATA%\SentinelMaintenance` until manually removed. Sentinel does not sync this data.
 
 Maintenance may also access Windows settings, registry entries, caches and update information. Profiles use a local machine identifier to avoid restoring a backup on another PC. Preferences, including the display theme, and recovery data are stored under `HKCU\Software\SentinelMaintenance` in the user registry.
 

@@ -182,8 +182,8 @@ jobs:
           if (@(InstalledProcesses).Count -ne 0) { throw 'Silent setup opened the desktop' }
           $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
-      - name: Mise à jour intégrée depuis les versions 5.7 à 6.0.1, relance et réduction de la fenêtre
-        timeout-minutes: 8
+      - name: Mise à jour intégrée depuis les versions 5.7 à 6.1.0, relance et réduction de la fenêtre
+        timeout-minutes: 10
         run: |
           $ErrorActionPreference = 'Stop'
           $root = Join-Path $env:ProgramFiles 'Sentinel Maintenance'
@@ -201,6 +201,7 @@ jobs:
             @{ version = '5.9.0'; asset = '930507224'; hash = 'cbe6720a2e6d666698c7ac3d88dbe96ceb261486ac55c0a45443e4c604a43e0b' }
             @{ version = '6.0.0'; asset = '930625557'; hash = '4c87f668ec64956ecf0ad2dd76f3ee5f9a40186c2f02a0601e829e2ab6399343' }
             @{ version = '6.0.1'; asset = '935435711'; hash = 'f91c8008d073f9320b7ce3e9dead23054927a16e4c37bd93196847bb1b97c48a' }
+            @{ version = '6.1.0'; asset = '947250813'; hash = '7ceffe974cf61e4fb51683402e6825028e2142379f2b7d6c331c1bc12372b6b9' }
           )
           foreach ($previous in $versions) {
             $version = $previous.version

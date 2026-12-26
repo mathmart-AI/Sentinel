@@ -29,23 +29,23 @@ Pour le site, construire avec Python 3.11+ : `python3 tools/site_build.py`, puis
 Le [workflow du canal](../.github/workflows/release-channel.yml) s’exécute pour une publication stable (`release.published`) ou manuellement sur `main`. Il ne modifie ni le dépôt ni la release.
 
 - Le contrôle Linux interroge le même point d’accès public que l’application. Il attend brièvement la propagation du tag attendu, vérifie les téléchargements, leurs empreintes, le contenu exact du ZIP et la provenance GitHub des deux artefacts pour le commit du tag et le workflow Windows sur `main`.
-- Une VM Windows utilise ensuite le code client de la même révision de `main` que le contrôle Linux, vérifie la détection depuis les versions 5.6 à 6.0.1 (dont la 5.8 Preview 1) puis depuis la version courante, télécharge le Setup dans un dossier temporaire et vérifie son marquage et son intégrité. **Elle ne l’exécute pas.** La validation antérieure à la publication reste nécessaire pour l’installation et la relance.
+- Une VM Windows utilise ensuite le code client de la même révision de `main` que le contrôle Linux, vérifie la détection depuis les versions 5.6 à 6.1.0 (dont la 5.8 Preview 1) puis depuis la version courante, télécharge le Setup dans un dossier temporaire et vérifie son marquage et son intégrité. **Elle ne l’exécute pas.** La validation antérieure à la publication reste nécessaire pour l’installation et la relance.
 - Ce contrôle vient **après** la publication. En cas d’échec, examiner les résultats, vérifier le tag et les artefacts et corriger la diffusion. Ne pas présenter un échec réseau comme une validation. Si besoin, republier sous une version supérieure après validation.
 - Si une future automatisation publie par `GITHUB_TOKEN`, [GitHub peut ne pas déclencher un second workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow). Déclencher explicitement le contrôle depuis `main` et vérifier son résultat. Ne pas partager le secret du catalogue avec cette tâche.
 
 ### Relancer sans publier
 
-Exemple pour la 6.1.0 après publication. Omettre le paramètre de tag du workflow pour vérifier la stable en cours.
+Exemple pour la 6.2.0 après publication. Omettre le paramètre de tag du workflow pour vérifier la stable en cours.
 
 ```sh
-gh workflow run release-channel.yml --ref main -f expected_tag=v6.1.0
+gh workflow run release-channel.yml --ref main -f expected_tag=v6.2.0
 ```
 
 Localement, avec Python 3.11+ et GitHub CLI récent authentifié pour les attestations :
 
 ```sh
 python3 -m unittest discover -s installer -p 'test_release_channel.py'
-python3 installer/release_channel.py --expected-tag v6.1.0
+python3 installer/release_channel.py --expected-tag v6.2.0
 ```
 
 Le script ne lance pas l’installateur. Il utilise un répertoire temporaire pour les vérifications avec `gh attestation verify`. Ne pas ajouter les téléchargements au dépôt.
