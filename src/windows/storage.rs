@@ -16,7 +16,8 @@ use ::windows::{
     },
     core::{HSTRING, w},
 };
-pub(crate) use change::{change, personal, writable};
+pub(crate) use change::{change, personal, pin_directory, writable};
+
 use std::{
     fs::{File, Metadata, OpenOptions},
     io,
@@ -26,6 +27,17 @@ use std::{
     },
     path::{Component, Path, PathBuf, Prefix},
 };
+
+pub(crate) fn game_roots() -> Result<crate::storage::saves::Roots, String> {
+    use ::windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_SavedGames};
+    Ok(crate::storage::saves::Roots {
+        local: super::local()?,
+        saved: super::known_folder(&FOLDERID_SavedGames).ok(),
+        games: super::known_folder(&FOLDERID_Documents)
+            .ok()
+            .map(|d| d.join("My Games")),
+    })
+}
 
 fn drive(letter: u8) -> HSTRING {
     HSTRING::from(format!("{}:\\", letter as char))

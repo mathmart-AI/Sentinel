@@ -22,6 +22,8 @@ pub enum Work {
     Games,
     Duplicates,
     Reveal,
+    SaveList,
+    SavePreview,
     Prepare,
     Change,
 }
@@ -36,15 +38,17 @@ impl Work {
             Self::Games => "Classement des dossiers de jeux",
             Self::Duplicates => "Comparaison des fichiers",
             Self::Reveal => "Ouverture de l’emplacement",
+            Self::SaveList => "Lecture des copies de parties",
+            Self::SavePreview => "Vérification des sauvegardes",
             Self::Prepare => "Vérification du fichier",
-            Self::Change => "Opération sur le fichier",
+            Self::Change => "Opération sur les fichiers",
         }
     }
 
     pub fn stoppable(self) -> bool {
         matches!(
             self,
-            Self::Scan | Self::Duplicates | Self::Filter | Self::Games
+            Self::Scan | Self::Duplicates | Self::Filter | Self::Games | Self::SavePreview
         )
     }
 }
@@ -62,6 +66,11 @@ pub enum Message {
     Select(usize),
     Reveal(usize),
     Prepare(usize, Action),
+    Saves,
+    BrowseDisk,
+    PreviewBackup,
+    PreviewRestore(usize, bool),
+    RevealCopy,
     Confirm,
     Cancel,
     Tab(Tab),
@@ -88,6 +97,9 @@ pub enum Outcome {
     Compared(Arc<Matches>),
     Revealed,
     Prepared(Option<Plan>),
+    Copies(Vec<saves::Copy>),
+    SavePlan(Arc<saves::Plan>),
+    Copied(PathBuf, saves::Mode),
     Changed(String),
 }
 
@@ -118,6 +130,11 @@ pub struct Panel {
     pub paused: bool,
     pub error: Option<String>,
     pub plan: Option<Plan>,
+    pub saves_open: bool,
+    pub save_input: String,
+    pub copies: Vec<saves::Copy>,
+    pub save_plan: Option<Arc<saves::Plan>>,
+    pub last_copy: Option<PathBuf>,
     pub result: Option<String>,
     control: Arc<Control>,
 }
@@ -230,6 +247,14 @@ impl Panel {
         self.work.is_some()
     }
 
+    pub fn previewing(&self) -> bool {
+        self.plan.is_some() || self.save_plan.is_some()
+    }
+
+    pub fn dismiss(&mut self) -> bool {
+        self.plan.take().is_some() | self.save_plan.take().is_some()
+    }
+
     pub fn stopping(&self) -> bool {
         self.running() && self.control.cancelled()
     }
@@ -299,9 +324,31 @@ impl Panel {
                 }
                 self.volumes = list;
             }
+            Ok(Outcome::Picked(Some(path))) if self.saves_open => {
+                self.save_input = path.display().to_string()
+            }
             Ok(Outcome::Picked(Some(path))) => self.input = path.display().to_string(),
             Ok(Outcome::Picked(None) | Outcome::Revealed) => (),
             Ok(Outcome::Prepared(plan)) => self.plan = plan,
+            Ok(Outcome::Copies(copies)) => self.copies = copies,
+            Ok(Outcome::SavePlan(plan)) if !self.control.cancelled() => self.save_plan = Some(plan),
+            Ok(Outcome::SavePlan(_)) => self.error = Some("Aperçu interrompu.".into()),
+            Ok(Outcome::Copied(path, mode)) => {
+                if mode == saves::Mode::Backup {
+                    self.copies.insert(
+                        0,
+                        saves::Copy {
+                            path: path.clone(),
+                            created: SystemTime::now(),
+                        },
+                    );
+                }
+                self.result = Some(format!(
+                    "Copie vérifiée : {}. Le dossier du jeu est inchangé.",
+                    path.display()
+                ));
+                self.last_copy = Some(path);
+            }
             Ok(Outcome::Changed(result)) => {
                 self.reset_games();
                 self.result = Some(result);
@@ -350,7 +397,18 @@ impl Panel {
 
     pub fn update(&mut self, msg: Message, available: bool) -> Task<Message> {
         use Message::*;
-        if crate::store::ENABLED && matches!(msg, Prepare(..) | Confirm) {
+        if crate::store::ENABLED
+            && matches!(
+                msg,
+                Prepare(..)
+                    | Confirm
+                    | Saves
+                    | BrowseDisk
+                    | PreviewBackup
+                    | PreviewRestore(..)
+                    | RevealCopy
+            )
+        {
             return Task::none();
         }
         if let Some(work) = self.work {
@@ -365,6 +423,20 @@ impl Panel {
                 }
                 Progress(p) => self.progress = p,
                 Finish(result) => self.finish(result),
+                _ => (),
+            }
+            return Task::none();
+        }
+        if self.save_plan.is_some() {
+            match msg {
+                Cancel => self.save_plan = None,
+                Confirm if available => {
+                    let plan = self.save_plan.take().unwrap();
+                    return self.task(Work::Change, move |_, report| {
+                        let dest = plan.apply(report)?;
+                        Ok(Outcome::Copied(dest, plan.mode))
+                    });
+                }
                 _ => (),
             }
             return Task::none();
@@ -388,6 +460,49 @@ impl Panel {
         }
         let folder = self.folder;
         match msg {
+            Saves if available => {
+                if !self.saves_open {
+                    self.save_input.clear();
+                    self.saves_open = true;
+                }
+                self.copies.clear();
+                return self.task(Work::SaveList, |_, _| saves::list().map(Outcome::Copies));
+            }
+            BrowseDisk if self.saves_open => {
+                self.saves_open = false;
+                self.result = None;
+                self.error = None;
+            }
+            PreviewBackup | PreviewRestore(..) if available && self.saves_open => {
+                let path = PathBuf::from(self.save_input.trim());
+                let (source, compare, mode) = match msg {
+                    PreviewRestore(i, compare) => {
+                        let Some(copy) = self.copies.get(i) else {
+                            return Task::none();
+                        };
+                        (
+                            copy.path.clone(),
+                            compare.then_some(path),
+                            saves::Mode::Restore,
+                        )
+                    }
+                    _ => (path, None, saves::Mode::Backup),
+                };
+                return self.task(Work::SavePreview, move |control, report| {
+                    saves::Plan::preview(source, compare, mode, control, report)
+                        .map(Arc::new)
+                        .map(Outcome::SavePlan)
+                });
+            }
+            RevealCopy if available && self.saves_open => {
+                if let Some(copy) = self.last_copy.clone() {
+                    return self.task(Work::Reveal, move |_, _| {
+                        saves::reveal(&copy)?;
+                        Ok(Outcome::Revealed)
+                    });
+                }
+            }
+            Path(s) if self.saves_open => self.save_input = s,
             Refresh if available => {
                 return self.task(Work::Volumes, |_, _| {
                     Ok(Outcome::Volumes(native::volumes()))
