@@ -386,15 +386,7 @@ fn storage(cim: &WMIConnection, out: &mut ResultSet) {
                     Some(3) => "HDD",
                     _ => "Disque",
                 };
-                let (level, state) = match row["HealthStatus"].as_u64() {
-                    Some(0) => (Level::Ok, "État normal"),
-                    Some(1) => (Level::Warning, "Avertissement · vérifiez les sauvegardes"),
-                    Some(2) => (
-                        Level::Critical,
-                        "Défaillance signalée · sauvegardez vos fichiers",
-                    ),
-                    _ => (Level::Error, "Santé non vérifiable"),
-                };
+                let (level, state) = disk_health(&row);
                 if matches!(row["HealthStatus"].as_u64(), Some(1 | 2)) {
                     out.advise(Advice::Backup);
                 }
@@ -408,7 +400,19 @@ fn storage(cim: &WMIConnection, out: &mut ResultSet) {
     }
 }
 
-fn cpu_time() -> Result<[u64; 3], String> {
+pub(super) fn disk_health(row: &Value) -> (Level, &'static str) {
+    match row["HealthStatus"].as_u64() {
+        Some(0) => (Level::Ok, "État normal"),
+        Some(1) => (Level::Warning, "Avertissement · vérifiez les sauvegardes"),
+        Some(2) => (
+            Level::Critical,
+            "Défaillance signalée · sauvegardez vos fichiers",
+        ),
+        _ => (Level::Error, "Santé non vérifiable"),
+    }
+}
+
+pub(super) fn cpu_time() -> Result<[u64; 3], String> {
     use ::windows::Win32::{Foundation::FILETIME, System::Threading::GetSystemTimes};
     let mut idle = FILETIME::default();
     let mut kernel = FILETIME::default();

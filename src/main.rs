@@ -17,6 +17,7 @@ mod drivers;
 mod health;
 mod history;
 mod model;
+mod monitor;
 mod packages;
 mod preferences;
 mod profiles;

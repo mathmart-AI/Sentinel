@@ -69,10 +69,13 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 
 ### 6.1 · Moniteur matériel
 
+**En développement** · [Guide des mesures et limites](docs/moniteur.md) · [Recette matérielle](docs/validation-windows.md). La présence du code sur la branche de travail ne vaut ni publication ni certification.
+
 - Mesurer CPU, mémoire, disques et réseau avec les API Windows. Afficher GPU et mémoire vidéo lorsque le pilote les fournit.
 - Tracer les courbes et le maximum récent par composant, horodater chaque valeur et expliciter les mesures indisponibles ou périmées.
 - Étudier températures, ventilateurs, santé des disques et batterie. Garder HWiNFO optionnel, sous réserve de licence et sans lancement forcé.
-- Limiter la charge, ralentir ou suspendre la collecte lorsque la vue n’est pas visible. Ne pas demander une élévation supplémentaire pour les courbes de base.
+- Limiter la charge, suspendre la collecte lorsque la vue n’est pas visible, sauf pendant un essai demandé. Ne pas demander une élévation supplémentaire pour les courbes de base.
+- Préparer les comparaisons de la 6.2 : deux essais de même durée, moyennes et pics locaux, sans attribuer des FPS à la charge GPU.
 
 **Recette :** Comparer au Gestionnaire des tâches sur PC fixe et portable, GPU intégré et dédié, avec et sans fournisseur de capteurs. Vérifier veille, reprise, perte du fournisseur, consommation et mémoire sur une heure.
 

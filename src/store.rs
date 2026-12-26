@@ -16,9 +16,11 @@ pub fn page(page: Page) -> bool {
         page,
         Page::Home
             | Page::Devices
+            | Page::Monitor
             | Page::Protection
             | Page::Startup
             | Page::Storage
+            | Page::Caches
             | Page::Programs
     )
 }
@@ -26,7 +28,7 @@ pub fn page(page: Page) -> bool {
 pub fn job(job: &Job) -> bool {
     matches!(
         job,
-        Job::Overview | Job::Inventory | Job::Startup | Job::Protection
+        Job::Overview | Job::Inventory | Job::Startup | Job::Protection | Job::PreviewCleanup
     )
 }
 
@@ -43,12 +45,26 @@ pub fn permits(action: &Message) -> bool {
         | Progress(_)
         | Completed(_)
         | Filter(_)
+        | CleanupAge(_)
         | OnlyIssues(_)
         | DevicePage(_)
         | SearchStartup(_)
         | StartupPage(_)
         | StartupFilter(_)
         | Open(Destination::Defender | Destination::Privacy | Destination::Support) => true,
+        Monitor(event) => matches!(
+            event,
+            crate::monitor::Event::Toggle
+                | crate::monitor::Event::Compare
+                | crate::monitor::Event::Begin
+                | crate::monitor::Event::CancelTrial
+                | crate::monitor::Event::ClearTrials
+                | crate::monitor::Event::Reset
+                | crate::monitor::Event::Span(_)
+                | crate::monitor::Event::Minimized(_)
+                | crate::monitor::Event::Sample(..)
+                | crate::monitor::Event::Sensors(..)
+        ),
         Programs(event) => matches!(
             event,
             Program::Refresh
@@ -118,6 +134,10 @@ mod tests {
         for msg in [
             Message::Go(Page::Updates),
             Message::Go(Page::Maintenance),
+            Message::CleanupAll(true),
+            Message::CleanupTarget(0, true),
+            Message::RequestCleanup,
+            Message::Request(Job::Cleanup(Default::default())),
             Message::Go(Page::Profiles),
             Message::Repair,
             Message::Confirm,
@@ -144,7 +164,13 @@ mod tests {
         }
         assert!(permits(&Message::Storage(Disk::Compare)));
         assert!(permits(&Message::Programs(Program::Measure(0))));
-        for job in [Job::Overview, Job::Inventory, Job::Protection, Job::Startup] {
+        for job in [
+            Job::Overview,
+            Job::Inventory,
+            Job::Protection,
+            Job::Startup,
+            Job::PreviewCleanup,
+        ] {
             assert!(permits(&Message::Request(job)));
         }
     }
@@ -155,8 +181,10 @@ mod tests {
         for page in [
             Page::Home,
             Page::Devices,
+            Page::Monitor,
             Page::Protection,
             Page::Storage,
+            Page::Caches,
             Page::Startup,
             Page::Programs,
         ] {
@@ -173,6 +201,9 @@ mod tests {
                 "Activer les droits",
                 "Profils",
                 "Entretien",
+                "Tout désélectionner",
+                "Nettoyer après vérification",
+                "Analyser les composants",
                 "Audit avancé",
                 "Lancer l’analyse rapide",
                 "Désinstaller…",

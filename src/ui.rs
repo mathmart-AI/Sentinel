@@ -1,3 +1,5 @@
+mod caches;
+mod monitor;
 mod programs;
 mod startup;
 mod storage;
@@ -118,6 +120,7 @@ fn launch<'a>(app: &App, s: impl text::IntoFragment<'a>, job: Job, primary: bool
 #[derive(Copy, Clone)]
 enum Icon {
     Home,
+    Monitor,
     Storage,
     Programs,
     Startup,
@@ -136,6 +139,7 @@ enum Icon {
 fn icon<'a>(kind: Icon, tone: impl Into<Tone>, size: u16) -> View<'a> {
     let tone = tone.into();
     let path = match kind {
+        Icon::Monitor => "M3 4h18v13H3z M8 21h8 M12 17v4 M6 13l4-5 4 4 4-5",
         Icon::Programs => "M3 4h18v16H3z M3 9h18 M7 6.5h.3 M10 6.5h.3 M8 9v11",
         Icon::Storage => {
             "M6 4h12l4 10v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5z M2 14h20 M6 17h1 M10 17h1"
@@ -171,17 +175,18 @@ fn icon<'a>(kind: Icon, tone: impl Into<Tone>, size: u16) -> View<'a> {
         .into()
 }
 
-const NAVIGATION: [(Page, Icon); 11] = [
+const NAVIGATION: [(Page, Icon); 12] = [
     (Page::Home, Icon::Home),
     (Page::Diagnostics, Icon::Pulse),
     (Page::Devices, Icon::Chip),
+    (Page::Monitor, Icon::Monitor),
     (Page::Updates, Icon::Download),
     (Page::Programs, Icon::Programs),
     (Page::Protection, Icon::Shield),
     (Page::Startup, Icon::Startup),
     (Page::Profiles, Icon::Sliders),
     (Page::Storage, Icon::Storage),
-    (Page::Maintenance, Icon::Tool),
+    (Page::CACHE_PAGE, Icon::Tool),
     (Page::History, Icon::Clock),
 ];
 
@@ -212,6 +217,7 @@ fn sidebar(app: &App) -> View<'_> {
         .spacing(12)
         .align_y(Center);
         if (app.busy.is_some() && app.operation_page() == page)
+            || (page == Page::Monitor && app.monitor.recording())
             || (page == Page::Storage && app.storage.running())
             || (page == Page::Programs && app.programs.running())
         {
@@ -455,6 +461,9 @@ fn new_version(release: &crate::release::Release) -> View<'_> {
 
 pub fn view(app: &App) -> View<'_> {
     let mut body = column![].spacing(16).width(Fill);
+    if app.monitor.recording() && app.page != Page::Monitor {
+        body = body.push(card(monitor::trial_progress(&app.monitor)));
+    }
     if let Some(release) = app.startup_offer() {
         body = body.push(new_version(release));
     }
@@ -544,6 +553,7 @@ pub fn view(app: &App) -> View<'_> {
         let page = match app.page {
             Page::Home => home(app),
             Page::Devices => devices(app),
+            Page::Monitor => monitor::view(&app.monitor),
             Page::Updates => updates(app),
             Page::Protection => protection(app),
             Page::Startup => startup::view(app),
@@ -551,6 +561,7 @@ pub fn view(app: &App) -> View<'_> {
             Page::Programs => programs::view(app),
             Page::Diagnostics => diagnostics(app),
             Page::Profiles => profiles(app),
+            Page::Caches => caches::diagnostic(app),
             Page::Maintenance => maintenance(app),
             Page::History => history(app),
         };
@@ -735,6 +746,10 @@ fn home(app: &App) -> View<'_> {
             .push(row![
                 tile("Stockage", "Explorez les dossiers volumineux et repérez les doublons.", Icon::Storage, TEAL, Page::Storage),
                 tile("Applications", "Comparez les versions et les tailles sur le disque.", Icon::Programs, BLUE, Page::Programs)
+            ].spacing(14))
+            .push(row![
+                tile("Caches", "Estimez l’espace occupé par les fichiers anciens.", Icon::Tool, TEAL, Page::Caches),
+                tile("Moniteur", "Mesurez et comparez la charge du PC.", Icon::Monitor, BLUE, Page::Monitor)
             ].spacing(14))
             .push(card(column![
                 label("À propos du diagnostic"),
@@ -1738,82 +1753,6 @@ fn maintenance(app: &App) -> View<'_> {
     if let Some(entry) = app.last.get(&Page::Maintenance) {
         body = body.push(report(entry));
     }
-    let mut clean=column![
-        label("Fichiers temporaires et caches"),
-        note("Au moins 7 jours · compte actuel. Fermez vos navigateurs. Sessions, cookies, identifiants, téléchargements et caches de shaders exclus."),
-        launch(app,"Estimer l’espace",Job::PreviewCleanup,false),
-    ].spacing(12);
-    if let Some(preview) = &app.cleanup {
-        let mut total_selected = 0u64;
-        let mut selected_count = 0;
-        if preview.count() > 0 {
-            clean = clean.push(
-                row![
-                    action(
-                        "Tout sélectionner",
-                        app.idle().then_some(Message::CleanupAll(true)),
-                        false
-                    ),
-                    action(
-                        "Tout désélectionner",
-                        app.idle().then_some(Message::CleanupAll(false)),
-                        false
-                    )
-                ]
-                .spacing(8),
-            );
-        }
-        for (i, (_, name)) in TARGETS.iter().enumerate() {
-            let stats = &preview.stats[i];
-            let (n, total) = preview.counts[i];
-            let enabled = app.cleanup_enabled[i];
-            if enabled {
-                total_selected = total_selected.saturating_add(total);
-                selected_count += n;
-            }
-            let toggle = checkbox(enabled)
-                .label(*name)
-                .text_size(14)
-                .on_toggle_maybe(
-                    (app.idle() && n > 0)
-                        .then_some(move |enabled| Message::CleanupTarget(i, enabled)),
-                );
-            clean = clean.push(
-                row![
-                    toggle,
-                    space::horizontal(),
-                    note(format!("Fichiers · {n}     {}", bytes(total)))
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
-            let profiles = if i == 0 {
-                String::new()
-            } else {
-                format!("{} profil(s) · ", stats.profiles)
-            };
-            let oldest = if n == 0 {
-                String::new()
-            } else {
-                format!(
-                    " · plus ancien : {} j · {} alloués",
-                    stats.oldest_days,
-                    bytes(stats.allocated)
-                )
-            };
-            clean = clean.push(note(format!(
-                "{profiles}{} récents · {} exclus{oldest}",
-                stats.recent, stats.excluded
-            )));
-        }
-        if preview.count() != 0 {
-            clean = clean.push(action(
-                format!("Nettoyer · {}", bytes(total_selected)),
-                (app.idle() && selected_count > 0).then_some(Message::RequestCleanup),
-                true,
-            ));
-        }
-    }
     let admin = |title: &'static str, task| launch(app, title, Job::Admin(task), false);
     let mut store=column![
         label("Composants Windows"),
@@ -1828,7 +1767,7 @@ fn maintenance(app: &App) -> View<'_> {
             AdminTask::CleanStore(preview),
         ));
     }
-    body.push(card(clean))
+    body.push(caches::summary(app))
         .push(card(store))
         .push(card(column![
             label("Intégrité de Windows"),note("DISM vérifie les composants Windows. SFC contrôle les fichiers système protégés."),
@@ -2053,17 +1992,21 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
             details = details
                 .push(badge("Suppression définitive", WARM))
                 .push(label(format!(
-                    "Fichiers · {}     {}",
+                    "Au moins {} jours · {} fichier(s) · {}",
+                    preview.age.days(),
                     preview.count(),
                     bytes(preview.size())
                 )));
-            for (i, (n, size)) in preview
-                .counts
-                .iter()
-                .enumerate()
-                .filter(|(_, pair)| pair.0 > 0)
-            {
-                details = details.push(note(format!("{} · {}  ({n})", TARGETS[i].1, bytes(*size))));
+            for (i, stats) in preview.stats.iter().enumerate() {
+                let totals = stats.totals(preview.age);
+                if totals.count > 0 {
+                    details = details.push(note(format!(
+                        "{} · {}  ({})",
+                        TARGETS[i].1,
+                        bytes(totals.bytes),
+                        totals.count
+                    )));
+                }
             }
             details=details.push(note("Les fichiers modifiés depuis l’estimation sont ignorés. Les autres seront supprimés sans passer par la corbeille."));
         }

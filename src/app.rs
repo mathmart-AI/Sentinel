@@ -19,6 +19,7 @@ pub enum Page {
     #[default]
     Home,
     Devices,
+    Monitor,
     Updates,
     Protection,
     Startup,
@@ -26,15 +27,23 @@ pub enum Page {
     Profiles,
     Storage,
     Programs,
+    Caches,
     Maintenance,
     History,
 }
 
 impl Page {
+    pub const CACHE_PAGE: Self = if crate::store::ENABLED {
+        Self::Caches
+    } else {
+        Self::Maintenance
+    };
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Home => "Vue d’ensemble",
             Self::Devices => "Matériel",
+            Self::Monitor => "Moniteur",
             Self::Updates => "Mises à jour",
             Self::Protection => "Sécurité",
             Self::Startup => "Démarrage",
@@ -42,6 +51,7 @@ impl Page {
             Self::Profiles => "Profils",
             Self::Storage => "Stockage",
             Self::Programs => "Applications",
+            Self::Caches => "Caches",
             Self::Maintenance => "Entretien",
             Self::History => "Historique",
         }
@@ -75,6 +85,7 @@ pub enum Message {
     AcceptAndInstall,
     Close,
     CleanupTarget(usize, bool),
+    CleanupAge(crate::cleanup::Age),
     CleanupAll(bool),
     RequestCleanup,
     Detail(Option<usize>),
@@ -90,6 +101,7 @@ pub enum Message {
     StartupFilter(crate::startup::Filter),
     StartupPage(usize),
     Storage(crate::storage::Message),
+    Monitor(crate::monitor::Event),
     Programs(crate::apps::Event),
     DiagnosticsMenu,
     Repair,
@@ -127,6 +139,7 @@ pub struct App {
     pub system_dark: bool,
     pub appearance_unsaved: bool,
     pub storage: crate::storage::Panel,
+    pub monitor: crate::monitor::Panel,
     pub programs: crate::apps::Panel,
     pub busy: Option<Job>,
     // Keep ownership of the operation separate from the page being viewed.
@@ -205,7 +218,10 @@ pub fn run() -> iced::Result {
             } else {
                 Subscription::batch([close, Subscription::run(catalog_timer)])
             };
-            if app.busy.is_some() {
+            if app.busy.is_some()
+                || app.monitor.recording()
+                || (app.show_monitor() && !app.monitor.paused)
+            {
                 Subscription::batch([close, Subscription::run(timer)])
             } else if app.held_count() > 0 {
                 Subscription::batch([close, Subscription::run(expiration_timer)])
@@ -799,8 +815,12 @@ impl App {
                     return Err("Aperçu obsolète.".into());
                 }
             }
+            Job::PreviewCleanup if self.page != Page::CACHE_PAGE => {
+                return Err("Ouvrez d’abord la page d’estimation des caches.".into());
+            }
             Job::Cleanup(preview)
-                if preview.count() == 0
+                if self.page != Page::Maintenance
+                    || preview.count() == 0
                     || self
                         .cleanup
                         .as_ref()
@@ -1143,12 +1163,33 @@ impl App {
         self.last.insert(destination, entry);
     }
 
+    fn show_monitor(&self) -> bool {
+        self.page == Page::Monitor
+            && self.confirmation.is_none()
+            && (self.busy.is_none()
+                || self.operation_page() != Page::Monitor
+                || self.busy == Some(Job::Connect))
+    }
+
     pub fn update(&mut self, msg: Message) -> Task<Message> {
+        let tick = matches!(msg, Message::Tick);
+        let task = self.handle(msg);
+        let visibility = self.monitor.show(self.show_monitor());
+        let poll = if tick {
+            self.monitor.tick()
+        } else {
+            Task::none()
+        };
+        Task::batch([task, visibility, poll])
+    }
+
+    fn handle(&mut self, msg: Message) -> Task<Message> {
         use Message::*;
         if crate::store::ENABLED && !crate::store::permits(&msg) {
             return self.reject(crate::store::READ_ONLY);
         }
         match msg {
+            Monitor(event) => return self.monitor.update(event),
             SystemDark(dark) => {
                 self.system_dark = dark;
                 return Task::none();
@@ -1295,6 +1336,7 @@ impl App {
             return Task::none();
         }
         if let Minimize = msg {
+            self.monitor.minimize();
             return window::oldest().and_then(|id| window::minimize(id, true));
         }
         if let Close = msg {
@@ -1484,9 +1526,19 @@ impl App {
                 }
                 return self.start(job);
             }
+            CleanupAge(age) => {
+                if let Some(preview) = &mut self.cleanup
+                    && preview.age != age
+                {
+                    preview.age = age;
+                    self.cleanup_enabled.fill(false);
+                }
+            }
             CleanupAll(enabled) => {
                 if let Some(preview) = &self.cleanup {
-                    self.cleanup_enabled = preview.counts.map(|(count, _)| enabled && count > 0);
+                    self.cleanup_enabled = std::array::from_fn(|i| {
+                        enabled && preview.stats[i].totals(preview.age).count > 0
+                    });
                 }
             }
             CleanupTarget(i, enabled) => {
@@ -1730,10 +1782,10 @@ impl App {
             }
             #[cfg(windows)]
             CatalogStatus(_) => (),
-            Appearance(_) | SystemDark(_) | Programs(_) | Storage(_) | StartupChecked(_)
-            | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize | Tick | Confirm
-            | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close | IncludeApps(_)
-            | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
+            Appearance(_) | SystemDark(_) | Programs(_) | Storage(_) | Monitor(_)
+            | StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize
+            | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close
+            | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
         }
         Task::none()
     }

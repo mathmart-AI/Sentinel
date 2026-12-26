@@ -59,6 +59,12 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
       - name: Tests natifs et rendu logiciel
         run: cargo test --locked
+      - name: Mesures natives du moniteur en lecture seule
+        run: |
+          $result = cargo test --locked windows::monitor::tests::live_monitor -- --exact --ignored --nocapture
+          $code = $LASTEXITCODE
+          $result | Write-Output
+          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) { throw 'Monitor test missing or failed' }
       - name: Inventaire et produit MSI témoin sur machine jetable
         timeout-minutes: 5
         env:
@@ -129,6 +135,13 @@ jobs:
       - name: Vérifier les archives, identifiants matériels et signatures Windows sans installer de pilote
         timeout-minutes: 12
         run: cargo test --release --locked windows::drivers::live_signed_drivers -- --exact --ignored --nocapture
+      - name: Mesurer le collecteur optimisé sur deux lectures des capteurs lents
+        timeout-minutes: 4
+        run: |
+          $result = cargo test --release --locked windows::monitor::tests::live_overhead -- --exact --ignored --nocapture --test-threads=1
+          $code = $LASTEXITCODE
+          $result | Write-Output
+          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) { throw 'Monitor measurement missing or failed' }
       - name: Installation, réinstallation et désinstallation sur machine jetable
         timeout-minutes: 4
         run: |
@@ -169,7 +182,7 @@ jobs:
           if (@(InstalledProcesses).Count -ne 0) { throw 'Silent setup opened the desktop' }
           $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
-      - name: Mise à jour intégrée depuis les versions 5.7, 5.8 et 5.9, relance et réduction de la fenêtre
+      - name: Mise à jour intégrée depuis les versions 5.7 à 6.0.1, relance et réduction de la fenêtre
         timeout-minutes: 8
         run: |
           $ErrorActionPreference = 'Stop'
@@ -187,9 +200,11 @@ jobs:
             @{ version = '5.8.0'; asset = '930423459'; hash = '88cf0e8958bcd2baa642d0746e37b6a3a561bf993006161022136868bc0abc8d' }
             @{ version = '5.9.0'; asset = '930507224'; hash = 'cbe6720a2e6d666698c7ac3d88dbe96ceb261486ac55c0a45443e4c604a43e0b' }
             @{ version = '6.0.0'; asset = '930625557'; hash = '4c87f668ec64956ecf0ad2dd76f3ee5f9a40186c2f02a0601e829e2ab6399343' }
+            @{ version = '6.0.1'; asset = '935435711'; hash = 'f91c8008d073f9320b7ce3e9dead23054927a16e4c37bd93196847bb1b97c48a' }
           )
           foreach ($previous in $versions) {
             $version = $previous.version
+            Write-Host "Testing upgrade from $version"
             if ((Test-Path $app) -or (Test-Path $key)) { throw 'Existing installation' }
             $old = Join-Path $env:RUNNER_TEMP "Sentinel-Setup-${version}-x64.exe"
             Invoke-WebRequest "https://api.github.com/repositories/1309076352/releases/assets/$($previous.asset)" -Headers @{ Accept = 'application/octet-stream' } -OutFile $old -MaximumRetryCount 2
@@ -200,6 +215,20 @@ jobs:
             $expected = $file.Name -replace '^Sentinel-Setup-|-x64\.exe$',''
             $initial = Start-Process $old -ArgumentList '/S' -Wait -PassThru
             if ($initial.ExitCode -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne $version) { throw "$version not installed" }
+            if ($version -eq '5.9.0') {
+              $before = (Get-FileHash $app).Hash
+              $held = [IO.File]::Open($app, 'Open', 'Read', 'Read')
+              try {
+                python installer/test_upgrade.py $file.FullName --expect-busy
+                if ($LASTEXITCODE) { throw 'Persistent lock check failed' }
+                if ((Get-FileHash $app).Hash -ne $before -or (Get-ItemProperty $key).DisplayVersion -ne $version) {
+                  throw 'The previous installation was changed despite a file lock'
+                }
+                Write-Host 'Verified: previous executable and version preserved'
+              } finally {
+                $held.Dispose()
+              }
+            }
             function InstalledProcesses {
               Get-Process -Name Sentinel -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }
             }
@@ -217,10 +246,26 @@ jobs:
               $update = Start-Process $file.FullName -ArgumentList '/SENTINELUPDATE' -PassThru
               Start-Sleep -Milliseconds 1200
               if ($update.HasExited -or $p.HasExited) { throw 'Update did not wait for the desktop' }
-              if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Window did not close' }
+              $held = $null
+              try {
+                if ($version -eq '5.9.0') {
+                  $held = [IO.File]::Open($app, 'Open', 'Read', 'Read')
+                }
+                if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Window did not close' }
+                if ($null -ne $held) {
+                  Start-Sleep -Milliseconds 2200
+                  if ($update.HasExited -or (Get-ItemProperty $key).DisplayVersion -ne $version) {
+                    throw 'Setup did not wait for the locked executable'
+                  }
+                  Write-Host 'Verified: waiting for file release after desktop exit'
+                }
+              } finally {
+                if ($null -ne $held) { $held.Dispose() }
+              }
               if ($p.ExitCode -ne 0) { throw 'Unexpected application exit' }
               if (-not $update.WaitForExit(45000)) {
-                Write-Host "Setup timeout: $($update.MainWindowTitle)"
+                Write-Host "Setup timeout upgrading from $version, installed version: $((Get-ItemProperty $key).DisplayVersion)"
+                python installer/test_upgrade.py $file.FullName --describe $update.Id
                 $update.Kill()
                 throw 'In-app update timed out'
               }

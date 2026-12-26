@@ -10,6 +10,7 @@ SetCompressor /SOLID lzma
 Var InAppUpdate
 Var WasInstalled
 Var Installed
+Var CloseChecks
 
 !define NAME "Sentinel Maintenance"
 !define APPKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SentinelMaintenance"
@@ -118,15 +119,31 @@ FunctionEnd
 
 Section "Sentinel"
   ${If} $InAppUpdate == 1
-    ; Allow the GUI and its authenticated worker to finish closing.
-    StrCpy $2 150
+    ; The GUI mutex may disappear before the last image mapping or reader.
+    ; Probe the existing file without truncating it. Never kill a process or
+    ; schedule a replacement on reboot; give both checks the same 15 s budget.
+    StrCpy $CloseChecks 150
     closing:
       System::Call 'kernel32::OpenMutexW(i 0x00100000, i 0, w "Local\SentinelMaintenance5-Desktop") p .r0'
-      StrCmp $0 0 closed
+      StrCmp $0 0 check_file
       System::Call 'kernel32::CloseHandle(p r0)'
+      Goto wait_for_close
+    check_file:
+      IfFileExists "$INSTDIR\Sentinel.exe" 0 closed
+      ; GENERIC_WRITE, FILE_SHARE_READ, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT
+      System::Call 'kernel32::CreateFileW(w "$INSTDIR\Sentinel.exe", i 0x40000000, i 1, p 0, i 3, i 0x00200000, p 0) p .r0'
+      IntCmp $0 -1 wait_for_close
+      System::Call 'kernel32::CloseHandle(p r0)'
+      Goto closed
+    wait_for_close:
+      StrCmp $CloseChecks 0 busy
       Sleep 100
-      IntOp $2 $2 - 1
-      IntCmp $2 0 closed closed closing
+      IntOp $CloseChecks $CloseChecks - 1
+      Goto closing
+    busy:
+      MessageBox MB_ICONSTOP "Sentinel est encore ouvert ou Windows refuse le remplacement du fichier. Fermez Sentinel puis réessayez. La version installée a été conservée." /SD IDOK
+      SetErrorLevel 1
+      Abort
     closed:
   ${EndIf}
   !insertmacro RequireClosed

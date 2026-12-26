@@ -95,6 +95,13 @@ def notices(target, destination=DIST):
         if not files and name in ("zune-core", "zune-jpeg") and "Apache-2.0" in package["license"]:
             label += " · Copyright (c) 2023, Zune contributors"
             files = [roots["wmi"] / "LICENSE-APACHE"]
+        # The lyon crates do not ship the workspace-level notice.
+        # https://github.com/nical/lyon/blob/main/LICENSE-APACHE
+        if (not files and name in ("lyon_geom", "lyon_path")
+                and package["license"] == "MIT OR Apache-2.0"
+                and package.get("repository") == "https://github.com/nical/lyon"):
+            label += " · Apache-2.0 · Copyright 2016 Nicolas Silva"
+            files = [roots["wmi"] / "LICENSE-APACHE"]
         if not files:
             missing.append(label)
         for path in files:

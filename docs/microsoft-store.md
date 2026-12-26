@@ -2,6 +2,10 @@
 
 **Préparation uniquement.** Aucun téléversement ni envoi automatique à Microsoft. L’édition GitHub complète (Setup/ZIP) et le diagnostic MSIX sont deux programmes distincts : ne pas soumettre le Setup à la place du MSIX, ne pas distribuer le MSIX non signé aux utilisateurs.
 
+## Branche 6.1 · ne pas modifier la soumission 6.0.1
+
+La branche de développement ajoute le [moniteur et ses essais A/B](moniteur.md) et [l’estimation des caches](nettoyage.md) en lecture seule. Pas de nouvelle capacité, d’élévation ou d’installation externe. Avant une éventuelle nouvelle soumission, adapter les captures, la notice de confidentialité et la description de `runFullTrust` aux mesures du PC et à la consultation **sur demande** des métadonnées de Temp et des caches HTTP locaux du compte. Le diagnostic ne conserve pas les chemins du relevé de caches. Essais et statistiques de caches restent en mémoire uniquement.
+
 ## Produit et propriétés
 
 Ouvrir le [produit MSIX et son identité dans Partner Center](https://partner.microsoft.com/fr-fr/dashboard/products/9NDD7XBRXPG6/identity), pas le brouillon Win32 EXE. Comparer les champs du [manifeste](../installer/store/AppxManifest.xml) avant toute soumission.
