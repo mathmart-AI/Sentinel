@@ -19,6 +19,154 @@ fn find(tree: &Tree, name: &str) -> usize {
 }
 
 #[test]
+fn game_libraries_use_only_the_chosen_inventory_and_keep_shared_data_separate() {
+    use super::games::Kind;
+    let (_temp, root) = fixture();
+    for (name, len) in [
+        ("Test/SteAmApps/COMMON/Exemple/assets.bin", 115_000),
+        ("Test/SteAmApps/COMMON/Steamworks Shared/outil.dll", 600),
+        ("Test/SteAmApps/downloading/en cours.bin", 800),
+        ("Jeux/Orbite/.egstore/info", 53_000),
+        ("Jeux/Exil/goggame-133.info", 15_000),
+        ("Jeux/Exil/goggame-200.info", 8),
+        ("Jeux/Printemps/Content/MICROSOFTGAME.Config", 300),
+        ("Jeux/Doute/.egstore/info", 500),
+        ("Jeux/Doute/goggame-1.info", 800),
+        ("Jeux/Inconnu/goggame-.info", 800),
+        ("Jeux/Inconnu/.egstore", 300),
+        ("Jeux/Inconnu/goggame-5x.info", 300),
+        ("Jeux/Autre/Niveau/.egstore/info", 1_000),
+        ("Jeux/fichier isolé", 2_000),
+    ] {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, vec![7; len]).unwrap();
+    }
+    let tree = measure(&root);
+    // Classification must still work when the source folder has since moved.
+    fs::rename(root.join("Jeux"), root.join("Autres jeux")).unwrap();
+    let view = tree
+        .games(find(&tree, "Jeux"), &Control::default())
+        .unwrap();
+    assert_eq!((view.known, view.total, view.items.len()), (3, 6, 6));
+    let mut measured = 0;
+    for (name, kind) in [
+        ("Orbite", Kind::Epic),
+        ("Exil", Kind::Gog),
+        ("Printemps", Kind::Xbox),
+        ("Doute", Kind::Mixed),
+        ("Inconnu", Kind::Unknown),
+        ("Autre", Kind::Unknown),
+    ] {
+        let index = find(&tree, name);
+        assert_eq!(
+            view.items.iter().find(|i| i.index == index).unwrap().kind,
+            kind
+        );
+        if kind.known() {
+            measured += tree.nodes[index].size.allocated;
+        }
+    }
+    assert_eq!(view.measured, measured);
+    assert!(
+        view.items
+            .windows(2)
+            .all(|pair| tree.nodes[pair[0].index].size.allocated
+                >= tree.nodes[pair[1].index].size.allocated)
+    );
+    for parent in ["Test", "SteAmApps", "COMMON"] {
+        let view = tree
+            .games(find(&tree, parent), &Control::default())
+            .unwrap();
+        assert_eq!(view.folder, find(&tree, "COMMON"));
+        assert_eq!((view.total, view.known), (2, 1));
+        assert!(view.items.iter().any(|i| i.kind == Kind::Steam));
+        assert!(view.items.iter().any(|i| i.kind == Kind::Shared));
+        assert_eq!(
+            view.measured,
+            tree.nodes[find(&tree, "Exemple")].size.allocated
+        );
+    }
+    let stop = Control::default();
+    stop.stop();
+    assert!(tree.games(0, &stop).is_err());
+}
+
+#[test]
+fn games_destination_estimate_excludes_source_and_incomplete_inventories() {
+    let (_temp, root) = fixture();
+    fs::create_dir(root.join("Bulle")).unwrap();
+    let mut tree = measure(&root);
+    tree.root = PathBuf::from(r"d:\Jeux");
+    let view = tree.games(0, &Control::default()).unwrap();
+    let item = &view.items[0];
+    let volumes = [
+        ("D:/", 900),
+        ("E:/", 380),
+        ("F:/", 625),
+        ("G:/", 500),
+        ("H:/", 1500),
+    ]
+    .map(|(name, free)| Volume {
+        root: name.into(),
+        free,
+        total: 1000,
+    });
+    assert!(item.space(&tree, &volumes).is_empty());
+    for (bytes, allocated) in [(500, 300), (400, 500)] {
+        tree.nodes[item.index].size = Counts {
+            bytes,
+            allocated,
+            files: 1,
+        };
+        assert_eq!(
+            item.space(&tree, &volumes),
+            [('E', Err(120)), ('F', Ok(125)), ('G', Ok(0))]
+        );
+    }
+    for flag in [
+        Skipped {
+            denied: 1,
+            ..Default::default()
+        },
+        Skipped {
+            aliases: 1,
+            ..Default::default()
+        },
+        Skipped {
+            cancelled: true,
+            ..Default::default()
+        },
+        Skipped {
+            excluded: 1,
+            ..Default::default()
+        },
+    ] {
+        tree.skipped = flag;
+        assert!(item.space(&tree, &volumes).is_empty());
+    }
+}
+
+#[test]
+fn games_exclude_links_and_use_the_measured_space_of_the_snapshot() {
+    let (_temp, root) = fixture();
+    let base = root.join("Bibliothèque");
+    for name in ["Bleu", "Vert"] {
+        fs::create_dir_all(base.join(name).join(".egstore")).unwrap();
+    }
+    fs::write(base.join("Bleu/jeu.bin"), vec![1; 8192]).unwrap();
+    fs::hard_link(base.join("Bleu/jeu.bin"), base.join("Vert/jeu.bin")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&root, base.join("Boucle")).unwrap();
+    let tree = measure(&base);
+    let view = tree.games(0, &Control::default()).unwrap();
+    assert_eq!((view.total, view.known), (2, 2));
+    assert_eq!(tree.skipped.aliases, 1);
+    assert_eq!(view.measured, tree.nodes[0].size.allocated);
+    assert_eq!(tree.nodes[0].size.files, 1);
+}
+
+#[test]
 fn nested_tree_sorted_allocated_and_hardlinks_count_once() {
     let (_temp, root) = fixture();
     fs::create_dir_all(root.join("Sous dossier/深い")).unwrap();
@@ -265,6 +413,118 @@ fn deliver(app: &mut crate::app::App, task: iced::Task<crate::app::Message>) {
             let _ = app.update(event);
         }
     }
+}
+
+#[test]
+fn games_ui_keeps_filters_on_details_and_drops_them_on_scan_or_folder_change() {
+    use crate::app::{App, Message as Event, Page};
+    use iced_test::Simulator;
+    let (_temp, root) = fixture();
+    for i in 0..15 {
+        let dir = root.join(format!("Pièce {i}"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("Données"), vec![1; (i + 1) * 1024]).unwrap();
+    }
+    let game = root.join("Orbite");
+    fs::create_dir_all(game.join(".egstore")).unwrap();
+    fs::write(game.join("Monde.bin"), vec![1; 32768]).unwrap();
+    fs::write(
+        game.join(
+            "longue description du dossier de capture de test pour deux écrans différents.log",
+        ),
+        b"",
+    )
+    .unwrap();
+    let mut tree = measure(&root);
+    tree.root = PathBuf::from(r"D:\Jeux");
+    tree.at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_750_000_000);
+    tree.elapsed = Duration::from_secs(2);
+    let mut app = App::default();
+    app.page = Page::Storage;
+    app.storage.input = tree.root.display().to_string();
+    app.storage.tree = Some(Arc::new(tree));
+    let click = |app: &App, name: &'static str| {
+        let mut sim = Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1150., 1400.),
+            app.view(),
+        );
+        sim.click(name).unwrap();
+        sim.into_messages().next().unwrap()
+    };
+    let task = app.update(click(&app, "Jeux"));
+    assert_eq!(app.storage.work, Some(Work::Games));
+    let _ = app.update(Event::Go(Page::Home));
+    deliver(&mut app, task);
+    assert_eq!(app.page, Page::Home);
+    let _ = app.update(Event::Go(Page::Storage));
+    assert_eq!(app.storage.rows(), 16);
+    let _ = app.update(Event::Storage(Message::Page(1)));
+    let _ = app.update(Event::Storage(Message::GamesQuery("EPIC".into())));
+    assert_eq!(app.storage.page, 0);
+    assert_eq!(app.storage.rows(), 1);
+    let _ = app.update(Event::Storage(Message::GamesQuery("piÈce".into())));
+    assert_eq!(app.storage.rows(), 15);
+    let _ = app.update(Event::Storage(Message::KnownGames(true)));
+    assert_eq!(app.storage.rows(), 0);
+    let _ = app.update(Event::Storage(Message::GamesQuery(String::new())));
+    assert_eq!(app.storage.rows(), 1);
+    let _ = app.update(Event::Storage(Message::GameDetails(usize::MAX)));
+    assert!(app.storage.game_details.is_none());
+    let _ = app.update(click(&app, "Orbite"));
+    assert!(app.storage.game_details.is_some());
+    app.storage.volumes = vec![
+        Volume {
+            root: r"D:\".into(),
+            total: 2048 << 30,
+            free: 500 << 30,
+        },
+        Volume {
+            root: r"E:\".into(),
+            total: 512 << 30,
+            free: 60 << 30,
+        },
+    ];
+    for (w, h) in [(880, 580), (1150, 900)] {
+        let mut sim = Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(w as f32, h as f32),
+            app.view(),
+        );
+        sim.find("Monde.bin").unwrap();
+        sim.find("E: 60,0 Go resteraient libres").unwrap();
+        sim.find("Explorer dans Sentinel").unwrap();
+        for absent in ["Déplacer…", "Corbeille…"] {
+            assert!(sim.find(absent).is_err());
+        }
+        for dark in [false, true] {
+            let frame = sim.snapshot(&crate::ui::palette::theme(dark)).unwrap();
+            if let Some(dir) = std::env::var_os("SENTINEL_UI_TEST_DIR") {
+                assert!(
+                    frame
+                        .matches_image(PathBuf::from(dir).join(format!("games-{w}-{dark}")))
+                        .unwrap()
+                );
+            }
+        }
+    }
+    let i = find(app.storage.tree.as_ref().unwrap(), "Orbite");
+    let _ = app.update(Event::Storage(Message::Select(i)));
+    assert!(app.storage.plan.is_none() && app.storage.selected.is_none());
+    let _ = app.update(click(&app, "Masquer"));
+    assert!(app.storage.game_details.is_none() && app.storage.known_games);
+    let _ = app.update(Event::Storage(Message::Visit(i)));
+    assert!(
+        app.storage.games.is_none() && app.storage.game_rows.is_empty() && !app.storage.known_games
+    );
+    let task = app.update(Event::Storage(Message::Tab(Tab::Games)));
+    deliver(&mut app, task);
+    assert_eq!(app.storage.rows(), 1);
+    let _ = app.update(Event::Storage(Message::Path(root.display().to_string())));
+    let task = app.update(Event::Storage(Message::Scan));
+    deliver(&mut app, task);
+    assert_eq!(app.storage.tab, Tab::Folders);
+    assert!(app.storage.games.is_none() && app.storage.game_rows.is_empty());
 }
 
 #[test]

@@ -10,6 +10,20 @@ Depuis la 5.7 ou la préversion 5.8.0-preview.1, choisissez **Mises à jour → 
 4. **Top 100** classe les fichiers du niveau choisi, sous-dossiers compris. Les trois filtres sont cumulables : extension (par exemple « iso »), taille minimale en Mo et nombre minimal de jours depuis la dernière modification. Laissez vide pour ne pas filtrer puis cliquez sur **Filtrer**.
 5. Pour **Évolution**, terminez deux analyses successives du même chemin et du même dossier physique. Le bilan indique les variations de taille des éléments de premier niveau, sous-dossiers compris. Seules les 100 plus grandes variations sont affichées. Les mesures restent en mémoire, sans journal des chemins. Un renommage peut apparaître comme une disparition et une apparition. Une mesure partielle peut fausser un écart.
 
+## En développement · bibliothèques de jeux
+
+Cette vue du [jalon Jeux](https://github.com/mathmart-AI/Sentinel/issues/5) ne fait pas partie de la 6.0.1 publiée. Elle n’installe rien et ne demande pas les droits administrateur.
+
+1. Dans **Stockage**, choisissez une bibliothèque contenant vos jeux, puis **Analyser**. Sur un disque déjà analysé, descendez dans le dossier voulu avant d’ouvrir **Jeux**. Aucun second parcours du disque : si les fichiers ont changé, relancez l’analyse.
+2. Les sous-dossiers sont triés par occupation sur disque, puis par taille logique. Recherchez un nom de dossier ou de lanceur. **Avec indice uniquement** masque les dossiers inconnus, partagés ou ambigus. Le total indiqué concerne les dossiers classés avec un indice unique, indépendamment du filtre.
+3. Cliquez sur un dossier pour voir pourquoi il a été classé, ses cinq plus gros éléments directs et, si possible, la place estimée sur les autres volumes. **Masquer** conserve la recherche. **Explorer dans Sentinel** revient à l’arborescence.
+
+Indices de structure (noms uniquement, sans ouvrir de manifestes) : [Steam](https://help.steampowered.com/en/faqs/view/4bd4-4528-6b2e-8327) sous `steamapps/common`, [Epic Games](https://dev.epicgames.com/docs/epic-games-store/store-presence/manage-artifacts) via le dossier `.egstore`, [GOG](https://docs.gog.com/sdk-dlc-discovery/) via `goggame-<numéro>.info` et [Microsoft/Xbox](https://learn.microsoft.com/en-us/gaming/gdk/docs/features/common/game-config/microsoftgameconfig-overview) via `MicrosoftGame.config` à la racine du jeu ou sous `Content`. Pour une bibliothèque Steam choisie, seul le contenu de `common` est classé, pas les téléchargements en cours ni les mods stockés ailleurs. Les dossiers d’outils reconnus sont séparés. Une démo, un dossier résiduel ou un contenu additionnel peut laisser un indice. Ce n’est ni une liste de licences ni une preuve d’installation.
+
+Le calcul sur les autres lettres de lecteur prend la plus grande des tailles logique et allouée. Il est masqué pour une analyse incomplète ou avec des liens ou éléments exclus. Les chiffres proviennent du dernier relevé des disques : utiliser **Actualiser**. Compression, système de fichiers, téléchargements et marge du lanceur peuvent modifier le besoin réel. Au-delà de 10 000 sous-dossiers, seuls les plus volumineux sont classés et le nombre écarté est indiqué.
+
+**Aucun déplacement ni lancement depuis Jeux.** Utilisez le gestionnaire de bibliothèque du lanceur concerné. Ni commandes de jeu, ni services, ni lecture de comptes. Le classement reste local, en mémoire, et est effacé à la nouvelle analyse ou au changement de dossier.
+
 ## Doublons
 
 Dans le dossier voulu, ouvrez **Doublons**, puis **Rechercher les doublons**. Seuls les fichiers non vides de même taille sont relus. Sentinel vérifie identité, date et taille, calcule une empreinte SHA-256 puis compare le contenu octet par octet. Les fichiers modifiés, liés ou occupés peuvent être écartés. Le résultat est limité à 500 groupes et 10 000 copies ; les dix premiers chemins par groupe sont affichés. L’estimation des copies n’est pas une promesse d’espace récupérable.

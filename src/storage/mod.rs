@@ -1,6 +1,7 @@
 //! Disk inventory is read-only. File actions require a separate frozen preview.
 mod actions;
 mod compare;
+mod games;
 mod panel;
 mod scan;
 #[cfg(test)]
@@ -8,6 +9,7 @@ mod tests;
 
 pub use actions::{Action, Plan};
 pub use compare::{Difference, Matches};
+pub use games::Library;
 pub use panel::{Message, PAGE_SIZE, Panel, Tab, Work};
 pub use scan::{Control, Progress, scan};
 

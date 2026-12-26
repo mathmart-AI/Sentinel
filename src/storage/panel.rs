@@ -10,6 +10,7 @@ pub enum Tab {
     Largest,
     Changes,
     Duplicates,
+    Games,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +19,7 @@ pub enum Work {
     Pick,
     Scan,
     Filter,
+    Games,
     Duplicates,
     Reveal,
     Prepare,
@@ -31,6 +33,7 @@ impl Work {
             Self::Pick => "Sélection du dossier",
             Self::Scan => "Analyse du stockage",
             Self::Filter => "Filtrage des fichiers",
+            Self::Games => "Classement des dossiers de jeux",
             Self::Duplicates => "Comparaison des fichiers",
             Self::Reveal => "Ouverture de l’emplacement",
             Self::Prepare => "Vérification du fichier",
@@ -39,7 +42,10 @@ impl Work {
     }
 
     pub fn stoppable(self) -> bool {
-        matches!(self, Self::Scan | Self::Duplicates | Self::Filter)
+        matches!(
+            self,
+            Self::Scan | Self::Duplicates | Self::Filter | Self::Games
+        )
     }
 }
 
@@ -63,6 +69,9 @@ pub enum Message {
     Extension(String),
     Minimum(String),
     Age(String),
+    GamesQuery(String),
+    KnownGames(bool),
+    GameDetails(usize),
     Apply,
     Compare,
     Progress(Progress),
@@ -75,6 +84,7 @@ pub enum Outcome {
     Picked(Option<PathBuf>),
     Scanned(Arc<Tree>, Option<Arc<Snapshot>>, Option<Arc<Difference>>),
     Largest(Vec<usize>),
+    Games(Arc<Library>),
     Compared(Arc<Matches>),
     Revealed,
     Prepared(Option<Plan>),
@@ -97,6 +107,11 @@ pub struct Panel {
     pub minimum: String,
     pub age: String,
     pub largest: Vec<usize>,
+    pub games: Option<Arc<Library>>,
+    pub games_query: String,
+    pub known_games: bool,
+    pub game_rows: Vec<usize>,
+    pub game_details: Option<usize>,
     pub filtered: bool,
     pub work: Option<Work>,
     pub progress: Progress,
@@ -181,6 +196,36 @@ impl Filter {
 pub const PAGE_SIZE: usize = 12;
 
 impl Panel {
+    fn reset_games(&mut self) {
+        self.games = None;
+        self.game_details = None;
+        self.games_query.clear();
+        self.known_games = false;
+        self.game_rows.clear();
+    }
+
+    fn filter_games(&mut self) {
+        self.game_details = None;
+        self.page = 0;
+        self.game_rows.clear();
+        if let (Some(tree), Some(library)) = (&self.tree, &self.games) {
+            let query = self.games_query.trim().to_lowercase();
+            for (row, item) in library.items.iter().enumerate() {
+                if (!self.known_games || item.kind.known())
+                    && (query.is_empty()
+                        || item.kind.label().to_lowercase().contains(&query)
+                        || tree.nodes[item.index]
+                            .name
+                            .to_string_lossy()
+                            .to_lowercase()
+                            .contains(&query))
+                {
+                    self.game_rows.push(row);
+                }
+            }
+        }
+    }
+
     pub fn running(&self) -> bool {
         self.work.is_some()
     }
@@ -203,6 +248,7 @@ impl Panel {
             Tab::Largest => self.largest.len(),
             Tab::Changes => self.changes.as_ref().map_or(0, |diff| diff.changes.len()),
             Tab::Duplicates => self.matches.as_ref().map_or(0, |m| m.groups.len()),
+            Tab::Games => self.game_rows.len(),
         }
     }
 
@@ -257,6 +303,7 @@ impl Panel {
             Ok(Outcome::Picked(None) | Outcome::Revealed) => (),
             Ok(Outcome::Prepared(plan)) => self.plan = plan,
             Ok(Outcome::Changed(result)) => {
+                self.reset_games();
                 self.result = Some(result);
                 self.tree = None;
                 self.changes = None;
@@ -268,6 +315,7 @@ impl Panel {
                 self.filtered = false;
             }
             Ok(Outcome::Scanned(tree, snapshot, changes)) => {
+                self.reset_games();
                 if snapshot.is_some() {
                     self.baseline = snapshot;
                 }
@@ -286,6 +334,11 @@ impl Panel {
                 self.page = 0;
                 self.selected = None;
             }
+            Ok(Outcome::Games(games)) if !self.control.cancelled() => {
+                self.games = Some(games);
+                self.filter_games();
+            }
+            Ok(Outcome::Games(_)) => self.error = Some("Classement interrompu.".into()),
             Ok(Outcome::Largest(files)) => {
                 self.largest = files;
                 self.filtered = !self.control.cancelled();
@@ -370,6 +423,7 @@ impl Panel {
                     .is_some_and(|t| t.nodes.get(i).is_some_and(|n| n.folder.is_some())) =>
             {
                 self.folder = i;
+                self.reset_games();
                 self.tab = self::Tab::Folders;
                 self.page = 0;
                 self.selected = None;
@@ -377,7 +431,10 @@ impl Panel {
                 self.matches = None;
                 self.largest.clear();
             }
-            Select(i) if self.tree.as_ref().is_some_and(|t| i < t.nodes.len()) => {
+            Select(i)
+                if self.tab != self::Tab::Games
+                    && self.tree.as_ref().is_some_and(|t| i < t.nodes.len()) =>
+            {
                 self.selected = (self.selected != Some(i)).then_some(i);
             }
             Reveal(i) if available && self.selected == Some(i) => {
@@ -387,7 +444,9 @@ impl Panel {
                     });
                 }
             }
-            Prepare(i, action) if available && self.selected == Some(i) => {
+            Prepare(i, action)
+                if available && self.tab != self::Tab::Games && self.selected == Some(i) =>
+            {
                 if let Some(tree) = self.tree.clone() {
                     return self.task(Work::Prepare, move |_, _| {
                         let destination = if action == Action::Move {
@@ -404,16 +463,48 @@ impl Panel {
                 }
             }
             Page(p) if p < self.rows().div_ceil(PAGE_SIZE) => {
+                self.game_details = None;
                 self.page = p;
                 self.selected = None;
             }
             Tab(tab) => {
+                self.game_details = None;
                 self.page = 0;
                 self.tab = tab;
                 self.selected = None;
                 if tab == self::Tab::Largest && !self.filtered {
                     return self.update(Apply, available);
                 }
+                if tab == self::Tab::Games
+                    && self.games.is_none()
+                    && available
+                    && let Some(tree) = self.tree.clone()
+                {
+                    return self.task(Work::Games, move |control, _| {
+                        tree.games(folder, control)
+                            .map(Arc::new)
+                            .map(Outcome::Games)
+                    });
+                }
+            }
+            GamesQuery(s) if self.tab == self::Tab::Games => {
+                self.games_query = s.chars().take(100).collect();
+                self.filter_games();
+            }
+            KnownGames(known) if self.tab == self::Tab::Games => {
+                self.known_games = known;
+                self.filter_games();
+            }
+            GameDetails(row)
+                if self.tab == self::Tab::Games
+                    && self
+                        .game_rows
+                        .iter()
+                        .skip(self.page * PAGE_SIZE)
+                        .take(PAGE_SIZE)
+                        .any(|&i| i == row) =>
+            {
+                self.game_details = (self.game_details != Some(row)).then_some(row);
             }
             Extension(s) => {
                 self.extension = s.chars().take(255).collect();
