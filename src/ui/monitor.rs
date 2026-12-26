@@ -37,6 +37,9 @@ pub(super) fn view(panel: &Panel) -> View<'_> {
     if panel.comparison.expanded {
         body = body.push(comparison(panel));
     }
+    if !panel.recording() {
+        body = body.push(super::frames::view(&panel.imports));
+    }
     if panel.charts.is_empty() {
         body = body.push(card(note(if panel.paused {
             "Historique vide. Reprenez la collecte pour afficher les courbes."

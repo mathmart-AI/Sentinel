@@ -54,7 +54,14 @@ pub fn permits(action: &Message) -> bool {
         | Open(Destination::Defender | Destination::Privacy | Destination::Support) => true,
         Monitor(event) => matches!(
             event,
-            crate::monitor::Event::Toggle
+            crate::monitor::Event::Frames(
+                crate::monitor::frames::Action::Toggle
+                    | crate::monitor::frames::Action::Pick(_)
+                    | crate::monitor::frames::Action::Select(..)
+                    | crate::monitor::frames::Action::Loaded(..)
+                    | crate::monitor::frames::Action::Cancel
+                    | crate::monitor::frames::Action::Clear
+            ) | crate::monitor::Event::Toggle
                 | crate::monitor::Event::Compare
                 | crate::monitor::Event::Begin
                 | crate::monitor::Event::CancelTrial

@@ -196,10 +196,20 @@ pub(crate) fn inspect(file: &File) -> io::Result<Info> {
 }
 
 pub fn pick() -> Result<Option<PathBuf>, String> {
-    picker(true)
+    picker(Choice::Folder)
 }
 
-pub(super) fn picker(folder: bool) -> Result<Option<PathBuf>, String> {
+pub(super) enum Choice {
+    Folder,
+    Program,
+    Capture,
+}
+
+pub fn pick_capture() -> Result<Option<PathBuf>, String> {
+    picker(Choice::Capture)
+}
+
+pub(super) fn picker(choice: Choice) -> Result<Option<PathBuf>, String> {
     let _com = Apartment::new(COINIT_APARTMENTTHREADED)?;
     // SAFETY: this worker owns an STA; objects drop before the apartment.
     unsafe {
@@ -208,7 +218,7 @@ pub(super) fn picker(folder: bool) -> Result<Option<PathBuf>, String> {
         picker
             .SetOptions(
                 picker.GetOptions().map_err(err)?
-                    | if folder {
+                    | if matches!(choice, Choice::Folder) {
                         FOS_PICKFOLDERS
                     } else {
                         FOS_FILEMUSTEXIST
@@ -221,12 +231,20 @@ pub(super) fn picker(folder: bool) -> Result<Option<PathBuf>, String> {
             )
             .map_err(err)?;
         picker
-            .SetTitle(if folder {
-                w!("Choisir un dossier local à analyser")
-            } else {
-                w!("Choisir une application portable (.exe) · aucun lancement")
+            .SetTitle(match choice {
+                Choice::Folder => w!("Choisir un dossier local à analyser"),
+                Choice::Program => w!("Choisir une application portable (.exe) · aucun lancement"),
+                Choice::Capture => w!("Choisir un CSV brut PresentMon · lecture locale uniquement"),
             })
             .map_err(err)?;
+        if matches!(choice, Choice::Capture) {
+            picker
+                .SetFileTypes(&[::windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC {
+                    pszName: w!("Captures PresentMon (*.csv)"),
+                    pszSpec: w!("*.csv"),
+                }])
+                .map_err(err)?;
+        }
         if let Err(e) = picker.Show(None) {
             if e.code() == ERROR_CANCELLED.to_hresult() {
                 return Ok(None);

@@ -419,7 +419,10 @@ pub fn collect(portables: &[PathBuf], notify: &dyn Fn(String)) -> Result<Invento
 }
 
 pub fn pick() -> Result<Option<Product>, String> {
-    storage::picker(false)?.as_deref().map(portable).transpose()
+    storage::picker(storage::Choice::Program)?
+        .as_deref()
+        .map(portable)
+        .transpose()
 }
 
 fn portable(path: &Path) -> Result<Product, String> {
