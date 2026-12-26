@@ -94,6 +94,8 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 
 ### 6.3 · Chronologie et restauration
 
+**Développement bureau uniquement** · [Relevés de température et d’activité des applications](docs/activite.md) en direct et sur une semaine, si activés.
+
 - Regrouper erreurs Windows, pilotes, mises à jour, profils et mesures de stockage dans une chronologie locale. Distinguer corrélation et cause confirmée.
 - Lister les actions réversibles avec sauvegarde disponible, aperçu et vérification après restauration. Expliquer les actions irréversibles.
 - Ajouter des diagnostics réseau en lecture seule et des indications d’état de prise en charge selon l’édition de Windows, la build et les informations disponibles sur les mises à jour étendues.

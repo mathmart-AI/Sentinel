@@ -228,10 +228,10 @@ pub fn run() -> iced::Result {
             };
             if app.busy.is_some()
                 || app.monitor.recording()
-                || (app.show_monitor() && !app.monitor.paused)
+                || (app.show_monitor() && (!app.monitor.paused || app.monitor.activity_open()))
             {
                 Subscription::batch([close, Subscription::run(timer)])
-            } else if app.held_count() > 0 {
+            } else if app.held_count() > 0 || app.monitor.background() {
                 Subscription::batch([close, Subscription::run(expiration_timer)])
             } else {
                 close
@@ -1234,6 +1234,8 @@ impl App {
         } else {
             Task::none()
         };
+        #[cfg(not(feature = "store"))]
+        let poll = Task::batch([poll, self.monitor.activity_tick(tick)]);
         Task::batch([task, visibility, poll])
     }
 
@@ -1434,6 +1436,10 @@ impl App {
                 return top();
             }
             self.storage.cancel();
+            #[cfg(not(feature = "store"))]
+            if let Some(task) = self.monitor.activity.close() {
+                return task;
+            }
             return iced::exit();
         }
         if self.busy.is_some() {
@@ -1464,6 +1470,8 @@ impl App {
                     self.close_after_game = false;
                     self.finish(Arc::unwrap_or_clone(result));
                     if quit {
+                        #[cfg(not(feature="store"))]
+                        if let Some(task) = self.monitor.activity.close() {return task;}
                         return iced::exit();
                     }
                     return if following { top() } else {Task::none()};

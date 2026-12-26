@@ -13,6 +13,8 @@ pub struct Sensors {
 
 #[derive(Clone, Debug)]
 pub enum Event {
+    #[cfg(not(feature = "store"))]
+    Activity(activity::Action),
     Frames(frames::Action),
     Compare,
     Begin,
@@ -28,6 +30,8 @@ pub enum Event {
 
 #[derive(Default)]
 pub struct Panel {
+    #[cfg(not(feature = "store"))]
+    pub activity: activity::Tracker,
     pub imports: frames::Imports,
     pub comparison: Comparison,
     pub charts: BTreeMap<Device, Chart>,
@@ -55,12 +59,38 @@ pub struct Panel {
 }
 
 impl Panel {
+    pub fn background(&self) -> bool {
+        #[cfg(not(feature = "store"))]
+        {
+            self.activity.enabled
+        }
+        #[cfg(feature = "store")]
+        {
+            false
+        }
+    }
+
+    #[cfg(not(feature = "store"))]
+    pub fn activity_tick(&mut self, tick: bool) -> Task<Message> {
+        self.activity.sync(self.open && !self.minimized, tick)
+    }
+
     pub fn recording(&self) -> bool {
         self.comparison.active.is_some()
     }
 
     pub fn running(&self) -> bool {
-        self.recording() || (self.open && !self.minimized && !self.paused)
+        self.recording() || (self.open && !self.minimized && !self.paused && !self.activity_open())
+    }
+    pub fn activity_open(&self) -> bool {
+        #[cfg(not(feature = "store"))]
+        {
+            self.activity.expanded
+        }
+        #[cfg(feature = "store")]
+        {
+            false
+        }
     }
 
     pub fn delayed(&self) -> bool {
@@ -133,7 +163,7 @@ impl Panel {
                 return self.collect();
             }
         }
-        if !self.open || self.paused {
+        if !self.open || (self.paused && !self.activity_open()) {
             return Task::none();
         }
         window::oldest()
@@ -150,6 +180,16 @@ impl Panel {
 
     pub fn update(&mut self, event: Event) -> Task<Message> {
         match event {
+            #[cfg(not(feature = "store"))]
+            Event::Activity(action) => {
+                let before = self.activity_open();
+                let task = self.activity.update(action, self.open);
+                if self.activity_open() != before && !self.recording() {
+                    self.interrupt();
+                    return Task::batch([task, self.collect()]);
+                }
+                return task;
+            }
             Event::Frames(action) => {
                 if matches!(action, frames::Action::Loaded(..)) || self.open {
                     return self.imports.update(action);

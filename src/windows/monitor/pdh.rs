@@ -213,7 +213,7 @@ fn reason(values: &Result<Values, Missing>) -> Missing {
     }
 }
 
-fn graphics_names() -> BTreeMap<u64, String> {
+pub(super) fn graphics_names() -> BTreeMap<u64, String> {
     let mut names = BTreeMap::new();
     if let Ok(factory) = unsafe { CreateDXGIFactory1::<IDXGIFactory1>() } {
         for index in 0..32 {

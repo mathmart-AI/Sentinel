@@ -1,3 +1,5 @@
+#[cfg(not(feature = "store"))]
+mod activity;
 mod caches;
 mod frames;
 mod monitor;
@@ -218,7 +220,7 @@ fn sidebar(app: &App) -> View<'_> {
         .spacing(12)
         .align_y(Center);
         if (app.busy.is_some() && app.operation_page() == page)
-            || (page == Page::Monitor && app.monitor.recording())
+            || (page == Page::Monitor && (app.monitor.recording() || app.monitor.background()))
             || (page == Page::Storage && app.storage.running())
             || (page == Page::Programs && app.programs.running())
         {

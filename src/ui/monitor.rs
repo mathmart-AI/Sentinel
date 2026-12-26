@@ -10,6 +10,18 @@ use iced::{
 use std::time::Instant;
 
 pub(super) fn view(panel: &Panel) -> View<'_> {
+    #[cfg(not(feature = "store"))]
+    if panel.activity.expanded && !panel.recording() {
+        return column![
+            text("Températures et applications")
+                .size(27)
+                .font(BOLD)
+                .style(INK.text()),
+            super::activity::view(&panel.activity),
+        ]
+        .spacing(12)
+        .into();
+    }
     let now = panel.now();
     let state = match panel.last {
         _ if panel.paused => badge("En pause", WARM),
@@ -34,6 +46,10 @@ pub(super) fn view(panel: &Panel) -> View<'_> {
         controls(panel)
     ]
     .spacing(14);
+    #[cfg(not(feature = "store"))]
+    if !panel.recording() {
+        body = body.push(super::activity::view(&panel.activity));
+    }
     if panel.comparison.expanded {
         body = body.push(comparison(panel));
     }
@@ -291,8 +307,8 @@ fn sensors(panel: &Panel, now: Instant) -> View<'_> {
     } else if panel.running() {
         rows = rows.push(note("Lecture des compteurs de fiabilité des disques…"));
     }
-    card(rows.push(note("Températures CPU et GPU, ventilateurs : pas de sonde native fiable. Une température de disque ne mesure pas celle du processeur."))
-        .push(note("Courbes en mémoire sur 15 minutes au maximum. Hors essai, la collecte s’arrête quand la vue est masquée.")))
+    card(rows.push(note("Une température de disque ne mesure pas celle du processeur."))
+        .push(note("Courbes en mémoire sur 15 minutes au maximum. Hors essai, les courbes s’arrêtent quand la vue est masquée.")))
 }
 
 fn component(chart: &crate::monitor::Chart, now: Instant, span: Span) -> View<'_> {
