@@ -6,6 +6,7 @@ const START: i64 = 1_800_000_000;
 fn processes(cpu: u64, io: u64) -> Snapshot {
     Snapshot {
         cores: 4,
+        engines: BTreeMap::new(),
         limited: false,
         processes: BTreeMap::from([
             (
@@ -79,6 +80,39 @@ fn groups_siblings_by_name_but_matches_each_process_by_creation_time() {
 }
 
 #[test]
+fn gpu_uses_the_busiest_engine_of_the_same_process_lifetimes() {
+    let before = processes(0, 0);
+    let mut next = processes(1, 1);
+    next.engines = BTreeMap::from([
+        (1, BTreeMap::from([((15, 0, 1), 30.), ((15, 0, 2), 42.)])),
+        (
+            2,
+            BTreeMap::from([((15, 0, 1), 36.), ((15, 1, 1), 44.), ((9, 0, 1), 55.)]),
+        ),
+        (3, BTreeMap::from([((15, 0, 1), f64::NAN)])),
+    ]);
+    let sample = next.compare(Some(&before), 5000);
+    assert_eq!(sample.apps["browser.exe"].gpu, Some(66.));
+    assert_eq!(sample.apps["game.exe"].gpu, None);
+    assert_eq!(next.compare(None, 5000).apps["browser.exe"].gpu, None);
+    let mut t = Tracker::default();
+    t.period = Period::Week;
+    t.summary.observe(&sample, START);
+    t.sort = Sort::Gpu;
+    assert_eq!(t.rows()[0].gpu_peak, Some(66.));
+    assert_eq!(t.rows()[0].gpu, Some(66.));
+    assert_eq!(t.rows()[1].gpu, None);
+    next.processes.remove(&ProcessId {
+        pid: 2,
+        created: 123456781,
+    });
+    assert_eq!(
+        next.compare(Some(&before), 5000).apps["browser.exe"].gpu,
+        Some(42.)
+    );
+}
+
+#[test]
 fn not_a_rate_until_two_compatible_samples_and_no_spike_after_sleep() {
     let a = processes(900_000_000, 1024);
     let b = processes(2, 0);
@@ -106,6 +140,7 @@ fn record(t: i64, ms: u64, cpu: f64, ram: u64, io: u64) -> Bucket {
         name: "jeu.exe".into(),
         instances: 1,
         cpu: Some(cpu),
+        gpu: None,
         ram: Some(ram),
         io: Some(io),
     };
@@ -152,7 +187,7 @@ fn eight_days_of_local_measurements_are_bounded_and_exclude_future_or_expired_re
     let mut history = Journal::default();
     for i in 0..=8 * 96 {
         let t = START + i * SLOT;
-        let _ = history.current(t);
+        let _ = history.current_at(t, t);
         history.buckets.insert(t, record(t, 30_000, 20., 128, 10));
     }
     let end = START + 8 * 86400;
@@ -171,7 +206,7 @@ fn eight_days_of_local_measurements_are_bounded_and_exclude_future_or_expired_re
         assert_eq!(view.heat[2].mean(), None);
         assert_eq!(view.apps["jeu.exe"].io, Some(n * 10));
     }
-    let _ = history.current(START);
+    let _ = history.current_at(START, START);
     assert_eq!(history.buckets.len(), 1);
     assert!(history.summary(START, Period::Day).apps.is_empty());
 }
@@ -222,10 +257,13 @@ fn disabled_history_stays_empty_and_stop_ignores_late_providers() {
     let _ = tracker.sync(true, false);
     tracker.loaded = true;
     let _ = tracker.update(Action::Toggle, true);
-    let _ = tracker.update(Action::Processes(0, Some(Arc::new(processes(0, 0)))), true);
+    let _ = tracker.update(
+        Action::Processes(panel::Capture::start(0), Some(Arc::new(processes(0, 0)))),
+        true,
+    );
     let _ = tracker.update(
         Action::Sensors(
-            0,
+            panel::Capture::start(0),
             Some(Temperatures {
                 cpu: Some(52.),
                 ..Default::default()
@@ -240,7 +278,10 @@ fn disabled_history_stays_empty_and_stop_ignores_late_providers() {
     let _ = tracker.sync(false, false);
     assert!(tracker.active());
     let _ = tracker.update(Action::Stop, true);
-    let _ = tracker.update(Action::Sensors(1, Some(Temperatures::default())), false);
+    let _ = tracker.update(
+        Action::Sensors(panel::Capture::start(1), Some(Temperatures::default())),
+        false,
+    );
     assert!(!tracker.active());
     assert!(!tracker.has_data());
     assert!(tracker.last_heat.is_none());

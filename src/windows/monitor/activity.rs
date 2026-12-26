@@ -83,7 +83,34 @@ fn process(pid: u32, buffer: &mut [u16]) -> Option<(ProcessId, Process)> {
     ))
 }
 
-pub fn processes() -> Option<Snapshot> {
+#[derive(Default)]
+pub(crate) struct Sampler {
+    gpu: Option<pdh::AppEngines>,
+    retry: Option<std::time::Instant>,
+}
+
+impl Sampler {
+    pub(crate) fn sample(&mut self) -> Option<Snapshot> {
+        let Some(mut data) = processes() else {
+            self.gpu = None;
+            return None;
+        };
+        if self.gpu.is_none() && self.retry.is_none_or(|t| t.elapsed().as_secs() >= 60) {
+            self.gpu = pdh::AppEngines::open();
+            self.retry = Some(std::time::Instant::now());
+        }
+        if self
+            .gpu
+            .as_mut()
+            .is_some_and(|q| q.read(&mut data).is_err())
+        {
+            self.gpu = None;
+        }
+        Some(data)
+    }
+}
+
+fn processes() -> Option<Snapshot> {
     let mut ids = vec![0u32; 8192];
     let capacity = size_of_val(ids.as_slice()) as u32;
     let mut used = 0;
@@ -213,7 +240,8 @@ pub fn temperatures() -> Temperatures {
 pub(super) fn live_counters() {
     let own = std::process::id();
     let before = std::time::Instant::now();
-    let snapshot = processes().expect("Account counters not accessible");
+    let mut sampler = Sampler::default();
+    let snapshot = sampler.sample().expect("Account counters not accessible");
     assert!(snapshot.cores > 0);
     assert!(
         snapshot
@@ -223,6 +251,29 @@ pub(super) fn live_counters() {
     );
     assert!(snapshot.processes.values().all(|p| valid_name(&p.name)));
     let capture = before.elapsed();
+    let name = snapshot
+        .processes
+        .iter()
+        .find(|(k, _)| k.pid == own)
+        .unwrap()
+        .1
+        .name
+        .to_lowercase();
+    // Two genuinely separate snapshots, read only. No process names in CI.
+    std::thread::sleep(std::time::Duration::from_millis(550));
+    let elapsed = before.elapsed().as_millis() as u64;
+    let second = sampler.sample().expect("Second sample not accessible");
+    let changes = second.compare(Some(&snapshot), elapsed);
+    let engines = changes
+        .apps
+        .values()
+        .filter_map(|row| row.gpu)
+        .collect::<Vec<_>>();
+    assert!(engines.iter().all(|n| (0.0..=100.0).contains(n)));
+    println!("Applications with GPU measurements: {}", engines.len());
+    let row = changes.apps.get(&name).expect("Witness not grouped");
+    assert!(row.cpu.is_some_and(|n| (0.0..=100.0).contains(&n)));
+    assert!(row.ram.is_some_and(|n| n > 0) && row.io.is_some());
     let t = temperatures();
     for temp in [t.cpu, t.gpu, t.disk].into_iter().flatten() {
         assert_eq!(valid(temp), Some(temp));

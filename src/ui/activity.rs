@@ -57,6 +57,7 @@ fn heat<'a>(
     history: Option<Heat>,
     values: &'a [[Option<f64>; 3]],
     series: usize,
+    selected: Option<usize>,
 ) -> View<'a> {
     let value = history.map_or(reading, |h| h.mean());
     let mut tile = column![
@@ -78,6 +79,18 @@ fn heat<'a>(
         } else {
             format!("Pic : {}\n{}", temp(Some(h.peak)), when(h.peak_at))
         }));
+        if h.count > 0 {
+            let active = selected == Some(series);
+            tile = tile.push(action(
+                if active {
+                    "Pic sélectionné"
+                } else {
+                    "Autour du pic"
+                },
+                Some(msg(Action::Peak((!active).then_some(series)))),
+                active,
+            ));
+        }
     }
     card(tile)
 }
@@ -114,10 +127,15 @@ fn app_row(item: &Row<'_>, live: bool, rank: usize) -> View<'static> {
         number(
             percent(item.cpu),
             item.cpu_peak.map(|p| percent(Some(p))),
-            100.
+            85.
         ),
-        number(size(item.ram), item.ram_peak.map(bytes), 118.),
-        number(io, None, 110.)
+        number(
+            percent(item.gpu),
+            item.gpu_peak.map(|p| percent(Some(p))),
+            85.
+        ),
+        number(size(item.ram), item.ram_peak.map(bytes), 102.),
+        number(io, None, 99.)
     ]
     .spacing(6)
     .align_y(Center)
@@ -128,15 +146,31 @@ fn ranking(t: &Tracker, live: bool) -> View<'_> {
     let mut bar = row![label("Classer par")].spacing(6).align_y(Center);
     for (sort, name) in [
         (Sort::Cpu, "CPU"),
+        (Sort::Gpu, "GPU"),
         (Sort::Ram, "RAM"),
         (Sort::Io, "Entrées/sorties"),
     ] {
         bar = bar.push(action(name, Some(msg(Action::Sort(sort))), sort == t.sort));
     }
-    let mut rows = column![bar].spacing(12);
+    let mut rows = column![].spacing(12);
+    let window = t.peak_window();
+    if let Some(b) = window {
+        rows = rows.push(label(format!(
+            "Applications du créneau du pic · {} → {}",
+            when(b.start), when(b.start + 900)
+        )))
+        .push(note(format!(
+            "Temps observé : {} sur 15 min. Une présence dans ce créneau ne prouve pas l’origine du pic.",
+            duration(b.elapsed_ms)
+        )))
+        .push(light("Toute la période", msg(Action::Peak(None))));
+    }
+    rows = rows.push(bar);
     let list = t.rows();
     if list.is_empty() {
-        let reason = if !live {
+        let reason = if window.is_some() {
+            "Pas de mesure des applications dans ce créneau."
+        } else if !live {
             "Aucune mesure sur cette période. Activez le suivi puis attendez deux relevés."
         } else if t.failed {
             "Lecture des applications impossible. Nouvelle tentative au prochain relevé."
@@ -148,13 +182,17 @@ fn ranking(t: &Tracker, live: bool) -> View<'_> {
     rows = rows.push(
         row![
             container(note("Application du compte")).width(Fill),
-            container(note(if live { "CPU" } else { "CPU moyen" })).width(100),
-            container(note(if live { "RAM" } else { "RAM moy." })).width(118),
-            container(note(if live { "E/S par s" } else { "E/S cumulées" })).width(110),
+            container(note(if live { "CPU" } else { "CPU moy." })).width(85),
+            container(note(if live { "GPU" } else { "GPU moy." })).width(85),
+            container(note(if live { "RAM" } else { "RAM moy." })).width(102),
+            container(note(if live { "E/S par s" } else { "E/S cumulées" })).width(99),
         ]
         .spacing(6),
     );
     let count = if t.show_all { 25 } else { 5 };
+    if t.sort == Sort::Gpu && list.iter().all(|r| r.gpu.is_none()) {
+        rows = rows.push(note("Aucun compteur GPU exploitable sur cette période. En direct, attendez deux relevés compatibles ou changez de tri."));
+    }
     for (i, item) in list.iter().take(count).enumerate() {
         rows = rows.push(app_row(item, live, i + 1));
     }
@@ -168,7 +206,7 @@ fn ranking(t: &Tracker, live: bool) -> View<'_> {
             msg(Action::ShowAll),
         ));
     }
-    if (live && t.live.limited) || (!live && t.summary.limited) {
+    if (live && t.live.limited) || (!live && window.unwrap_or(&t.summary).limited) {
         rows = rows.push(badge("Mesures partielles", WARM));
     }
     if live {
@@ -178,7 +216,7 @@ fn ranking(t: &Tracker, live: bool) -> View<'_> {
     } else {
         rows=rows.push(note("Moyennes sur le temps observé, périodes d’absence comprises. Pics sur un relevé. « Vu » estime la durée de présence, pas le temps passé devant l’application."));
     }
-    card(rows.push(note("Processus accessibles du compte regroupés par nom. RAM résidente, pages partagées possibles. Les E/S incluent fichiers, réseau et périphériques. Ce ne sont pas des watts.")))
+    card(rows.push(note("Processus du compte regroupés par nom. GPU : moteur le plus sollicité. RAM résidente, pages partagées possibles. Les E/S incluent fichiers, réseau et périphériques. Ce ne sont pas des watts.")))
 }
 
 pub(super) fn view(t: &Tracker) -> View<'_> {
@@ -262,13 +300,14 @@ pub(super) fn view(t: &Tracker) -> View<'_> {
             "Facultatif : conserver en local les noms des exécutables, températures et mesures pendant 7 jours, même fenêtre réduite. Arrêt à la fermeture de Sentinel."
         }));
     }
-    if live {
-        let utc = time::OffsetDateTime::now_utc().unix_timestamp();
-        let stale = t.last_sample.is_some_and(|s| utc - s > 45 || utc < s);
-        if stale {
-            controls = controls.push(note("Dernier relevé des applications périmé."));
-        }
-    } else {
+    let utc = time::OffsetDateTime::now_utc().unix_timestamp();
+    let stale = live
+        && t.last_sample
+            .is_some_and(|s| utc < s || utc.abs_diff(s) > 45);
+    let old_heat = live
+        && t.last_heat
+            .is_some_and(|s| utc < s || utc.abs_diff(s) > 120);
+    if !live {
         controls = controls.push(note(format!(
             "Temps observé : {} · tranches de 15 min · sans extrapolation pendant la veille.",
             duration(t.summary.elapsed_ms)
@@ -276,12 +315,18 @@ pub(super) fn view(t: &Tracker) -> View<'_> {
     }
     body = body.push(card(controls));
     let heat_at = t.last_heat.map(when).unwrap_or_else(|| "en attente".into());
-    let heat_title = if live {
+    let heat_title = if old_heat {
+        format!("Relevé périmé · {heat_at} · en attente des sondes")
+    } else if live {
         format!("Dernières températures · {heat_at}")
     } else {
         "Températures moyennes et pics".into()
     };
-    let values = t.temperatures;
+    let values = if old_heat {
+        Default::default()
+    } else {
+        t.temperatures
+    };
     let h = t.summary.heat;
     body = body.push(label(heat_title)).push(
         row![
@@ -290,21 +335,32 @@ pub(super) fn view(t: &Tracker) -> View<'_> {
                 values.cpu,
                 (!live).then_some(h[0]),
                 &t.trend,
-                0
+                0,
+                t.peak
             ),
             heat(
                 "Carte graphique",
                 values.gpu,
                 (!live).then_some(h[1]),
                 &t.trend,
-                1
+                1,
+                t.peak
             ),
-            heat("Disques", values.disk, (!live).then_some(h[2]), &t.trend, 2)
+            heat(
+                "Disques",
+                values.disk,
+                (!live).then_some(h[2]),
+                &t.trend,
+                2,
+                t.peak
+            )
         ]
         .spacing(8),
     );
     body.push(note("Sonde la plus chaude par catégorie, une fois par minute. CPU : sonde compatible LibreHardwareMonitor ou OpenHardwareMonitor. GPU et disques : selon le pilote."))
-    .push(ranking(t,live)).into()
+    .push(if stale {
+        card(note("Dernier classement périmé. En attente de nouvelles mesures des applications."))
+    } else { ranking(t,live) }).into()
 }
 
 use iced::{

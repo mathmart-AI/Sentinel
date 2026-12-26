@@ -24,6 +24,67 @@ fn valid(code: u32) -> Result<(), Missing> {
 }
 
 type Raw = BTreeMap<String, PDH_RAW_COUNTER>;
+
+/// One small query per activity worker. Unlike the dashboard, this does not
+/// subscribe to disks or video memory during a background session.
+#[cfg(not(feature = "store"))]
+pub(super) struct AppEngines(PDH_HQUERY, Counter);
+
+#[cfg(not(feature = "store"))]
+impl Drop for AppEngines {
+    fn drop(&mut self) {
+        // SAFETY: this worker owns the only open query and its counter.
+        unsafe {
+            PdhCloseQuery(self.0);
+        }
+    }
+}
+
+#[cfg(not(feature = "store"))]
+impl AppEngines {
+    pub(super) fn open() -> Option<Self> {
+        let mut handle = PDH_HQUERY::default();
+        if unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &mut handle) } != 0 {
+            return None;
+        }
+        let query = Self(
+            handle,
+            Counter::new(handle, w!(r"\GPU Engine(*)\Utilization Percentage")),
+        );
+        query.1.handle.ok()?;
+        Some(query)
+    }
+
+    pub(super) fn read(&mut self, data: &mut monitor::activity::Snapshot) -> Result<(), Missing> {
+        let status = unsafe { PdhCollectQueryData(self.0) };
+        if status != 0 {
+            return Err(error(status));
+        }
+        let allowed: std::collections::BTreeSet<_> = data.processes.keys().map(|k| k.pid).collect();
+        for (name, value) in self.1.values(true, true)? {
+            let Some(pid) = name
+                .strip_prefix("pid_")
+                .and_then(|s| s.split_once('_'))
+                .and_then(|(p, _)| p.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            if allowed.contains(&pid)
+                && let (Some(((luid, physical), Some(engine))), Ok(load)) =
+                    (monitor::adapter(&name), value)
+            {
+                let entry = data
+                    .engines
+                    .entry(pid)
+                    .or_default()
+                    .entry((luid, physical, engine))
+                    .or_default();
+                *entry = (*entry + load).min(100.);
+            }
+        }
+        Ok(())
+    }
+}
 type Values = BTreeMap<String, Value>;
 
 fn raw(counter: PDH_HCOUNTER) -> Result<Raw, Missing> {

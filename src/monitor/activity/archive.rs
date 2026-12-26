@@ -76,6 +76,9 @@ fn sane(b: &Bucket) -> bool {
                 && key == &a.name.to_lowercase()
                 && a.ram_ms <= ms
                 && a.cpu_ms <= ms
+                && a.gpu_ms <= ms
+                && (0.0..=100.0).contains(&a.gpu_peak)
+                && (0.0..=a.gpu_peak * a.gpu_ms as f64 + 0.001).contains(&a.gpu_area)
                 && (0.0..=100.0).contains(&a.cpu_peak)
                 && (0.0..=a.cpu_peak * a.cpu_ms as f64 + 0.001).contains(&a.cpu_area)
                 && (0.0..=a.ram_peak as f64 * a.ram_ms as f64 * 1.00001).contains(&a.ram_area)

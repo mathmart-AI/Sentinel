@@ -46,6 +46,7 @@ impl Period {
 pub enum Sort {
     #[default]
     Cpu,
+    Gpu,
     Ram,
     Io,
 }
@@ -69,6 +70,9 @@ pub struct Snapshot {
     pub processes: BTreeMap<ProcessId, Process>,
     pub cores: u32,
     pub limited: bool,
+    // Utilization over the preceding interval, keyed by process and physical
+    // GPU engine. Only values for the same process lifetime can be attributed.
+    pub engines: BTreeMap<u32, BTreeMap<(u64, u32, u32), f64>>,
 }
 
 pub fn valid_name(name: &str) -> bool {
@@ -85,6 +89,7 @@ pub struct Reading {
     pub name: String,
     pub instances: usize,
     pub cpu: Option<f64>,
+    pub gpu: Option<f64>,
     pub ram: Option<u64>,
     pub io: Option<u64>,
 }
@@ -110,13 +115,14 @@ impl Snapshot {
             limited: self.limited,
             ..Default::default()
         };
+        let mut engines = BTreeMap::new();
         for (id, current) in &self.processes {
             if !valid_name(&current.name) {
                 sample.limited = true;
                 continue;
             }
             let key = current.name.to_lowercase();
-            let entry = sample.apps.entry(key).or_insert_with(|| Reading {
+            let entry = sample.apps.entry(key.clone()).or_insert_with(|| Reading {
                 name: current.name.clone(),
                 ..Default::default()
             });
@@ -133,6 +139,15 @@ impl Snapshot {
             else {
                 continue;
             };
+            if let Some(loads) = self.engines.get(&id.pid) {
+                for (&engine, &value) in loads {
+                    if value.is_finite() && value >= 0. {
+                        let sum = engines.entry((key.clone(), engine)).or_insert(0.0_f64);
+                        *sum = (*sum + value).min(100.);
+                        entry.gpu = Some(entry.gpu.unwrap_or_default().max(*sum));
+                    }
+                }
+            }
             if let Some(ticks) = current.cpu_ticks.checked_sub(old.cpu_ticks) {
                 let capacity = elapsed_ms as f64 * 10_000.0 * self.cores as f64;
                 let busy = ticks as f64 * 100.0 / capacity;
@@ -205,6 +220,12 @@ pub struct Totals {
     pub cpu_ms: u64,
     pub cpu_area: f64,
     pub cpu_peak: f64,
+    #[serde(default)]
+    pub gpu_ms: u64,
+    #[serde(default)]
+    pub gpu_area: f64,
+    #[serde(default)]
+    pub gpu_peak: f64,
     pub ram_ms: u64,
     pub ram_area: f64,
     pub ram_peak: u64,
@@ -217,6 +238,11 @@ impl Totals {
             self.cpu_ms += ms;
             self.cpu_area += cpu * ms as f64;
             self.cpu_peak = self.cpu_peak.max(cpu);
+        }
+        if let Some(gpu) = r.gpu {
+            self.gpu_ms += ms;
+            self.gpu_area += gpu * ms as f64;
+            self.gpu_peak = self.gpu_peak.max(gpu);
         }
         if let Some(ram) = r.ram {
             self.ram_ms += ms;
@@ -232,6 +258,9 @@ impl Totals {
         self.cpu_ms += other.cpu_ms;
         self.cpu_area += other.cpu_area;
         self.cpu_peak = self.cpu_peak.max(other.cpu_peak);
+        self.gpu_ms += other.gpu_ms;
+        self.gpu_area += other.gpu_area;
+        self.gpu_peak = self.gpu_peak.max(other.gpu_peak);
         self.ram_ms += other.ram_ms;
         self.ram_area += other.ram_area;
         self.ram_peak = self.ram_peak.max(other.ram_peak);
@@ -332,11 +361,13 @@ impl Journal {
         self.buckets
             .retain(|start, b| *start > now - WEEK && b.last <= now);
     }
-    fn current(&mut self, now: i64) -> &mut Bucket {
+    // Providers complete out of order. Prune at receipt, not at sample time:
+    // an older WMI reading must not evict newer application counters.
+    fn current_at(&mut self, captured: i64, now: i64) -> &mut Bucket {
         self.prune(now);
         self.buckets
-            .entry(slot(now))
-            .or_insert_with(|| Bucket::new(now))
+            .entry(slot(captured))
+            .or_insert_with(|| Bucket::new(captured))
     }
     pub fn summary(&self, now: i64, period: Period) -> Bucket {
         let mut result = Bucket {
@@ -380,6 +411,8 @@ pub struct Row<'a> {
     pub name: &'a str,
     pub instances: usize,
     pub cpu: Option<f64>,
+    pub gpu: Option<f64>,
+    pub gpu_peak: Option<f64>,
     pub ram: Option<u64>,
     pub io: Option<u64>,
     pub cpu_peak: Option<f64>,
@@ -391,6 +424,7 @@ impl Row<'_> {
     fn value(&self, sort: Sort) -> f64 {
         match sort {
             Sort::Cpu => self.cpu.unwrap_or(-1.),
+            Sort::Gpu => self.gpu.unwrap_or(-1.),
             Sort::Ram => self.ram.map_or(-1., |v| v as f64),
             Sort::Io => self.io.map_or(-1., |v| v as f64),
         }
@@ -407,6 +441,8 @@ impl Tracker {
                     name: &r.name,
                     instances: r.instances,
                     cpu: r.cpu,
+                    gpu: r.gpu,
+                    gpu_peak: None,
                     ram: r.ram,
                     io: r
                         .io
@@ -418,19 +454,22 @@ impl Tracker {
                 })
                 .collect()
         } else {
-            let ms = self.summary.elapsed_ms as f64;
-            self.summary
+            let bucket = self.peak_window().unwrap_or(&self.summary);
+            let ms = bucket.elapsed_ms as f64;
+            bucket
                 .apps
                 .values()
                 .map(|r| Row {
                     name: &r.name,
                     instances: 0,
                     cpu: (r.cpu_ms > 0 && ms > 0.).then(|| r.cpu_area / ms),
+                    gpu: (r.gpu_ms > 0 && ms > 0.).then(|| r.gpu_area / ms),
+                    gpu_peak: (r.gpu_ms > 0).then_some(r.gpu_peak),
                     ram: (r.ram_ms > 0 && ms > 0.).then(|| (r.ram_area / ms).round() as u64),
                     io: r.io,
                     cpu_peak: (r.cpu_ms > 0).then_some(r.cpu_peak),
                     ram_peak: (r.ram_ms > 0).then_some(r.ram_peak),
-                    seen_ms: r.cpu_ms.max(r.ram_ms),
+                    seen_ms: r.cpu_ms.max(r.ram_ms).max(r.gpu_ms),
                 })
                 .collect()
         };

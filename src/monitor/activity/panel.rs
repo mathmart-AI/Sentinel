@@ -7,6 +7,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Instant};
 pub enum Action {
     Toggle,
     Period(Period),
+    Peak(Option<usize>),
     Sort(Sort),
     ShowAll,
     Start,
@@ -17,14 +18,41 @@ pub enum Action {
     Loaded(Option<Arc<archive::Loaded>>),
     Saved(bool),
     Cleared(bool),
-    Processes(u64, Option<Arc<Snapshot>>),
-    Sensors(u64, Option<Temperatures>),
+    Processes(Capture, Option<Arc<Snapshot>>),
+    Sensors(Capture, Option<Temperatures>),
+}
+
+// Timestamp at request, not when iced drains its message queue. Discard
+// delayed results (e.g. WMI held through sleep) instead of dating them anew.
+#[derive(Clone, Copy, Debug)]
+pub struct Capture {
+    generation: u64,
+    at: Instant,
+    utc: i64,
+}
+
+impl Capture {
+    pub(super) fn start(generation: u64) -> Self {
+        Self {
+            generation,
+            at: Instant::now(),
+            utc: now(),
+        }
+    }
+
+    fn fresh(self, generation: u64, utc: i64, max_age: u64) -> bool {
+        self.generation == generation
+            && utc >= self.utc
+            && utc.abs_diff(self.utc) <= max_age
+            && self.at.elapsed().as_secs() <= max_age
+    }
 }
 
 #[derive(Default)]
 pub struct Tracker {
     pub expanded: bool,
     pub period: Period,
+    pub peak: Option<usize>,
     pub sort: Sort,
     pub show_all: bool,
     pub enabled: bool,
@@ -54,6 +82,8 @@ pub struct Tracker {
     last_write: Option<Instant>,
     closing: bool,
     last_slot: Option<i64>,
+    #[cfg(all(windows, not(test)))]
+    worker: Option<std::sync::mpsc::SyncSender<oneshot::Sender<Option<Snapshot>>>>,
 }
 
 fn message(action: Action) -> Message {
@@ -95,10 +125,21 @@ impl Tracker {
     pub fn has_data(&self) -> bool {
         self.incomplete || !self.journal.buckets.is_empty()
     }
+    pub fn peak_window(&self) -> Option<&Bucket> {
+        let h = self.summary.heat.get(self.peak?)?;
+        if self.period == Period::Now || h.count == 0 {
+            return None;
+        }
+        self.journal.buckets.get(&slot(h.peak_at))
+    }
     pub fn ready(&self) -> bool {
         self.loaded && !self.loading && !self.clearing && !self.closing
     }
     fn reset(&mut self) {
+        #[cfg(all(windows, not(test)))]
+        {
+            self.worker = None;
+        }
         self.generation = self.generation.wrapping_add(1);
         self.baseline = None;
         self.last_apps_request = None;
@@ -140,14 +181,17 @@ impl Tracker {
         if self.expanded && self.visible {
             self.summary = self.journal.summary(utc, self.period);
             self.trend = self.journal.trend(utc, self.period);
+            if self.peak_window().is_none() {
+                self.peak = None;
+            }
         }
     }
-    fn record(&mut self, utc: i64) {
-        self.dirty.insert(slot(utc));
+    fn record_at(&mut self, captured: i64, utc: i64) {
+        self.dirty.insert(slot(captured));
         self.refresh(utc);
     }
 
-    fn sample(&mut self, data: Option<Arc<Snapshot>>, at: Instant, utc: i64) {
+    fn sample(&mut self, data: Option<Arc<Snapshot>>, at: Instant, utc: i64, received: i64) {
         self.last_sample = Some(utc);
         self.failed = data.is_none();
         let Some(next) = data else {
@@ -174,8 +218,45 @@ impl Tracker {
         self.live = next.compare(self.baseline.as_ref().map(|(_, _, s)| s.as_ref()), duration);
         self.baseline = Some((at, utc, next));
         if self.enabled && self.live.elapsed_ms > 0 {
-            self.journal.current(utc).observe(&self.live, utc);
-            self.record(utc);
+            self.journal
+                .current_at(utc, received)
+                .observe(&self.live, utc);
+            self.record_at(utc, received);
+        }
+    }
+
+    #[cfg(all(windows, not(test)))]
+    fn processes(&mut self, id: Capture) -> Task<Message> {
+        if self.worker.is_none() {
+            let (send, receive) =
+                std::sync::mpsc::sync_channel::<oneshot::Sender<Option<Snapshot>>>(1);
+            if std::thread::Builder::new()
+                .name("sentinel-apps".into())
+                .spawn(move || {
+                    let mut sampler = crate::windows::monitor::activity::Sampler::default();
+                    for request in receive {
+                        if request.send(sampler.sample()).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .is_ok()
+            {
+                self.worker = Some(send);
+            }
+        }
+        let (send, receive) = oneshot::channel();
+        if self
+            .worker
+            .as_ref()
+            .is_some_and(|w| w.try_send(send).is_ok())
+        {
+            Task::perform(receive, move |r| {
+                message(Action::Processes(id, r.ok().flatten().map(Arc::new)))
+            })
+        } else {
+            self.worker = None;
+            Task::done(message(Action::Processes(id, None)))
         }
     }
 
@@ -188,18 +269,15 @@ impl Tracker {
         {
             use crate::windows::monitor::activity;
             let seconds = if self.visible && self.expanded { 5 } else { 30 };
-            let id = self.generation;
             if !self.reading_apps
                 && self
                     .last_apps_request
                     .is_none_or(|t| t.elapsed().as_secs() >= seconds)
             {
                 self.reading_apps = true;
-                self.last_apps_request = Some(Instant::now());
-                tasks.push(run(
-                    || activity::processes().map(Arc::new),
-                    move |x| Action::Processes(id, x),
-                ));
+                let id = Capture::start(self.generation);
+                self.last_apps_request = Some(id.at);
+                tasks.push(self.processes(id));
             }
 
             if !self.reading_heat
@@ -208,7 +286,8 @@ impl Tracker {
                     .is_none_or(|t| t.elapsed().as_secs() >= 60)
             {
                 self.reading_heat = true;
-                self.last_heat_request = Some(Instant::now());
+                let id = Capture::start(self.generation);
+                self.last_heat_request = Some(id.at);
                 tasks.push(run(
                     || Some(activity::temperatures()),
                     move |x| Action::Sensors(id, x),
@@ -304,20 +383,22 @@ impl Tracker {
             }
             Processes(id, data) => {
                 self.reading_apps = false;
-                if id == self.generation && self.active() {
-                    self.sample(data, Instant::now(), utc);
+                if self.active() && id.fresh(self.generation, utc, 15) {
+                    self.sample(data, id.at, id.utc, utc);
+                } else {
+                    self.baseline = None;
                 }
             }
             Sensors(id, data) => {
                 self.reading_heat = false;
-                if id == self.generation && self.active() {
-                    self.last_heat = Some(utc);
+                if self.active() && id.fresh(self.generation, utc, 45) {
+                    self.last_heat = Some(id.utc);
                     self.temperatures = data.unwrap_or_default();
                     if self.enabled {
                         self.journal
-                            .current(utc)
-                            .temperatures(self.temperatures, utc);
-                        self.record(utc);
+                            .current_at(id.utc, utc)
+                            .temperatures(self.temperatures, id.utc);
+                        self.record_at(id.utc, utc);
                     }
                 }
             }
@@ -348,7 +429,14 @@ impl Tracker {
             _ if !self.expanded => {}
             Period(period) => {
                 self.period = period;
+                self.peak = None;
                 self.refresh(utc);
+            }
+            Peak(index) => {
+                self.peak = index;
+                if self.peak_window().is_none() {
+                    self.peak = None;
+                }
             }
             Sort(sort) => self.sort = sort,
             ShowAll => self.show_all = !self.show_all,
@@ -399,13 +487,23 @@ mod tests {
             ..Default::default()
         };
         let start = Instant::now();
-        t.sample(counters(), start, BASE);
-        t.sample(counters(), start + Duration::from_secs(30), BASE + 30);
+        t.sample(counters(), start, BASE, BASE);
+        t.sample(
+            counters(),
+            start + Duration::from_secs(30),
+            BASE + 30,
+            BASE + 30,
+        );
         assert_eq!(
             t.journal.summary(BASE + 30, Period::Hour).elapsed_ms,
             30_000
         );
-        t.sample(counters(), start + Duration::from_secs(60), BASE + 300);
+        t.sample(
+            counters(),
+            start + Duration::from_secs(60),
+            BASE + 300,
+            BASE + 300,
+        );
         assert_eq!(t.live.elapsed_ms, 0);
         // No real native provider, disk or I/O operation required to verify gating.
         t.saving = true;
@@ -417,6 +515,93 @@ mod tests {
         let _ = t.update(Action::Saved(true), false);
         assert!(!t.saving && !t.closing);
         assert!(t.close().is_none());
+    }
+
+    #[test]
+    fn late_or_future_counters_and_superseded_requests_do_not_fill_gaps() {
+        let mut t = Tracker {
+            enabled: true,
+            ..Default::default()
+        };
+        let mut stalled = Capture::start(t.generation);
+        stalled.utc -= 120;
+        let _ = t.update(Action::Processes(stalled, counters()), false);
+        let _ = t.update(
+            Action::Sensors(stalled, Some(Temperatures::default())),
+            false,
+        );
+        assert!(t.baseline.is_none() && t.last_heat.is_none() && !t.has_data());
+        let reference = Capture::start(t.generation);
+        assert!(!reference.fresh(t.generation, reference.utc - 1, 45));
+        assert!(!reference.fresh(t.generation, reference.utc + 46, 45));
+        assert!(reference.fresh(t.generation, reference.utc + 1, 45));
+        t.reset();
+        let _ = t.update(Action::Processes(reference, counters()), false);
+        assert!(t.last_sample.is_none());
+    }
+
+    #[test]
+    fn a_slow_sensor_cannot_discard_a_process_sample_from_the_next_quarter() {
+        let mut log = Journal::default();
+        log.current_at(BASE + 6, BASE + 7).elapsed_ms = 5000;
+        log.current_at(BASE - 1, BASE + 8).temperatures(
+            Temperatures {
+                cpu: Some(51.),
+                ..Default::default()
+            },
+            BASE - 1,
+        );
+        let hour = log.summary(BASE + 9, Period::Hour);
+        assert_eq!(hour.elapsed_ms, 5000);
+        assert_eq!(hour.heat[0].peak_at, BASE - 1);
+        assert_eq!(log.buckets.len(), 2);
+    }
+
+    #[test]
+    fn peak_filters_only_the_relevant_quarter_and_resets_on_period_change() {
+        let utc = now();
+        let mut t = Tracker {
+            expanded: true,
+            visible: true,
+            period: Period::Day,
+            ..Default::default()
+        };
+        for (n, temp, ms) in [(0, 52., 2000), (1, 76., 3000)] {
+            let captured = utc - n * SLOT;
+            let bucket = t.journal.current_at(captured, utc);
+            bucket.temperatures(
+                Temperatures {
+                    cpu: Some(temp),
+                    ..Default::default()
+                },
+                captured,
+            );
+            bucket.observe(
+                &Sample {
+                    apps: BTreeMap::from([(
+                        "game.exe".into(),
+                        Reading {
+                            name: "game.exe".into(),
+                            cpu: Some(temp),
+                            ..Default::default()
+                        },
+                    )]),
+                    elapsed_ms: ms,
+                    ..Default::default()
+                },
+                captured,
+            );
+        }
+        t.refresh(utc);
+        let _ = t.update(Action::Peak(Some(0)), true);
+        assert_eq!(t.peak_window().unwrap().elapsed_ms, 3000);
+        assert_eq!(t.rows()[0].cpu, Some(76.));
+        let _ = t.update(Action::Peak(Some(1)), true); // no GPU readings
+        assert!(t.peak.is_none());
+        assert_eq!(t.rows()[0].cpu, Some(66.4));
+        let _ = t.update(Action::Peak(Some(0)), true);
+        let _ = t.update(Action::Period(Period::Hour), true);
+        assert!(t.peak.is_none());
     }
 
     #[test]
