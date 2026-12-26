@@ -53,6 +53,10 @@ pub fn permits(action: &Message) -> bool {
         Monitor(event) => matches!(
             event,
             crate::monitor::Event::Toggle
+                | crate::monitor::Event::Compare
+                | crate::monitor::Event::Begin
+                | crate::monitor::Event::CancelTrial
+                | crate::monitor::Event::ClearTrials
                 | crate::monitor::Event::Reset
                 | crate::monitor::Event::Span(_)
                 | crate::monitor::Event::Minimized(_)

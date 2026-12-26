@@ -13,6 +13,10 @@ pub struct Sensors {
 
 #[derive(Clone, Debug)]
 pub enum Event {
+    Compare,
+    Begin,
+    CancelTrial,
+    ClearTrials,
     Toggle,
     Reset,
     Span(Span),
@@ -23,6 +27,7 @@ pub enum Event {
 
 #[derive(Default)]
 pub struct Panel {
+    pub comparison: Comparison,
     pub charts: BTreeMap<Device, Chart>,
     pub unavailable: Vec<(&'static str, Missing)>,
     pub span: Span,
@@ -48,8 +53,12 @@ pub struct Panel {
 }
 
 impl Panel {
+    pub fn recording(&self) -> bool {
+        self.comparison.active.is_some()
+    }
+
     pub fn running(&self) -> bool {
-        self.open && !self.minimized && !self.paused
+        self.recording() || (self.open && !self.minimized && !self.paused)
     }
 
     pub fn delayed(&self) -> bool {
@@ -77,6 +86,8 @@ impl Panel {
     }
 
     fn interrupt(&mut self) {
+        self.comparison
+            .cancel("Collecte interrompue. Relancez l’essai.");
         self.generation = self.generation.wrapping_add(1);
         self.gap = true;
         #[cfg(windows)]
@@ -93,19 +104,46 @@ impl Panel {
         }
         self.open = open;
         self.minimized = false;
+        if self.recording() {
+            return Task::none();
+        }
         self.interrupt();
         self.collect()
+    }
+
+    pub fn minimize(&mut self) {
+        // A button press isn't a sampling tick. Don't drop an in-flight
+        // Task returned by collect() when a trial continues in the background.
+        if self.open && !self.minimized {
+            self.minimized = true;
+            if !self.recording() {
+                self.interrupt();
+            }
+        }
     }
 
     // Only poll window state while the page is open. An unfocused but visible
     // window (e.g. on a second screen) can continue plotting normally.
     pub fn tick(&mut self) -> Task<Message> {
+        if self.recording() {
+            self.expire(Instant::now());
+            if !self.open {
+                return self.collect();
+            }
+        }
         if !self.open || self.paused {
             return Task::none();
         }
         window::oldest()
             .and_then(window::is_minimized)
             .map(|state| Message::Monitor(Event::Minimized(state.unwrap_or(false))))
+    }
+
+    fn expire(&mut self, now: Instant) {
+        self.comparison.expire(now);
+        if !self.running() {
+            self.interrupt();
+        }
     }
 
     pub fn update(&mut self, event: Event) -> Task<Message> {
@@ -130,7 +168,28 @@ impl Panel {
                     self.requested_sensors = None;
                 }
             }
+            Event::CancelTrial if self.recording() => {
+                self.comparison
+                    .cancel("Essai annulé. Aucune mesure partielle conservée.");
+                if !self.running() {
+                    self.interrupt();
+                }
+            }
             _ if !self.open => {}
+            Event::Compare if !self.recording() => {
+                self.comparison.expanded = !self.comparison.expanded
+            }
+            Event::Begin if self.running() && self.comparison.expanded => {
+                self.comparison.begin(self.span, Instant::now());
+            }
+            Event::ClearTrials if !self.recording() => {
+                self.comparison = Comparison {
+                    expanded: true,
+                    ..Comparison::default()
+                };
+            }
+            Event::Compare | Event::Begin | Event::ClearTrials | Event::CancelTrial => {}
+            Event::Toggle | Event::Reset | Event::Span(_) if self.recording() => {}
             Event::Toggle => {
                 self.paused = !self.paused;
                 self.interrupt();
@@ -152,7 +211,9 @@ impl Panel {
             Event::Minimized(minimized) => {
                 if self.minimized != minimized {
                     self.minimized = minimized;
-                    self.interrupt();
+                    if !self.recording() {
+                        self.interrupt();
+                    }
                 }
                 return self.collect();
             }
@@ -185,6 +246,13 @@ impl Panel {
                 let series = chart.tracks.entry(metric).or_default();
                 series.prune(stamp.at);
                 series.record(metric, stamp, value, continuous);
+            }
+        }
+        if let Some(active) = &mut self.comparison.active {
+            active.limited |= self.limited;
+            self.comparison.record(stamp, &self.charts);
+            if !self.running() {
+                self.interrupt();
             }
         }
     }
@@ -242,7 +310,11 @@ impl Panel {
         }
         // Storage WMI providers can be slow. They neither hold up the fast
         // counters nor get a second request while one is already outstanding.
-        if !self.reading_sensors && self.requested_sensors.is_none_or(|t| t.elapsed() >= SLOW) {
+        if self.open
+            && !self.minimized
+            && !self.reading_sensors
+            && self.requested_sensors.is_none_or(|t| t.elapsed() >= SLOW)
+        {
             self.requested_sensors = Some(Instant::now());
             let (send, receive) = oneshot::channel();
             if std::thread::Builder::new()

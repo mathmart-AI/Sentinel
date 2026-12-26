@@ -77,7 +77,13 @@ pub(crate) fn native_lifecycle() {
     assert!(matches!(cpu.current(Instant::now()), Err(Missing::Warming)));
     assert_eq!(app.operation_page(), Page::Home);
     assert!(app.monitor.running() && app.admin.is_none());
+    idle(app.update(Message::Monitor(Event::Compare)));
+    idle(app.update(Message::Monitor(Event::Begin)));
     let _ = app.update(Message::Go(Page::Home));
+    let background = app.update(Message::Tick);
+    assert_eq!(deliver(&mut app, background), 1);
+    assert!(app.monitor.recording());
+    idle(app.update(Message::Monitor(Event::CancelTrial)));
     idle(app.update(Message::Tick));
     println!("Verified: monitor workers, pause, reset, late results and simulated window state");
 }
@@ -119,6 +125,174 @@ fn cpu(stamp: Stamp, value: Value) -> Frame {
         [(Metric::Cpu, value)],
     ));
     frame
+}
+
+#[test]
+fn trials_weight_irregular_intervals_ignore_pre_click_deltas_and_clip_the_end() {
+    let start = Instant::now();
+    let mut panel = Panel::default();
+    panel.comparison.begin(Span::Minute, start);
+    panel.record(&cpu(at(start, 0), Ok(100.)));
+    panel.record(&cpu(at(start, 1), Ok(96.)));
+    // Every 3 seconds: 1 s at 20%, 2 s at 50%. Omit one reading from
+    // one metric and feed a final counter interval crossing the deadline.
+    for i in 0..20 {
+        for (t, value) in [(2 + i * 3, 20.), (4 + i * 3 + u64::from(i == 19), 50.)] {
+            let mut sample = cpu(at(start, t), Ok(value));
+            let sent = if t == 4 { Err(Missing::Reset) } else { Ok(40.) };
+            sample.readings.push(Reading::new(
+                Device::Network(7),
+                "Fibre",
+                [(Metric::Send, sent)],
+            ));
+            panel.record(&sample);
+        }
+    }
+    let a = panel.comparison.first.as_ref().unwrap();
+    assert!(!panel.recording());
+    assert_eq!(a.elapsed(), SLOW);
+    assert_eq!(a.frames, 41);
+    let utilization = &a.devices[&Device::Cpu].tracks[&Metric::Cpu];
+    assert_eq!(utilization.peak, 50.);
+    assert_eq!(utilization.mean(), Some(40.));
+    let sent = &a.devices[&Device::Network(7)].tracks[&Metric::Send];
+    assert_eq!(sent.measured, Duration::from_secs(58));
+    assert_eq!(sent.mean(), Some(40.));
+    assert_eq!(Unit::Percent.delta(40., 33.25), "-6,8 pt");
+    assert_eq!(Unit::Percent.delta(0., 0.00001), "0,0 pt");
+    assert_eq!(Unit::BytesPerSec.delta(0., 2048.), "+2,0 Ko/s");
+}
+
+#[test]
+fn interruption_cancels_only_the_current_trial_and_empty_trials_are_not_results() {
+    let start = Instant::now();
+    let mut panel = Panel::default();
+    panel.comparison.begin(Span::Minute, start);
+    for i in 1..=61 {
+        panel.record(&cpu(at(start, i), Err(Missing::Unsupported)));
+    }
+    assert!(!panel.recording() && panel.comparison.first.is_none());
+    assert!(panel.comparison.notice.is_some());
+    panel.comparison.begin(Span::Minute, at(start, 61).at);
+    for i in 62..=122 {
+        panel.record(&cpu(at(start, i), Ok(0.)));
+    }
+    assert!(panel.comparison.first.is_some() && panel.comparison.notice.is_none());
+    panel.comparison.begin(Span::Five, at(start, 122).at);
+    panel.record(&cpu(at(start, 123), Ok(1.)));
+    panel.record(&cpu(at(start, 127), Ok(1.)));
+    assert!(panel.comparison.notice.is_some());
+    assert!(panel.comparison.first.is_some() && panel.comparison.second.is_none());
+    panel.comparison.begin(Span::Five, at(start, 130).at);
+    panel.comparison.expire(at(start, 134).at);
+    assert!(!panel.recording() && panel.comparison.second.is_none());
+}
+
+#[test]
+fn trials_survive_navigation_and_minimizing_only_while_explicitly_recording() {
+    let mut app = App::default();
+    let _ = app.update(Message::Go(Page::Monitor));
+    for event in [
+        Event::Compare,
+        Event::Begin,
+        Event::Reset,
+        Event::Toggle,
+        Event::Span(Span::Five),
+    ] {
+        idle(app.update(Message::Monitor(event)));
+    }
+    assert!(app.monitor.recording() && !app.monitor.paused);
+    assert_eq!(app.monitor.span, Span::Minute);
+    idle(visibility(&mut app, true));
+    assert!(app.monitor.running());
+    let _ = app.update(Message::Go(Page::Home));
+    assert!(app.monitor.running());
+    idle(app.update(Message::Tick));
+    let start = Instant::now();
+    for i in 1..=61 {
+        let frame = cpu(at(start, i), Ok(42.));
+        idle(app.update(Message::Monitor(Event::Sample(1, Some(Arc::new(frame))))));
+    }
+    assert!(!app.monitor.running() && app.monitor.comparison.first.is_some());
+    let _ = app.update(Message::Go(Page::Monitor));
+    idle(app.update(Message::Monitor(Event::Begin)));
+    let _ = app.update(Message::Go(Page::Storage));
+    idle(app.update(Message::Monitor(Event::CancelTrial)));
+    assert!(!app.monitor.running() && app.monitor.comparison.first.is_some());
+    assert!(app.entries.is_empty() && app.admin.is_none());
+}
+
+#[test]
+fn compare_view_uses_matching_devices_and_durations_in_both_editions() {
+    let mut app = App::default();
+    let _ = app.update(Message::Go(Page::Monitor));
+    let start = Instant::now();
+    for trial in 0..=1 {
+        let span = if trial == 0 { Span::Minute } else { Span::Five };
+        app.monitor.comparison.begin(span, at(start, trial * 61).at);
+        for i in 1..=61 {
+            let mut sample = cpu(at(start, trial * 61 + i), Ok(30. + trial as f64 * 8.));
+            sample.readings.push(Reading::new(
+                Device::Network(trial.into()),
+                "Wi-Fi",
+                [(Metric::Receive, Ok(100.))],
+            ));
+            sample.readings.push(Reading::new(
+                Device::Ram,
+                "Mémoire vive",
+                [(Metric::Memory, Ok(6. * 1024_f64.powi(3)))],
+            ));
+            sample.readings.push(Reading::new(
+                Device::Gpu(1, 0),
+                "GPU 1 · Test",
+                [(
+                    Metric::Engine,
+                    if trial == 1 && i == 2 {
+                        Err(Missing::Reset)
+                    } else {
+                        Ok(80.)
+                    },
+                )],
+            ));
+            app.monitor.record(&sample);
+        }
+    }
+    assert_eq!(
+        app.monitor.comparison.second.as_ref().unwrap().span,
+        Span::Minute
+    );
+    let dir = std::env::var_os("SENTINEL_UI_TEST_DIR").map(std::path::PathBuf::from);
+    idle(app.update(Message::Monitor(Event::Toggle)));
+    for (w, h) in [(880, 580), (1150, 900)] {
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(w as f32, h as f32),
+            app.view(),
+        );
+        sim.find("+8,0 pt").unwrap();
+        sim.find("B · 80,0 %\nPartiel · 59,0 s").unwrap();
+        sim.find("Refaire B · 1 min").unwrap();
+        sim.find("Composant absent ou modifié entre les essais. Pas de comparaison.")
+            .unwrap();
+        assert!(sim.find("0,0 pt").is_err());
+        for dark in [false, true] {
+            let snap = sim.snapshot(&crate::ui::palette::theme(dark)).unwrap();
+            if let Some(dir) = &dir {
+                assert!(
+                    snap.matches_image(dir.join(format!("trials-{w}-{dark}")))
+                        .unwrap()
+                );
+            }
+        }
+    }
+    idle(app.update(Message::Monitor(Event::Toggle)));
+    idle(app.update(Message::Monitor(Event::Begin)));
+    assert!(app.monitor.recording());
+    idle(app.update(Message::Monitor(Event::CancelTrial)));
+    assert!(app.monitor.comparison.second.is_some());
+    idle(app.update(Message::Monitor(Event::ClearTrials)));
+    assert!(app.monitor.comparison.first.is_none() && app.monitor.comparison.second.is_none());
+    assert!(!app.monitor.charts.is_empty());
 }
 
 #[test]

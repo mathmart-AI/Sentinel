@@ -209,7 +209,10 @@ pub fn run() -> iced::Result {
             } else {
                 Subscription::batch([close, Subscription::run(catalog_timer)])
             };
-            if app.busy.is_some() || (app.show_monitor() && !app.monitor.paused) {
+            if app.busy.is_some()
+                || app.monitor.recording()
+                || (app.show_monitor() && !app.monitor.paused)
+            {
                 Subscription::batch([close, Subscription::run(timer)])
             } else if app.held_count() > 0 {
                 Subscription::batch([close, Subscription::run(expiration_timer)])
@@ -1320,7 +1323,7 @@ impl App {
             return Task::none();
         }
         if let Minimize = msg {
-            let _ = self.monitor.update(crate::monitor::Event::Minimized(true));
+            self.monitor.minimize();
             return window::oldest().and_then(|id| window::minimize(id, true));
         }
         if let Close = msg {

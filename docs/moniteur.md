@@ -9,8 +9,17 @@
 - Choisissez **1 min**, **5 min** ou **15 min**. Le bord droit représente le relevé le plus récent lorsque la collecte est à jour. Le pic correspond au maximum mesuré dans la durée choisie, avec son heure. Survolez la courbe pour consulter une mesure réelle, et le libellé de la mesure pour connaître sa source.
 - Le processeur, le GPU et la batterie utilisent une échelle de 0 à 100 %. La RAM va de zéro à la capacité physique. Les autres courbes vont de zéro à leur propre pic. Comparez les chiffres, pas la hauteur de deux débits. Les unités Ko, Mo et Go suivent les multiples de 1 024 utilisés dans Sentinel ; les débits sont en **octets**, pas en bits.
 - **Pause** fige le dernier relevé et son historique. **Reprendre** réamorce les compteurs. **Effacer les courbes** vide les données du moniteur en mémoire ; en direct la collecte repart tout de suite. Aucun fichier du PC n’est effacé.
-- Au changement de page ou à la réduction de la fenêtre, Sentinel suspend les nouvelles demandes. Une lecture déjà en cours peut se terminer ; son résultat tardif est écarté. La perte du focus seule n’arrête pas une fenêtre sur un deuxième écran.
+- Hors essai chronométré, au changement de page ou à la réduction de la fenêtre, Sentinel suspend les nouvelles demandes. Une lecture déjà en cours peut se terminer ; son résultat tardif est écarté. La perte du focus seule n’arrête pas une fenêtre sur un deuxième écran.
 - Un deuxième relevé est indispensable pour les variations. Une réinitialisation de compteur, une interruption de plus de trois secondes ou une veille n’est pas un zéro. Les tracés reprennent sans relier artificiellement les points. Un périphérique disparu perd son historique ; deux interfaces de même nom sont distinguées par leur identifiant Windows.
+
+## Comparer deux essais
+
+1. Choisissez une durée, ouvrez **Comparer**, puis **Lancer A**. Le premier relevé marque le départ : son intervalle pourrait précéder le clic et n’entre pas dans la moyenne.
+2. Vous pouvez réduire la fenêtre et jouer. Seuls les compteurs rapides continuent en arrière-plan. Sur une autre page, un bandeau rappelle le temps écoulé et permet d’arrêter. Une fois la durée atteinte, la collecte hors page s’arrête.
+3. Changez un seul réglage et reproduisez la même scène avec **Lancer B**. La durée de A est conservée. **Refaire B** remplace uniquement le deuxième essai s’il réussit.
+4. Lisez la moyenne pondérée par durée et le pic. Un CPU passant de 40 % à 33 % donne −7 points, pas −7 %. Les débits et mémoires gardent leurs unités. Une valeur manquante n’est pas un zéro : la durée couverte est indiquée et l’écart est omis si les données sont partielles ou le matériel différent.
+
+Ces mesures concernent tout le PC, y compris les autres applications. Elles ne mesurent ni les FPS ni la latence. Aucun jeu ou profil n’est lancé automatiquement. Une perte de collecte de plus de trois secondes annule l’essai actif, sans toucher aux résultats précédents. **Effacer les essais** et **Effacer les courbes** sont indépendants. Fermer Sentinel efface les deux.
 
 ## Ce que mesure Sentinel
 

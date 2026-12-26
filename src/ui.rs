@@ -216,6 +216,7 @@ fn sidebar(app: &App) -> View<'_> {
         .spacing(12)
         .align_y(Center);
         if (app.busy.is_some() && app.operation_page() == page)
+            || (page == Page::Monitor && app.monitor.recording())
             || (page == Page::Storage && app.storage.running())
             || (page == Page::Programs && app.programs.running())
         {
@@ -459,6 +460,9 @@ fn new_version(release: &crate::release::Release) -> View<'_> {
 
 pub fn view(app: &App) -> View<'_> {
     let mut body = column![].spacing(16).width(Fill);
+    if app.monitor.recording() && app.page != Page::Monitor {
+        body = body.push(card(monitor::trial_progress(&app.monitor)));
+    }
     if let Some(release) = app.startup_offer() {
         body = body.push(new_version(release));
     }

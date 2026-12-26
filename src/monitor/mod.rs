@@ -1,8 +1,10 @@
 //! Volatile, read-only measurements. Only the Windows sampler deals with native
 //! handles. Everything below can also be exercised with a deterministic clock.
 mod counters;
+mod sessions;
 #[cfg(any(test, windows))]
 pub(crate) use counters::*;
+pub(crate) use sessions::{Comparison, Session};
 mod panel;
 #[cfg(windows)]
 pub use panel::Sensors;
@@ -69,6 +71,24 @@ pub enum Unit {
 }
 
 impl Unit {
+    pub fn delta(self, a: f64, b: f64) -> String {
+        let diff = b - a;
+        if self == Self::Percent {
+            if diff.abs() < 0.05 {
+                return "0,0 pt".into();
+            }
+            return format!("{diff:+.1} pt").replace('.', ",");
+        }
+        let sign = if diff.abs() < 0.5 {
+            ""
+        } else if diff > 0. {
+            "+"
+        } else {
+            "−"
+        };
+        format!("{sign}{}", self.format(diff.abs()))
+    }
+
     pub fn format(self, n: f64) -> String {
         match self {
             Self::Percent => format!("{n:.1} %").replace('.', ","),
@@ -234,6 +254,13 @@ pub struct Series {
 }
 
 impl Series {
+    fn last_at(&self, stamp: Stamp) -> Option<f64> {
+        self.points
+            .back()
+            .filter(|p| p.stamp.at == stamp.at)
+            .map(|p| p.value)
+    }
+
     fn prune(&mut self, now: Instant) {
         while self
             .points

@@ -20,7 +20,9 @@ Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AM
 
 ## En préparation · Moniteur matériel 6.1
 
-Ouvrez **Moniteur** pour suivre CPU, mémoire vive, GPU, mémoire vidéo, débits des disques et du réseau. Les cartes et capteurs dépendent du matériel et de ce que fournit Windows. Sélectionnez **1 min**, **5 min** ou **15 min** ; survolez la courbe pour lire une valeur à une heure précise. La pause fige la vue. Quitter la page ou réduire la fenêtre suspend les nouvelles lectures.
+Ouvrez **Moniteur** pour suivre CPU, mémoire vive, GPU, mémoire vidéo, débits des disques et du réseau. Les cartes et capteurs dépendent du matériel et de ce que fournit Windows. Sélectionnez **1 min**, **5 min** ou **15 min** ; survolez la courbe pour lire une valeur à une heure précise. La pause fige la vue. Hors essai chronométré, quitter la page ou réduire la fenêtre suspend les nouvelles lectures.
+
+**Comparer** permet de mesurer deux fois le même parcours, par exemple avant et après un changement de profil. Chaque essai se poursuit en arrière-plan pendant la durée choisie. Sentinel affiche moyennes et pics, puis l’écart B − A pour les mesures complètes d’un même composant. C’est la charge de tout le PC, pas un compteur de FPS.
 
 Le moniteur ne demande pas les droits administrateur. Les mesures restent en mémoire, sans télémétrie ni export automatique. Aucun pilote, service ou HWiNFO à installer. [Comprendre les mesures et leurs limites](docs/moniteur.md) · [Essais Windows à réaliser](docs/validation-windows.md).
 

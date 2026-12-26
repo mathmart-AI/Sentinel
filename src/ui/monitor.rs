@@ -1,5 +1,5 @@
 use super::*;
-use crate::monitor::{Device, Event, Metric, Missing, Panel, Series, Span, Unit};
+use crate::monitor::{Device, Event, Metric, Missing, Panel, Series, Session, Span, Unit};
 use iced::{
     Point, Rectangle, Renderer, Theme, mouse,
     widget::{
@@ -34,6 +34,9 @@ pub(super) fn view(panel: &Panel) -> View<'_> {
         controls(panel)
     ]
     .spacing(14);
+    if panel.comparison.expanded {
+        body = body.push(comparison(panel));
+    }
     if panel.charts.is_empty() {
         body = body.push(card(note(if panel.paused {
             "Historique vide. Reprenez la collecte pour afficher les courbes."
@@ -71,21 +74,183 @@ fn controls(panel: &Panel) -> View<'_> {
     for span in Span::ALL {
         bar = bar.push(action(
             span.label(),
-            Some(Message::Monitor(Event::Span(span))),
+            (!panel.recording()).then_some(Message::Monitor(Event::Span(span))),
             panel.span == span,
         ));
     }
     bar.push(space::horizontal())
-        .push(light(
+        .push(action(
+            if panel.comparison.expanded {
+                "Courbes"
+            } else {
+                "Comparer"
+            },
+            (!panel.recording()).then_some(Message::Monitor(Event::Compare)),
+            panel.comparison.expanded,
+        ))
+        .push(action(
             if panel.paused { "Reprendre" } else { "Pause" },
-            Message::Monitor(Event::Toggle),
+            (!panel.recording()).then_some(Message::Monitor(Event::Toggle)),
+            false,
         ))
         .push(action(
             "Effacer les courbes",
-            panel.last.map(|_| Message::Monitor(Event::Reset)),
+            (!panel.recording() && panel.last.is_some()).then_some(Message::Monitor(Event::Reset)),
             false,
         ))
         .into()
+}
+
+pub(super) fn trial_progress(panel: &Panel) -> View<'_> {
+    let c = &panel.comparison;
+    let active = c.active.as_ref().expect("trial in progress");
+    let letter = if c.first.is_some() { "B" } else { "A" };
+    let elapsed = active.elapsed().as_secs();
+    let total = active.span.duration().as_secs();
+    column![
+        row![
+            label(format!("Essai {letter} · {elapsed} / {total} s")),
+            space::horizontal(),
+            light("Arrêter l’essai", Message::Monitor(Event::CancelTrial))
+        ]
+        .align_y(Center),
+        iced::widget::progress_bar(0.0..=total as f32, elapsed as f32).girth(5),
+        note("Mesure du PC en cours, même en arrière-plan. Arrêt automatique à la fin de l’essai."),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn comparison(panel: &Panel) -> View<'_> {
+    let c = &panel.comparison;
+    let mut body = column![label("Comparer deux essais")].spacing(10);
+    if panel.recording() {
+        return card(body.push(trial_progress(panel)));
+    }
+    if let Some(why) = c.notice {
+        body = body.push(text(why).size(14).style(WARM.text()));
+    }
+    let span = c.first.as_ref().map_or(panel.span, |s| s.span);
+    if c.second.is_none() {
+        body = body.push(note(if c.first.is_some() {
+            "Rejouez la même scène dans les mêmes conditions. B reprend la durée de A, même si vous changez l’échelle des courbes."
+        } else {
+            "Choisissez une durée ci-dessus. Lancez A, puis refaites le même parcours pour B. Chaque essai continue si vous réduisez Sentinel ou changez de page."
+        }));
+        if panel.paused {
+            body = body.push(note("Reprenez la collecte avant de démarrer un essai."));
+        }
+    }
+    let mut bar = row![].spacing(8).align_y(Center);
+    let task = if c.second.is_some() {
+        "Refaire B"
+    } else if c.first.is_some() {
+        "Lancer B"
+    } else {
+        "Lancer A"
+    };
+    bar = bar.push(action(
+        format!("{task} · {}", span.label()),
+        panel.running().then_some(Message::Monitor(Event::Begin)),
+        true,
+    ));
+    if c.first.is_some() {
+        bar = bar.push(light(
+            "Effacer les essais",
+            Message::Monitor(Event::ClearTrials),
+        ));
+    }
+    body = body.push(bar);
+    if let Some(a) = &c.first {
+        body = body.push(results(a, c.second.as_ref()));
+    }
+    card(body.push(note("Charge du PC entier, pas les FPS du jeu. Deux essais en mémoire uniquement, jusqu’à la fermeture.")))
+}
+
+fn results<'a>(a: &'a Session, b: Option<&'a Session>) -> View<'a> {
+    let mut body = column![].spacing(8);
+    for (letter, trial) in [("A", Some(a)), ("B", b)] {
+        if let Some(trial) = trial
+            && let (Some(start), Some(end)) = (trial.start, trial.end)
+        {
+            body = body.push(note(format!(
+                "{letter} · {} – {} · {} s · {} relevés",
+                start.label(),
+                end.label(),
+                trial.elapsed().as_secs(),
+                trial.frames
+            )));
+            if trial.limited {
+                body = body.push(note(
+                    "Limite de 64 composants atteinte : certains sont absents du bilan.",
+                ));
+            }
+        }
+    }
+    body = body.push(note("Moyenne pondérée par la durée · pic observé. Écart B − A uniquement si les deux séries sont complètes."));
+    let mut ids = a.devices.keys().collect::<std::collections::BTreeSet<_>>();
+    if let Some(b) = b {
+        ids.extend(b.devices.keys());
+    }
+    for id in ids {
+        let left = a.devices.get(id);
+        let right = b.and_then(|s| s.devices.get(id));
+        let Some(device) = left.or(right) else {
+            continue;
+        };
+        let compatible = left.zip(right).is_some_and(|(x, y)| x.same_device(y));
+        body = body.push(label(&*device.name));
+        if b.is_some() && !compatible {
+            body = body.push(note(
+                "Composant absent ou modifié entre les essais. Pas de comparaison.",
+            ));
+        }
+        let mut metrics = device
+            .tracks
+            .keys()
+            .collect::<std::collections::BTreeSet<_>>();
+        if let Some(other) = right {
+            metrics.extend(other.tracks.keys());
+        }
+        for &metric in metrics {
+            let unit = metric.unit();
+            let x = left.and_then(|d| d.tracks.get(&metric));
+            let y = right.and_then(|d| d.tracks.get(&metric));
+            let mut line = row![container(note(metric.label())).width(Fill)].spacing(6);
+            for (letter, item) in [("A", x), ("B", y)] {
+                if letter == "B" && b.is_none() {
+                    continue;
+                }
+                let result = if let Some(s) = item
+                    && let Some(v) = s.mean()
+                {
+                    if s.measured == a.span.duration() {
+                        format!("{letter} · {}\nPic {}", unit.format(v), unit.format(s.peak))
+                    } else {
+                        format!(
+                            "{letter} · {}\nPartiel · {} s",
+                            unit.format(v),
+                            format!("{:.1}", s.measured.as_secs_f64()).replace('.', ",")
+                        )
+                    }
+                } else {
+                    format!("{letter} · Indisponible")
+                };
+                line = line.push(text(result).width(Fill).size(14).style(INK.text()));
+            }
+            if let Some(b) = b {
+                line = line.push(
+                    text(a.difference(b, id, metric).unwrap_or_else(|| "—".into()))
+                        .width(Fill)
+                        .size(14)
+                        .font(MEDIUM)
+                        .style(BLUE.text()),
+                );
+            }
+            body = body.push(line);
+        }
+    }
+    body.into()
 }
 
 fn sensors(panel: &Panel, now: Instant) -> View<'_> {
@@ -124,7 +289,7 @@ fn sensors(panel: &Panel, now: Instant) -> View<'_> {
         rows = rows.push(note("Lecture des compteurs de fiabilité des disques…"));
     }
     card(rows.push(note("Températures CPU et GPU, ventilateurs : pas de sonde native fiable. Une température de disque ne mesure pas celle du processeur."))
-        .push(note("Historique local en mémoire, 15 minutes au maximum. Collecte suspendue en quittant la page ou en réduisant la fenêtre.")))
+        .push(note("Courbes en mémoire sur 15 minutes au maximum. Hors essai, la collecte s’arrête quand la vue est masquée.")))
 }
 
 fn component(chart: &crate::monitor::Chart, now: Instant, span: Span) -> View<'_> {

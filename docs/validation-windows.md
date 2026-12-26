@@ -42,6 +42,8 @@ Avant stabilisation, consigner sans nom de machine ni numéro de série :
 3. Contrôler les débits de lecture/écriture et réception/envoi séparément. Changer d’interface, retirer proprement un disque USB de test, comparer un contrôleur avec sondes à un sans sondes. Ne jamais présenter une donnée manquante comme une valeur nulle. Vérifier le secteur, la batterie et une machine sans batterie.
 4. Mesurer aussi l’application réelle pendant une heure : CPU, mémoire et handles au repos puis sous charge, vue active, hors page, en pause et fenêtre réduite. Comparer à l’accueil dans les mêmes conditions. Contrôler qu’aucun rapport ni ZIP d’assistance ne contient les courbes. Ne pas déduire un seuil de performance universel d’une seule VM.
 
+Comparer deux essais dans chaque édition : lancer A sur une minute, réduire la fenêtre pendant 30 s, revenir sur une autre page puis au moniteur. Vérifier la fin automatique, changer l’échelle et lancer B : il dure toujours une minute. Interrompre **Refaire B** ; vérifier les deux résultats conservés. Une carte retirée, un relevé manquant ou une reprise après veille ne doivent jamais produire un écart artificiel. Effacer les essais et vérifier que les courbes demeurent.
+
 ## Depuis la 6.0.1 · apparence et diagnostic MSIX
 
 - Dans chaque édition, ouvrir **Thème** en bas à gauche. Tester **Sombre** puis **Clair** et vérifier la persistance après relance. Revenir à **Système**, changer le mode des applications dans Windows sur le PC de recette et revenir à la fenêtre. Les réglages Windows ne sont jamais écrits par ce sélecteur. Les deux éditions ne partagent pas leur option.
