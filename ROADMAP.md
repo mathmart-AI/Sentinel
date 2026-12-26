@@ -86,7 +86,7 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 **En développement, hors 6.1.0** · [Comparaison de deux captures PresentMon](docs/temps-image.md) dans le moniteur, sans lancer de collecteur.
 
 - Inventorier les bibliothèques de jeux choisies et leur occupation. Confier les déplacements au lanceur compatible.
-- Proposer un profil par jeu sur activation explicite. Restaurer les réglages à la sortie et prévoir la reprise en cas d’arrêt inattendu.
+- Proposer un profil par jeu sur activation explicite. Restaurer les réglages à la sortie et prévoir la reprise en cas d’arrêt inattendu. [Session temporaire en développement après la 6.1.0](docs/session-jeu.md).
 - Évaluer PresentMon pour la mesure facultative des temps d’image et des FPS. Afficher méthode, durée, percentiles et limites de comparaison.
 - Permettre une sauvegarde locale des sauvegardes de jeux reconnues avec aperçu de la restauration et gestion des conflits cloud.
 

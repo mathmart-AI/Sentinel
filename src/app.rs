@@ -93,6 +93,9 @@ pub enum Message {
     SaveSupport,
     CancelSupport,
     SetProfile(Profile),
+    ToggleSession,
+    SelectGame(crate::profiles::session::Game),
+    StopGame,
     Filter(String),
     OnlyIssues(bool),
     DiagnosticsFilter(String),
@@ -174,6 +177,11 @@ pub struct App {
     pub options: crate::preferences::Options,
     pub environment: Option<Environment>,
     pub profile: Option<Profile>,
+    pub games: Vec<crate::profiles::session::Game>,
+    pub selected_game: Option<crate::profiles::session::Game>,
+    pub session_mode: bool,
+    pub resume_profile: bool,
+    close_after_game: bool,
     pub cleanup: Option<Preview>,
     pub store: Option<crate::components::Store>,
     pub cleanup_enabled: [bool; crate::cleanup::TARGETS.len()],
@@ -502,6 +510,7 @@ impl App {
         {
             let mut app = Self {
                 options: crate::windows::options(),
+                resume_profile: crate::windows::profile_interrupted(),
                 ..Self::default()
             };
             match archive().and_then(|dir| {
@@ -806,12 +815,30 @@ impl App {
                     self.devices.as_deref().unwrap_or_default(),
                 )?;
             }
+            Job::GameWindows if self.page != Page::Profiles || !self.session_mode => {
+                return Err("Choisissez une session temporaire dans Profils.".into());
+            }
+            Job::Play(req) => {
+                let env = self.environment.as_ref().ok_or("Actualisez les profils.")?;
+                if self.page != Page::Profiles
+                    || !self.session_mode
+                    || self.restart
+                    || self.selected_game.as_ref() != Some(&req.game)
+                    || !self.games.contains(&req.game)
+                    || req.stop.requested()
+                    || env.session_plan(self.selected_profile())? != req.plan
+                {
+                    return Err(
+                        "Actualisez les fenêtres et vérifiez le profil et le jeu choisis.".into(),
+                    );
+                }
+            }
             Job::Apply(plan) => {
                 let env = self
                     .environment
                     .as_ref()
                     .ok_or("Actualisez les réglages.")?;
-                if env.plan(self.selected_profile())? != **plan {
+                if self.session_mode || env.plan(self.selected_profile())? != **plan {
                     return Err("Aperçu obsolète.".into());
                 }
             }
@@ -920,16 +947,22 @@ impl App {
                 self.devices = None;
                 self.selected.clear();
             }
-            Job::ReadProfiles | Job::Apply(_) => self.environment = None,
+            Job::ReadProfiles | Job::Apply(_) | Job::GameWindows | Job::Play(_) => {
+                self.environment = None;
+                self.games.clear();
+                self.selected_game = None;
+            }
             Job::Startup | Job::ChangeStartup(_) => self.startup_report = None,
             Job::PreviewCleanup | Job::Cleanup(_) => self.cleanup = None,
             _ => (),
         }
         let (send, stream) = mpsc::unbounded();
-        let archive = self
-            .archive
-            .clone()
-            .filter(|_| !matches!(job, Job::Connect | Job::ReadProfiles | Job::PreviewCleanup));
+        let archive = self.archive.clone().filter(|_| {
+            !matches!(
+                job,
+                Job::Connect | Job::ReadProfiles | Job::GameWindows | Job::PreviewCleanup
+            )
+        });
         let launch = std::thread::Builder::new()
             .name("sentinel-operation".into())
             .spawn(move || {
@@ -1057,7 +1090,20 @@ impl App {
                 self.page = Page::Maintenance;
             }
         }
-        if matches!(job, Job::ReadProfiles | Job::Apply(_) | Job::Preference(_)) {
+        if matches!(job, Job::GameWindows) {
+            self.games = std::mem::take(&mut result.games);
+        }
+        if matches!(job, Job::Play(_)) && result.environment.is_none() {
+            self.resume_profile = true;
+        }
+        if matches!(
+            job,
+            Job::ReadProfiles
+                | Job::Apply(_)
+                | Job::GameWindows
+                | Job::Play(_)
+                | Job::Preference(_)
+        ) {
             self.preferences = std::mem::take(&mut result.preferences);
         }
         if destination == Page::Diagnostics {
@@ -1134,6 +1180,11 @@ impl App {
             self.software = std::mem::take(&mut result.software);
         }
         if let Some(env) = result.environment.take() {
+            self.resume_profile = env.backup.as_ref().is_some_and(|b| b.temporary);
+            if self.resume_profile {
+                self.session_mode = false;
+                self.profile = Some(Profile::Restore);
+            }
             self.environment = Some(env);
         }
         if let Some(report) = result.startup_report.take() {
@@ -1149,7 +1200,10 @@ impl App {
         self.started = None;
         self.previous_steps.clear();
         let entry = Entry::from_result(job.title(), &result);
-        if !matches!(job, Job::ReadProfiles | Job::PreviewCleanup) {
+        if !matches!(
+            job,
+            Job::ReadProfiles | Job::GameWindows | Job::PreviewCleanup
+        ) {
             self.remember(&entry);
         }
         if destination != self.page && self.notice.is_none() {
@@ -1339,6 +1393,15 @@ impl App {
             self.monitor.minimize();
             return window::oldest().and_then(|id| window::minimize(id, true));
         }
+        if matches!(msg, StopGame | Close)
+            && let Some(Job::Play(req)) = &self.busy
+        {
+            self.close_after_game |= matches!(msg, Close);
+            req.stop.request();
+            self.step =
+                "Fin de session demandée. Vérification des réglages avant fermeture…".into();
+            return top();
+        }
         if let Close = msg {
             if self.programs.plan.take().is_some() {
                 return top();
@@ -1389,7 +1452,11 @@ impl App {
                 Completed(result) => {
                     let following = self.page == self.operation_page();
                     let quit =
-                        matches!(self.busy, Some(Job::InstallRelease(_))) && result.setup_launched;
+                        matches!(self.busy, Some(Job::InstallRelease(_))) && result.setup_launched
+                        || (matches!(self.busy, Some(Job::Play(_))) && self.close_after_game
+                            && result.level() < Level::Warning
+                            && result.environment.as_ref().is_some_and(|env| env.backup.is_none()));
+                    self.close_after_game = false;
                     self.finish(Arc::unwrap_or_clone(result));
                     if quit {
                         return iced::exit();
@@ -1721,7 +1788,27 @@ impl App {
                     .collect();
                 return self.select_candidates(candidates);
             }
-            SetProfile(p) => self.profile = Some(p),
+            SetProfile(p) => {
+                self.profile = Some(p);
+                if !p.game() {
+                    self.session_mode = false;
+                    self.games.clear();
+                    self.selected_game = None;
+                }
+            }
+            ToggleSession => {
+                if self.page == Page::Profiles && self.idle() && self.selected_profile().game() {
+                    self.session_mode = !self.session_mode;
+                    self.games.clear();
+                    self.selected_game = None;
+                }
+            }
+            SelectGame(game) => {
+                if self.page == Page::Profiles && self.session_mode && self.games.contains(&game) {
+                    self.selected_game = Some(game);
+                }
+            }
+            StopGame => (),
             PreviewSupport if self.page == Page::History && self.idle() => {
                 if let Some(entry) = self.detail.and_then(|i| self.entries.get(i)) {
                     self.support = Some(crate::support::Preview::from_entry(entry));

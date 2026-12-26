@@ -6,10 +6,12 @@ mod drivers;
 mod elevation;
 mod events;
 mod feed;
+mod games;
 mod http;
 mod inventory;
 pub(crate) mod monitor;
 mod optimization;
+pub(crate) use optimization::profile_interrupted;
 mod protection;
 mod registry;
 pub(crate) use registry::options;
@@ -400,9 +402,19 @@ pub fn execute_with_holds(
             ));
             inventory::tuning(&mut out);
         }
-        Job::ReadProfiles => {
+        Job::ReadProfiles | Job::GameWindows => {
             registry::preferences(&mut out);
             let env = optimization::WindowsProfile.inspect()?;
+            if matches!(job, Job::GameWindows) {
+                out.games = games::list()?;
+                if out.games.is_empty() {
+                    out.push(
+                        Level::Info,
+                        "Aucune fenêtre compatible",
+                        "Ouvrez le jeu sur votre compte et actualisez les fenêtres.",
+                    );
+                }
+            }
             out.push(
                 Level::Info,
                 "Plan d’alimentation",
@@ -410,6 +422,10 @@ pub fn execute_with_holds(
             );
             out.environment = Some(env);
             inventory::profile_overview(&mut out);
+        }
+        Job::Play(req) => {
+            registry::preferences(&mut out);
+            games::play(req, progress, &mut out);
         }
         Job::Apply(plan) => {
             registry::preferences(&mut out);

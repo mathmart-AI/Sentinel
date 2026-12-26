@@ -81,6 +81,12 @@ Utilisez un dossier de test non synchronisé et des fichiers sans valeur. L’an
 
 ## Essais avec modifications, sur machine dédiée
 
+**Après la 6.1 · session de jeu temporaire en développement**
+
+Sur un **compte jetable Windows 10 puis 11**, sans profil existant, relever les valeurs initiales et absentes, le plan d’alimentation et l’état des protections. Suivre [le parcours de session](session-jeu.md). Fermer le jeu avant de confirmer : aucune écriture attendue. Relancer le même programme, actualiser la liste et tester un profil. Réduire Sentinel, naviguer dans le moniteur puis fermer le jeu : vérifier le retour aux valeurs d’origine et la suppression du journal temporaire. Refaire le test avec **Terminer et restaurer**, puis en fermant Sentinel ; le jeu ne doit pas être arrêté.
+
+Sur cette machine de test seulement, interrompre Sentinel pendant une partie. Au redémarrage, attendre une proposition de reprise, sans écriture spontanée. Modifier manuellement un réglage non concerné, restaurer, vérifier qu’il est conservé. Vérifier également l’absence de nom de jeu, chemin et PID dans le journal du profil et la trace de session. Tester un compte avec un profil permanent : la session ne doit pas écraser la sauvegarde. Ces essais ne sont pas exécutés sur le poste de développement.
+
 - **Stockage** : créez un fichier texte sans valeur dans Téléchargements. Refusez puis confirmez son déplacement dans un dossier de test du même disque. Vérifiez l’absence d’écrasement et le refus après remplacement ou création d’un lien physique. Testez le recyclage et la restauration dans Windows. Avec une corbeille indisponible, contrôlez le refus et l’absence de suppression définitive. La validation GitHub utilise uniquement son propre fichier témoin de la machine jetable.
 
 Utilisez une sauvegarde indépendante et un compte de test. Pour une VM, créez un instantané au préalable. Un PC physique est préférable pour vérifier les pilotes, la batterie et les changements de plan d’alimentation. Ne lancez pas la v4 en parallèle.

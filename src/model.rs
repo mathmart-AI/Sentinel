@@ -216,6 +216,8 @@ pub enum Job {
     Tuning,
     Preference(crate::preferences::Change),
     ReadProfiles,
+    GameWindows,
+    Play(Box<crate::profiles::session::Request>),
     Apply(Box<Plan>),
     Admin(AdminTask),
     PreviewCleanup,
@@ -283,6 +285,8 @@ impl Job {
             Self::Tuning => "Diagnostic des performances",
             Self::Preference(change) => change.title(),
             Self::ReadProfiles => "Lecture des profils",
+            Self::GameWindows => "Fenêtres de jeu disponibles",
+            Self::Play(_) => "Session de jeu temporaire",
             Self::Apply(p) => p.profile.name(),
             Self::Admin(task) => task.title(),
             Self::PreviewCleanup => "Estimation du nettoyage",
@@ -295,6 +299,7 @@ impl Job {
             self,
             Self::Admin(_)
                 | Self::Apply(_)
+                | Self::Play(_)
                 | Self::Preference(_)
                 | Self::ChangeStartup(_)
                 | Self::Cleanup(_)
@@ -386,6 +391,8 @@ pub struct ResultSet {
     pub setup_launched: bool,
     #[serde(skip)]
     pub environment: Option<Environment>,
+    #[serde(skip)]
+    pub games: Vec<crate::profiles::session::Game>,
     #[serde(skip)]
     pub cleanup: Option<crate::cleanup::Preview>,
     #[serde(skip)]

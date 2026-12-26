@@ -1,3 +1,4 @@
+mod session;
 use crate::{
     app::{App, Category, Message, Page},
     catalog::{Device, Driver, Offer},
@@ -219,6 +220,7 @@ fn interrupted_journal_allows_only_restore() {
     let mut m = Mock::default();
     let target = m.state.plan(Profile::Gaming).unwrap().target;
     m.state.backup = Some(Backup {
+        temporary: false,
         machine: m.state.machine.clone(),
         original: m.state.current.clone(),
         applied: m.state.current.clone(),

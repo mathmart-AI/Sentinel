@@ -35,6 +35,12 @@ const FLAGS: [(&str, &str); crate::profiles::LABELS.len()] = [
 const JOURNAL: &str = r"Software\SentinelMaintenance";
 const VALUE: &str = "ProfileBackupV1";
 
+/// Read only the optional journal at startup. No enumeration or modification.
+pub(crate) fn profile_interrupted() -> bool {
+    !crate::store::ENABLED
+        && journal(&[None; FLAGS.len()]).is_ok_and(|j| j.is_some_and(|b| b.temporary))
+}
+
 pub(super) struct WindowsProfile;
 
 fn optional<T>(value: io::Result<T>) -> Result<Option<T>, String> {

@@ -295,7 +295,7 @@ fn client(nonce: &str, pid: u32) -> Result<(File, OwnedHandle), String> {
 
 // Compare the user SIDs inside the worker. A credential prompt may select
 // another administrator; never manage that account's applications by mistake.
-fn same_user(parent: &OwnedHandle) -> bool {
+pub(super) fn same_user(parent: &OwnedHandle) -> bool {
     fn token_user(process: HANDLE) -> Result<Box<[usize; 128]>, String> {
         // SAFETY: the aligned buffer holds TOKEN_USER and its inline SID;
         // it remains at a stable address until EqualSid returns.
