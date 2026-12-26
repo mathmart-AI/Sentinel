@@ -1,8 +1,8 @@
 # Moniteur matériel
 
-[Étape 6.1](https://github.com/mathmart-AI/Sentinel/issues/4) · [Calendrier](../ROADMAP.md) · [Validation Windows](validation-windows.md) · **Version de travail, absente de la stable 6.0.1.**
+[Étape 6.1](https://github.com/mathmart-AI/Sentinel/issues/4) · [Calendrier](../ROADMAP.md) · [Validation Windows](validation-windows.md) · **Disponible dans la 6.1 sur GitHub. Absent du MSIX 6.0.1.**
 
-**HWiNFO n’est pas requis.** Ouvrez **Moniteur** dans l’édition de bureau ou l’édition de diagnostic. Sentinel lit uniquement les compteurs locaux. Le moniteur ne lance ni installation ni maintenance ; il ne demande pas les droits administrateur. Vous pouvez l’ouvrir pendant une autre opération et revenir au suivi de celle-ci.
+**HWiNFO n’est pas requis.** Ouvrez **Moniteur** dans l’édition de bureau 6.1 ou dans une version de test 6.1 du diagnostic. Sentinel lit uniquement les compteurs locaux. Le moniteur ne lance ni installation ni maintenance ; il ne demande pas les droits administrateur. Vous pouvez l’ouvrir pendant une autre opération et revenir au suivi de celle-ci.
 
 ## Lire les courbes
 

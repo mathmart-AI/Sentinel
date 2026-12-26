@@ -10,9 +10,9 @@ Depuis la 5.7 ou la préversion 5.8.0-preview.1, choisissez **Mises à jour → 
 4. **Top 100** classe les fichiers du niveau choisi, sous-dossiers compris. Les trois filtres sont cumulables : extension (par exemple « iso »), taille minimale en Mo et nombre minimal de jours depuis la dernière modification. Laissez vide pour ne pas filtrer puis cliquez sur **Filtrer**.
 5. Pour **Évolution**, terminez deux analyses successives du même chemin et du même dossier physique. Le bilan indique les variations de taille des éléments de premier niveau, sous-dossiers compris. Seules les 100 plus grandes variations sont affichées. Les mesures restent en mémoire, sans journal des chemins. Un renommage peut apparaître comme une disparition et une apparition. Une mesure partielle peut fausser un écart.
 
-## En développement · bibliothèques de jeux
+## Bibliothèques de jeux · depuis la 6.1
 
-Cette vue du [jalon Jeux](https://github.com/mathmart-AI/Sentinel/issues/5) ne fait pas partie de la 6.0.1 publiée. Elle n’installe rien et ne demande pas les droits administrateur.
+Ce premier volet du [jalon Jeux](https://github.com/mathmart-AI/Sentinel/issues/5) est disponible dans la 6.1 sur GitHub, pas dans le MSIX 6.0.1. Il n’installe rien et ne demande pas les droits administrateur.
 
 1. Dans **Stockage**, choisissez une bibliothèque contenant vos jeux, puis **Analyser**. Sur un disque déjà analysé, descendez dans le dossier voulu avant d’ouvrir **Jeux**. Aucun second parcours du disque : si les fichiers ont changé, relancez l’analyse.
 2. Les sous-dossiers sont triés par occupation sur disque, puis par taille logique. Recherchez un nom de dossier ou de lanceur. **Avec indice uniquement** masque les dossiers inconnus, partagés ou ambigus. Le total indiqué concerne les dossiers classés avec un indice unique, indépendamment du filtre.

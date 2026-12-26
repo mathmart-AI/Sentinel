@@ -1,14 +1,14 @@
-# Sentinel Maintenance · 6.1 en développement
+# Sentinel Maintenance · 6.1.0
 
-Cette branche ajoute le [Moniteur matériel](docs/moniteur.md) aux deux éditions, sans modifier la 6.0.1 déjà distribuée. Les liens ci-dessous restent ceux de la **stable 6.0.1**, qui ne contient pas encore le moniteur.
+Édition complète sur GitHub : [moniteur et essais avant/après](docs/moniteur.md), [estimation des caches](docs/nettoyage.md) et [bibliothèques de jeux](docs/stockage.md). Ce téléchargement pour PC est indépendant du paquet de diagnostic Microsoft Store 6.0.1.
 
 [Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Feuille de route et calendrier](ROADMAP.md) · [Jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Assistance](SUPPORT.md) · [Sécurité](SECURITY.md) · [Contribuer](CONTRIBUTING.md)
 
-**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.1/Sentinel-Setup-6.0.1-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.1/Sentinel-6.0.1-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v6.0.1/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
+**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v6.1.0/Sentinel-Setup-6.1.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v6.1.0/Sentinel-6.1.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v6.1.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
 
-Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser Sentinel 6.0.1.
+Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser Sentinel 6.1.0.
 
-**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. Vous pouvez passer directement de la 5.7, 5.8, 5.9 ou 6.0 à la 6.0.1, sans installer les versions intermédiaires. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
+**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. Vous pouvez passer directement des versions 5.7, 5.8, 5.9, 6.0.0 ou 6.0.1 à la 6.1.0, sans installer les versions intermédiaires. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
 
 **Déjà sur la 5.4 ou la 5.5 ?** Le dépôt a été renommé. Fermez Sentinel, téléchargez le Setup ci-dessus et lancez-le une fois, sans désinstaller l’ancienne version. Laissez **Relancer Sentinel** coché et cliquez sur **Terminer**. [Guide 5.6 : mise à niveau, démarrage et analyses](docs/guide-5.6.md).
 
@@ -18,9 +18,9 @@ Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AM
 
 **Depuis la 6.0** · [Applications](docs/applications.md) : recherchez les logiciels de bureau, MSIX, WinGet et portables, mesurez un dossier compatible et prévisualisez la réparation ou le retrait de produits MSI vérifiés. Les autres fiches restent en lecture seule.
 
-## En préparation · Moniteur et caches 6.1
+## Nouveautés de la 6.1.0
 
-**Estimer l’espace** compare en une lecture les fichiers temporaires et caches du compte âgés d’au moins 7, 30 ou 90 jours. [Voir les emplacements et exclusions](docs/nettoyage.md). Dans **Entretien** (bureau), changer de seuil décoche la sélection. La page **Caches** du futur MSIX ne permet aucune suppression.
+**Estimer l’espace** compare en une lecture les fichiers temporaires et caches du compte âgés d’au moins 7, 30 ou 90 jours. [Voir les emplacements et exclusions](docs/nettoyage.md). Dans **Entretien** (bureau), changer de seuil décoche la sélection. L’estimation ne supprime rien. Le nettoyage est définitif après confirmation.
 
 Ouvrez **Moniteur** pour suivre CPU, mémoire vive, GPU, mémoire vidéo, débits des disques et du réseau. Les cartes et capteurs dépendent du matériel et de ce que fournit Windows. Sélectionnez **1 min**, **5 min** ou **15 min** ; survolez la courbe pour lire une valeur à une heure précise. La pause fige la vue. Hors essai chronométré, quitter la page ou réduire la fenêtre suspend les nouvelles lectures.
 
@@ -28,16 +28,18 @@ Ouvrez **Moniteur** pour suivre CPU, mémoire vive, GPU, mémoire vidéo, débit
 
 Le moniteur ne demande pas les droits administrateur. Les mesures restent en mémoire, sans télémétrie ni export automatique. Aucun pilote, service ou HWiNFO à installer. [Comprendre les mesures et leurs limites](docs/moniteur.md) · [Essais Windows à réaliser](docs/validation-windows.md).
 
+**Stockage → Analyser → Jeux** : choisissez une bibliothèque pour classer les dossiers par espace occupé, consulter les indices de lanceur (Steam, Epic Games, GOG, Microsoft/Xbox) et estimer l’espace qui resterait sur un autre disque. Les dossiers ambigus ne comptent pas dans le total reconnu. Aucun déplacement depuis cet onglet : utilisez le lanceur du jeu. [Guide des bibliothèques](docs/stockage.md).
+
 ## Nouveautés de la 6.0.1
 
 - **Thème**, en bas du menu : Système, Clair ou Sombre. Le choix reste local, indépendant des profils de maintenance. Changer de thème n’interrompt pas un diagnostic. Le site a son propre sélecteur.
-- Le **Setup et le ZIP GitHub** restent l’édition complète. L’[édition MSIX de diagnostic](docs/microsoft-store.md), distincte, est en préparation. Elle n’est pas distribuée par la release GitHub.
+- Le **Setup et le ZIP GitHub** restent l’édition complète. L’[édition MSIX de diagnostic](docs/microsoft-store.md), distincte, suit son propre calendrier. Elle n’est pas distribuée par la release GitHub.
 - [Confidentialité, en français et en anglais](PRIVACY.md) · [Support](SUPPORT.md) · [Site de présentation](https://mathmart.ch/sentinel/).
 
 ## Sur le PC Windows
 
-1. Téléchargez **Sentinel-Setup-6.0.1-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v6.0.1](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.0.1), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
-2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-6.0.1-x64.exe -Algorithm SHA256` aux empreintes publiées. Pour vérifier la [provenance GitHub](https://github.com/mathmart-AI/Sentinel/attestations), utilisez `gh attestation verify .\Sentinel-Setup-6.0.1-x64.exe -R mathmart-AI/Sentinel --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Procédure de vérification](docs/publication.md).
+1. Téléchargez **Sentinel-Setup-6.1.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v6.1.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.1.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
+2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-6.1.0-x64.exe -Algorithm SHA256` aux empreintes publiées. Pour vérifier la [provenance GitHub](https://github.com/mathmart-AI/Sentinel/attestations), utilisez `gh attestation verify .\Sentinel-Setup-6.1.0-x64.exe -R mathmart-AI/Sentinel --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Procédure de vérification](docs/publication.md).
 3. Fermez toute version de Sentinel déjà ouverte. Double-cliquez sur le Setup et autorisez l’installation pour le PC. À la fin de l’installation, cochez **Ouvrir Sentinel** ou utilisez le raccourci du menu Démarrer ou du Bureau. L’installation ne lance aucun nettoyage, aucune mise à jour ni optimisation.
 4. Ouvrez Sentinel normalement, puis acceptez la demande Windows pour cette session. **Lancer le bilan** donne un résumé rapide. **Diagnostics → Diagnostic complet** enregistre un rapport local, sans modifier les réglages.
 5. Pour rechercher des virus, ouvrez **Sécurité → Analyse rapide**. Dans **Mises à jour**, choisissez **Tout mettre à jour** pour le lot global, ou cochez uniquement les pilotes, paquets Windows et applications souhaités puis cliquez sur **Installer la sélection**. Vérifiez le récapitulatif et les accords avant de confirmer.
@@ -166,7 +168,7 @@ Sentinel n’installe pas de nouveau plan. Les stratégies Windows peuvent prime
 
 Le journal de profil est enregistré sous `HKCU\Software\SentinelMaintenance\ProfileBackupV1`. Il conserve l’état d’origine entre les profils et permet une reprise après interruption. Si un réglage externe entre en conflit, l’opération peut être refusée. Relisez le message et actualisez le profil. Ne supprimez pas la sauvegarde pour contourner ce refus.
 
-Dans **Entretien**, [estimez les fichiers temporaires et caches](docs/nettoyage.md), cochez les catégories souhaitées puis confirmez. Le nettoyage est définitif. Il cible les fichiers admissibles d’au moins sept jours dans Temp et les caches des profils reconnus d’Edge, Chrome, Brave, Vivaldi et Firefox. Un navigateur actif ou non vérifiable est ignoré. Le bilan distingue taille supprimée et variation de l’espace libre.
+Dans **Entretien**, [estimez les fichiers temporaires et caches](docs/nettoyage.md), cochez les catégories souhaitées puis confirmez. Le nettoyage est définitif. Il cible les fichiers admissibles du seuil choisi (7, 30 ou 90 jours) dans Temp et les caches des profils reconnus d’Edge, Chrome, Brave, Vivaldi et Firefox. Un navigateur actif ou non vérifiable est ignoré. Le bilan distingue taille supprimée et variation de l’espace libre.
 
 - **Vérifier le volume** demande [CHKDSK](https://learn.microsoft.com/fr-fr/windows-server/administration/windows-commands/chkdsk) sans option de réparation. **Vérifier sans réparer** lance DISM ScanHealth et SFC VerifyOnly. **Réparer Windows** utilise DISM RestoreHealth puis SFC Scannow si possible.
 - **Analyser les composants** demande à DISM si un nettoyage est recommandé. La suppression des composants remplacés reste une action séparée et irréversible : [elle n’attend pas les 30 jours habituels](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder). L’application n’utilise pas `/ResetBase`.
