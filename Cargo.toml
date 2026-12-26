@@ -1,6 +1,6 @@
 [package]
 name = "sentinel-maintenance"
-version = "6.1.0"
+version = "6.2.0"
 edition = "2024"
 rust-version = "1.93"
 description = "Sentinel — maintenance locale de Windows"
