@@ -4,6 +4,8 @@
 
 **HWiNFO n’est pas requis.** Ouvrez **Moniteur** dans l’édition de bureau 6.1 ou dans une version de test 6.1 du diagnostic. Sentinel lit uniquement les compteurs locaux. Le moniteur ne lance ni installation ni maintenance ; il ne demande pas les droits administrateur. Vous pouvez l’ouvrir pendant une autre opération et revenir au suivi de celle-ci.
 
+**Développement bureau 6.3** · [Températures et applications](activite.md) ajoute une vue distincte avec suivi local facultatif sur sept jours. Les règles ci-dessous décrivent les courbes globales et les essais temporaires.
+
 ## Lire les courbes
 
 - Choisissez **1 min**, **5 min** ou **15 min**. Le bord droit représente le relevé le plus récent lorsque la collecte est à jour. Le pic correspond au maximum mesuré dans la durée choisie, avec son heure. Survolez la courbe pour consulter une mesure réelle, et le libellé de la mesure pour connaître sa source.
@@ -52,7 +54,7 @@ Le moniteur n’écrit pas de rapports, n’ajoute rien au ZIP d’assistance et
 ## Fournisseurs optionnels
 
 - **HWiNFO** : envisager une lecture de la mémoire partagée uniquement si le logiciel est déjà présent, compatible et activé par l’utilisateur. En version non Pro, [la mémoire partagée est limitée à 12 heures](https://www.hwinfo.com/licenses/) et sa réactivation est manuelle. Afficher l’expiration sans forcer de redémarrage. Vérifier les conditions du [SDK](https://www.hwinfo.com/sdk/) et de la distribution avant intégration ; ne rien inclure d’office.
-- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** : autre piste à comparer pour la couverture matérielle, les dépendances .NET, la licence et les droits nécessaires. Aucune installation automatique de pilote pour alimenter des graphiques.
+- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** : la vue Activité en développement peut lire les sondes compatibles déjà exposées via WMI ; aucune dépendance distribuée. Aucune installation automatique de pilote pour alimenter des graphiques.
 - Une extension ne doit pas nécessiter la présence d’un service permanent pour utiliser la base. Si elle disparaît, conserver les courbes natives et marquer sa dernière valeur comme périmée.
 
 ## Critères de validation

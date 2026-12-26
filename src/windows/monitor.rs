@@ -1,4 +1,6 @@
 //! Native, local counters only. No shell, admin worker, disk writes or network requests.
+#[cfg(not(feature = "store"))]
+pub(crate) mod activity;
 mod pdh;
 #[cfg(test)]
 mod tests;

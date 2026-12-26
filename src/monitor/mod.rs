@@ -1,5 +1,7 @@
 //! Volatile, read-only measurements. Only the Windows sampler deals with native
 //! handles. Everything below can also be exercised with a deterministic clock.
+#[cfg(not(feature = "store"))]
+pub mod activity;
 mod counters;
 pub mod frames;
 mod sessions;
