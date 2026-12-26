@@ -4,6 +4,8 @@ mod monitor;
 mod programs;
 mod startup;
 mod storage;
+#[cfg(not(feature = "store"))]
+mod timeline;
 use crate::{
     Destination,
     app::{App, Category, Message, Page},
@@ -1868,6 +1870,21 @@ fn history(app: &App) -> View<'_> {
             )
             .push(report(entry))
             .into();
+    }
+    #[cfg(not(feature = "store"))]
+    {
+        if app.timeline.open {
+            return column![
+                heading("Historique", "Consultez les observations de ce PC."),
+                timeline::view(app)
+            ]
+            .spacing(14)
+            .into();
+        }
+        body = body.push(go(
+            "Chronologie locale",
+            Message::Timeline(crate::timeline::Action::Toggle),
+        ));
     }
     if app.entries.is_empty() {
         return body

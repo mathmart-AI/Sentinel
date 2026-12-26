@@ -30,6 +30,8 @@ mod store;
 mod support;
 #[cfg(all(test, not(feature = "store")))]
 mod tests;
+#[cfg(not(feature = "store"))]
+mod timeline;
 mod ui;
 mod vendors;
 #[cfg(windows)]

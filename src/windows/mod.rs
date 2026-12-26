@@ -5,6 +5,8 @@ pub(crate) mod apps;
 mod drivers;
 mod elevation;
 mod events;
+#[cfg(not(any(test, feature = "store")))]
+pub(crate) use events::timeline_events;
 mod feed;
 mod games;
 mod http;
