@@ -73,7 +73,7 @@ pub(super) fn progress(app: &App) -> View<'_> {
     if app.page != Page::Storage {
         controls = controls.push(light("Voir le suivi", Message::Go(Page::Storage)));
     } else if work.stoppable() && !p.stopping() {
-        if work != Work::Filter {
+        if matches!(work, Work::Scan | Work::Duplicates) {
             controls = controls.push(light(
                 if p.paused { "Reprendre" } else { "Pause" },
                 send(Event::Pause),
@@ -231,6 +231,7 @@ pub fn view(app: &App) -> View<'_> {
         body = body.push(card(column![
             label("Que souhaitez-vous mesurer ?"),
             note("Choisissez un disque ou un dossier, puis cliquez sur « Analyser ». L’analyse reste locale et peut être mise en pause."),
+            note("Pour vos jeux, sélectionnez une bibliothèque puis ouvrez l’onglet « Jeux » dans les résultats."),
             note("Les liens, jonctions et fichiers cloud non disponibles sur le PC sont ignorés.")
         ].spacing(8)));
     }
@@ -355,11 +356,12 @@ fn results<'a>(app: &'a App, tree: &'a Tree) -> View<'a> {
         (Tab::Largest, "Top 100"),
         (Tab::Changes, "Évolution"),
         (Tab::Duplicates, "Doublons"),
+        (Tab::Games, "Jeux"),
     ] {
         tabs = tabs.push(action(name, Some(send(Event::Tab(tab))), p.tab == tab));
     }
     body = body.push(tabs);
-    if p.tab != Tab::Changes {
+    if !matches!(p.tab, Tab::Changes | Tab::Games) {
         let i = p.folder;
         let item = &tree.nodes[i];
         if i != 0 {
@@ -398,8 +400,158 @@ fn results<'a>(app: &'a App, tree: &'a Tree) -> View<'a> {
         Tab::Folders | Tab::Largest => body.push(list(p, tree)),
         Tab::Changes => body.push(changes(p, tree)),
         Tab::Duplicates => body.push(duplicates(p, tree, app.busy.is_none())),
+        Tab::Games => body.push(games(p, tree, app.idle())),
     };
     body.push(navigation(p)).into()
+}
+
+fn games<'a>(p: &'a Panel, tree: &'a Tree, available: bool) -> View<'a> {
+    let Some(library) = &p.games else {
+        return card(column![
+            note("Placez-vous dans la bibliothèque à mesurer et lancez le classement après les autres opérations."),
+            action("Classer les dossiers", available.then_some(send(Event::Tab(Tab::Games))), true)
+        ].spacing(10));
+    };
+    let mut body = column![
+        row![
+            container(label("Bibliothèque de jeux")).width(Fill),
+            light("Voir les dossiers", send(Event::Visit(library.folder)))
+        ].align_y(Center),
+        note(tree.path(library.folder).display().to_string()),
+        row![
+            badge(format!("{} avec indice sur {}", library.known, library.items.len()), TEAL),
+            label(format!("{} sur le disque", bytes(library.measured))),
+        ].spacing(8).align_y(Center),
+        note("Le total inclut les dossiers avec un indice unique, sans garantir que le jeu est installé. Pour déplacer un jeu, utilisez son lanceur."),
+    ].spacing(9);
+    if library.total > library.items.len() {
+        body = body.push(note(format!(
+            "Classement limité : {} petits dossiers non affichés.",
+            library.total - library.items.len()
+        )));
+    }
+    if library.items.is_empty() {
+        return card(body.push(note(
+            "Aucun sous-dossier mesuré. Sélectionnez le dossier contenant vos jeux.",
+        )));
+    }
+    body = body.push(
+        row![
+            text_input("Dossier ou lanceur", &p.games_query)
+                .on_input(|s| send(Event::GamesQuery(s)))
+                .padding(9)
+                .size(14),
+            checkbox(p.known_games)
+                .label("Avec indice uniquement")
+                .text_size(14)
+                .on_toggle(|v| send(Event::KnownGames(v)))
+        ]
+        .spacing(10)
+        .align_y(Center),
+    );
+    if p.game_rows.is_empty() {
+        return card(body.push(note("Aucun dossier ne correspond aux filtres.")));
+    }
+    let allocated = tree.nodes[library.folder].size.allocated.max(1);
+    body = body.push(note(format!(
+        "{} résultat(s) · tri par espace alloué · cliquez pour le détail",
+        p.game_rows.len()
+    )));
+    for &row in p.game_rows.iter().skip(p.page * PAGE_SIZE).take(PAGE_SIZE) {
+        let item = &library.items[row];
+        let node = &tree.nodes[item.index];
+        let share = node.size.allocated as f64 / allocated as f64;
+        let line = column![
+            row![
+                container(label(compact(&node.name, 52))).width(Fill),
+                badge(
+                    item.kind.label(),
+                    if item.kind.known() { TEAL } else { MUTED }
+                ),
+                label(bytes(node.size.allocated)),
+                icon(Icon::Arrow, TEAL, 17)
+            ]
+            .spacing(8)
+            .align_y(Center),
+            iced::widget::progress_bar(0.0..=1., share as f32).girth(4),
+            note(
+                format!(
+                    "{} logiques · {} · {:.1} % du dossier",
+                    bytes(node.size.bytes),
+                    files(node.size.files),
+                    share * 100.
+                )
+                .replace('.', ",")
+            )
+        ]
+        .spacing(5);
+        body = body.push(
+            button(line)
+                .on_press(send(Event::GameDetails(row)))
+                .style(|theme, status| button::Style {
+                    background: Some(
+                        if status == button::Status::Hovered {
+                            HIGHLIGHT
+                        } else {
+                            BG
+                        }
+                        .get(theme)
+                        .into(),
+                    ),
+                    border: edge(Color::TRANSPARENT, 8.),
+                    ..Default::default()
+                })
+                .width(Fill)
+                .padding([9, 12]),
+        );
+        if p.game_details == Some(row) {
+            let children = tree.children(item.index);
+            let mut info = column![
+                label(tree.path(item.index).display().to_string()),
+                note(item.kind.reason())
+            ]
+            .spacing(6);
+            let volumes = item.space(tree, &p.volumes);
+            if !volumes.is_empty() {
+                info = info.push(note("Autres volumes · estimation hors marge du lanceur. Actualisez les disques avant de décider."));
+                for (id, space) in volumes {
+                    info = info.push(match space {
+                        Ok(0) => badge(format!("{id}: aucune marge"), WARM),
+                        Ok(n) => badge(format!("{id}: {} resteraient libres", bytes(n)), TEAL),
+                        Err(n) => badge(format!("{id}: il manque {}", bytes(n)), WARM),
+                    });
+                }
+            } else if tree.skipped.partial()
+                || tree.skipped.excluded != 0
+                || tree.skipped.aliases != 0
+            {
+                info = info.push(note("Estimation sur les autres volumes indisponible : analyse incomplète ou éléments ignorés."));
+            }
+            if !children.is_empty() {
+                info = info.push(note("Éléments les plus volumineux · taille logique"));
+                for &k in children.iter().take(5) {
+                    let child = &tree.nodes[k];
+                    info = info.push(
+                        row![
+                            container(note(compact(&child.name, 58))).width(Fill),
+                            label(bytes(child.size.bytes))
+                        ]
+                        .spacing(8),
+                    );
+                }
+            }
+            body = body.push(
+                info.push(
+                    row![
+                        light("Explorer dans Sentinel", send(Event::Visit(item.index))),
+                        light("Masquer", send(Event::GameDetails(row)))
+                    ]
+                    .spacing(8),
+                ),
+            );
+        }
+    }
+    card(body)
 }
 
 fn list<'a>(p: &'a Panel, tree: &'a Tree) -> View<'a> {
