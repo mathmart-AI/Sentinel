@@ -1,6 +1,6 @@
 # Confidentialité de Sentinel
 
-24 décembre 2026 · Sentinel-Maintenance 6.0.1 pour Windows · Français et anglais
+26 décembre 2026 · Sentinel-Maintenance pour Windows · GitHub 6.1.0 et diagnostic Store 6.0.1 · Français et anglais
 
 **Responsable :** Mathis Martini (mathmart), Suisse. Contact : [support@mathmart.ch](mailto:support@mathmart.ch). [Assistance du projet](https://github.com/mathmart-AI/Sentinel/blob/main/SUPPORT.md). Ne publiez pas de données personnelles dans un ticket.
 
@@ -17,6 +17,8 @@ Le stockage est analysé à votre demande. Les noms, dates et tailles sont lus p
 Seul le choix du thème est mémorisé par Sentinel dans les paramètres locaux du paquet. Les résultats restent dans la session de Sentinel et sont abandonnés à la fermeture de l’application. Cette édition ne crée ni historique de maintenance ni rapport de support. Elle ne lance pas l’installateur externe, WinGet, le catalogue de Sentinel ou une recherche de version sur GitHub. Les mises à jour de l’application relèvent du Microsoft Store. Les liens d’aide et de confidentialité ouvrent GitHub dans votre navigateur uniquement si vous cliquez dessus. Windows et ses composants peuvent avoir leurs propres journaux et connexions.
 
 ## Édition complète GitHub (Setup et ZIP)
+
+Dans la 6.1, le moniteur consulte les compteurs locaux. Un essai démarré par l’utilisateur continue pendant la durée choisie, même fenêtre réduite. Les courbes et les résultats comparatifs restent en mémoire, sans export automatique. L’onglet Jeux réutilise les noms et tailles du dossier analysé pour classer les bibliothèques, sans ouvrir de compte de jeu ni transmettre cet inventaire. L’estimation des caches examine les métadonnées des fichiers admissibles. Une estimation seule ne supprime aucun fichier.
 
 Des opérations supplémentaires peuvent lire les préférences Windows, le registre, les caches et les informations nécessaires aux mises à jour. Les profils utilisent un identifiant local de la machine pour éviter d’appliquer une sauvegarde à un autre PC. Les préférences, dont le thème d’affichage, et les sauvegardes de restauration du compte utilisent notamment `HKCU\Software\SentinelMaintenance`.
 
@@ -40,7 +42,7 @@ Pour poser une question, demander l’accès à vos données, leur rectification
 
 # Sentinel privacy notice
 
-24 December 2026 · Sentinel-Maintenance 6.0.1 for Windows
+26 December 2026 · Sentinel-Maintenance for Windows · GitHub 6.1.0 and Store diagnostic 6.0.1
 
 **Controller:** Mathis Martini (mathmart), Switzerland. Contact: [support@mathmart.ch](mailto:support@mathmart.ch). [Project support](https://github.com/mathmart-AI/Sentinel/blob/main/SUPPORT.md). Do not post personal data in a public issue.
 
@@ -57,6 +59,8 @@ Storage analysis is on demand. It reads names, timestamps and sizes. Duplicate d
 The only preference saved by this edition is the theme in the package’s local settings. Results are held for the app session and discarded on exit. This edition does not create maintenance history or support reports, start an external installer, run WinGet or request the Sentinel catalog or GitHub releases. The Microsoft Store manages app updates. Help and privacy links open GitHub in your browser only when clicked. Windows components may maintain their own logs and connections.
 
 ## Full GitHub edition (Setup and ZIP)
+
+In 6.1 the monitor reads local counters. A user-started trial continues for the selected duration even if the window is minimized. Graphs and comparisons stay in memory and are not exported automatically. The Games tab reuses names and sizes from the scanned folder to classify libraries without accessing a game account or sending the inventory. Cache estimates use eligible file metadata. An estimate alone does not delete files.
 
 Maintenance may also access Windows settings, registry entries, caches and update information. Profiles use a local machine identifier to avoid restoring a backup on another PC. Preferences, including the display theme, and recovery data are stored under `HKCU\Software\SentinelMaintenance` in the user registry.
 

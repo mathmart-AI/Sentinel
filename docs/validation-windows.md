@@ -20,7 +20,7 @@ Cette procédure sépare les essais de lecture des opérations qui modifient un 
 
 13. Sous **Mises à jour**, vérifiez l’horodatage UTC du catalogue signé. Sans lancer d’installation, conservez une sélection et passez une échéance de six heures (ou mettez la VM en veille plus de six heures). La sélection doit rester intacte. Utilisez **Actualiser** pour recalculer la liste. Sur une VM sans connexion, distinguez le cache non expiré, l’index de secours et les sources Windows indisponibles.
 
-## En préparation · 6.1, moniteur matériel
+## 6.1 · Moniteur matériel
 
 Tests du [moniteur](moniteur.md) en lecture seule. La CI vérifie aussi le format, Clippy, les deux éditions, l’installation du futur MSIX sur VM sans soumission et le Setup de bureau depuis la 6.0.1. Ces essais Windows Server ne remplacent pas un PC client.
 
@@ -47,6 +47,10 @@ Comparer deux essais dans chaque édition : lancer A sur une minute, réduire la
 ### Estimation des caches 6.1
 
 Sur un profil de test, comparer **Entretien** (bureau) et **Caches** (MSIX installé) sur les mêmes fichiers témoins. Vérifier les trois seuils 7/30/90 jours, le tri par allocation, les dossiers non accessibles et l’absence de chemins dans les journaux. Aucun scan à la navigation. Vérifier que le MSIX mesure le profil du compte et non ses propres données privées ; aucun bouton de suppression ni demande UAC. Sur le bureau, changer le seuil après sélection, vérifier que les cases sont décochées, puis vérifier le récapitulatif et annuler.
+
+### Bibliothèques de jeux 6.1
+
+Sur le PC de test, sélectionner une bibliothèque locale, cliquer sur **Analyser**, puis ouvrir **Jeux**. Comparer les tailles aux propriétés des dossiers et au lanceur. Tester une racine Steam, un jeu inconnu et deux dossiers portant un même nom sur des disques différents. Vérifier la recherche, les dossiers partagés et les cinq éléments les plus volumineux. Actualiser les volumes et contrôler l’estimation de place sur une autre lettre, y compris si elle est insuffisante. Si l’inventaire est incomplet, l’estimation doit être masquée. Aucun déplacement, lancement ou nettoyage depuis cet onglet.
 
 ## Depuis la 6.0.1 · apparence et diagnostic MSIX
 

@@ -2,16 +2,16 @@
 
 Dans **Entretien → Estimer l’espace**, Sentinel lit les dossiers du compte actuel. L’estimation ne supprime rien. Les cases sont vides au départ. Cochez les catégories souhaitées ou utilisez **Tout sélectionner**. Fermez vos navigateurs, cliquez sur **Nettoyer**, puis relisez le récapitulatif. L’annulation conserve tous les fichiers. Une confirmation lance une **suppression définitive**, sans passage par la Corbeille.
 
-## En préparation · 6.1
+## Comparer les seuils · depuis la 6.1
 
-Sur la branche de développement, une seule estimation compare les données âgées d’au moins **7, 30 ou 90 jours** depuis leur dernière modification. Ces chiffres se recouvrent, ils ne s’additionnent pas. Les catégories sont triées par espace alloué et les barres en indiquent la part. Les fichiers compressés ou très petits peuvent occuper un espace différent de leur taille logique. L’espace libre effectivement gagné n’est pas garanti.
+Une seule estimation compare les données âgées d’au moins **7, 30 ou 90 jours** depuis leur dernière modification. Ces chiffres se recouvrent, ils ne s’additionnent pas. Les catégories sont triées par espace alloué et les barres en indiquent la part. Les fichiers compressés ou très petits peuvent occuper un espace différent de leur taille logique. L’espace libre effectivement gagné n’est pas garanti.
 
 - **Bureau → Entretien** : changer de seuil réinitialise la sélection. Seuls les fichiers déjà assez anciens au moment de la mesure peuvent être proposés. La confirmation rappelle le seuil, les catégories et le volume. L’âge est revérifié juste avant le retrait.
-- **Diagnostic MSIX → Caches** : uniquement sur demande, avec les droits du compte. L’analyse se limite aux métadonnées des emplacements locaux ci-dessous. Elle ne conserve que des statistiques en mémoire, sans liste de fichiers à supprimer, rapport persistant ou transmission. Aucune action de nettoyage. Cette page ne fait pas partie du paquet 6.0.1.
+- **Diagnostic MSIX de test 6.1 → Caches** : uniquement sur demande, avec les droits du compte. L’analyse se limite aux métadonnées des emplacements locaux ci-dessous. Elle ne conserve que des statistiques en mémoire, sans liste de fichiers à supprimer, rapport persistant ou transmission. Aucune action de nettoyage. Cette page ne fait pas partie du paquet 6.0.1.
 
 ## Ce qui peut être proposé
 
-Les six catégories partent du dossier local du compte Windows, normalement `%LOCALAPPDATA%`. La date de dernière modification doit remonter à **au moins sept jours**.
+Les six catégories partent du dossier local du compte Windows, normalement `%LOCALAPPDATA%`. La date de dernière modification doit remonter à **au moins 7, 30 ou 90 jours**, selon le seuil choisi.
 
 | Catégorie | Limites |
 |---|---|
