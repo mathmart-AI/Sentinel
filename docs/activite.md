@@ -37,3 +37,11 @@ La limite conserve en priorité les applications en tête pour chacun des quatre
 - Observer avec et sans fournisseur de capteurs. Vérifier la lisibilité d’une sonde absente et comparer les températures disponibles au même instant. Comparer les définitions de compteurs avant d’interpréter un écart avec le Gestionnaire des tâches.
 - Tester l'arrêt, la réouverture et l'effacement sur des données de test. Vérifier le temps CPU et la mémoire du moniteur en direct puis sur la durée, sur un PC portable et fixe. La simulation de huit jours des tests unitaires ne remplace pas un essai d’une semaine sur machine réelle.
 - Pour la validation Windows manuelle, le test facultatif `monitor::activity::panel::tests::live_background` lit les vrais compteurs sur deux intervalles, vérifie la relecture et efface uniquement ses propres agrégats temporaires. Aucun nom réel n’est imprimé par le test. La rotation de huit jours est aussi simulée sur disque.
+
+### Rejouer une semaine sans attendre sept jours
+
+```text
+cargo test --release --locked -- monitor::activity::tests::weekly_stress monitor::activity::tests::replay_measurements --ignored --nocapture --test-threads=1
+```
+
+Données synthétiques uniquement, dans des dossiers temporaires. Le premier scénario génère 672 tranches avec 65 puis 256 noms, relit les fichiers et chronomètre 15 recalculs du bilan et des leaders. Le deuxième rejoue 20 160 comparaisons espacées de 30 secondes simulées, 10 080 relevés thermiques et autant d’écritures. Il vérifie le temps total, le pic et son horodatage après relecture. La CI lance ces scénarios en mode développement : le temps indiqué ne représente ni la consommation au repos ni la vitesse de l’application distribuée.

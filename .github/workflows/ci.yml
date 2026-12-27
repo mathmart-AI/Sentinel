@@ -102,6 +102,13 @@ jobs:
             if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) { throw "Native test failed: $case" }
           }
           if ((Test-Path $key) -or (Test-Path (Join-Path $dir 'fixture.txt'))) { throw 'Fixture removal failed' }
+      - name: Rejouer une semaine de mesures synthétiques sur disque
+        timeout-minutes: 5
+        run: |
+          $result = cargo test --locked -- monitor::activity::tests::weekly_stress monitor::activity::tests::replay_measurements --ignored --nocapture --test-threads=1
+          $code = $LASTEXITCODE
+          $result | Write-Output
+          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 2 passed;')) { throw 'Synthetic week tests missing or failed' }
       - name: Déplacement et corbeille sur fichier témoin de la VM
         run: cargo test --locked windows::storage::change::tests::live_file_actions -- --exact --ignored --nocapture
       - name: Liaisons locales et distinction Windows client / serveur

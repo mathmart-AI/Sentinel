@@ -391,3 +391,143 @@ fn activity_board_renders_and_switches_periods() {
         app.monitor.activity.period = Period::Week;
     }
 }
+
+fn scratch_dir(root: &tempfile::TempDir) -> std::path::PathBuf {
+    // macOS /var is a symlink; Windows canonicalize() returns a verbatim
+    // prefix, which the normal local-directory policy intentionally rejects.
+    #[cfg(unix)]
+    return root.path().canonicalize().unwrap();
+    #[cfg(not(unix))]
+    root.path().to_path_buf()
+}
+
+#[test]
+#[ignore = "Local synthetic seven-day responsiveness benchmark, no live data"]
+fn weekly_stress() {
+    use std::{hint::black_box, time::Instant};
+    let root = tempfile::tempdir().unwrap();
+    let dir = scratch_dir(&root);
+    let end = START + WEEK - 1;
+    for count in [65, 256] {
+        let start = Instant::now();
+        for index in 0..672 {
+            let time = START + index * SLOT;
+            let mut slot = Bucket::new(time);
+            let mut apps = BTreeMap::new();
+            for n in 0..count {
+                let name = format!("activité-de-test-{n:03}.exe");
+                let weight = f64::from((n * 7 + index as i32) % count) / f64::from(count);
+                apps.insert(
+                    name.clone(),
+                    Reading {
+                        name,
+                        cpu: Some(100.0 * weight / f64::from(count)),
+                        ram: Some(100_000_000 + (weight * 1e8) as u64),
+                        gpu: (n % 3 == 0).then_some(100.0 * weight / f64::from(count)),
+                        io: Some((1e9 * weight) as u64),
+                        instances: 2,
+                    },
+                );
+            }
+            slot.observe(
+                &Sample {
+                    apps,
+                    elapsed_ms: 900_000,
+                    limited: false,
+                },
+                time + 899,
+            );
+            slot.temperatures(
+                Temperatures {
+                    cpu: Some(73.),
+                    gpu: Some(62.),
+                    disk: Some(38.),
+                },
+                time + 150,
+            );
+            archive::save(&dir, &slot).unwrap();
+        }
+        let write_ms = start.elapsed().as_millis();
+        let size: u64 = std::fs::read_dir(dir.join("SentinelMaintenance/Activite-v1"))
+            .unwrap()
+            .map(|p| p.unwrap().metadata().unwrap().len())
+            .sum();
+        let start = Instant::now();
+        let loaded = archive::load(&dir, end).unwrap();
+        assert!(!loaded.incomplete && loaded.journal.buckets.len() == 672);
+        let read_ms = start.elapsed().as_millis();
+        let mut times = Vec::new();
+        for _ in 0..15 {
+            let start = Instant::now();
+            let summary = loaded.journal.summary(end, Period::Week);
+            let leaders =
+                loaded
+                    .journal
+                    .leaders(end, Period::Week, Sort::Cpu, Basis::Period, "", false);
+            assert_eq!(summary.apps.len(), count as usize);
+            assert_eq!(summary.elapsed_ms, 604_800_000);
+            assert_eq!(leaders.iter().flatten().count(), 672);
+            black_box((summary, leaders));
+            times.push(start.elapsed().as_micros());
+        }
+        times.sort();
+        println!(
+            "7d bench · {count} groups · {size} bytes · write {write_ms} ms · read {read_ms} ms · median {} us · maximum {} us",
+            times[7], times[14]
+        );
+        archive::clear(&dir).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "Replay a week of half-minute readings without waiting for wall time"]
+fn replay_measurements() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = scratch_dir(&root);
+    let mut week = Journal::default();
+    let mut base = processes(0, 0);
+    let elapsed_ms = 30_000u64;
+    let mut temp_count = 0;
+    let mut peak_at = 0;
+    let mut writes = 0;
+    for n in 0..20160u64 {
+        let captured = START + (n as i64) * 30 + 29;
+        let next = processes((n + 1) * 30_000_000, (n + 1) * 1024);
+        let sample = next.compare(Some(&base), elapsed_ms);
+        let bucket = week.current_at(captured, captured);
+        bucket.observe(&sample, captured);
+        if n % 2 == 1 {
+            let peak = n == 18_001;
+            if peak {
+                peak_at = captured;
+            }
+            bucket.temperatures(
+                Temperatures {
+                    cpu: Some(if peak { 84. } else { 42. }),
+                    gpu: Some(52.),
+                    disk: None,
+                },
+                captured,
+            );
+            temp_count += 1;
+            archive::save(&dir, bucket).unwrap();
+            writes += 1;
+        }
+        base = next;
+    }
+    let end = START + WEEK - 1;
+    let loaded = archive::load(&dir, end).unwrap();
+    assert_eq!(loaded.journal.buckets.len(), 672);
+    assert!(!loaded.incomplete);
+    let summary = loaded.journal.summary(end, Period::Week);
+    assert_eq!(summary.heat[0].count, 10_080);
+    assert_eq!(summary.heat[0].peak, 84.);
+    assert_eq!(summary.heat[0].peak_at, peak_at);
+    assert_eq!(summary.heat[2].mean(), None);
+    assert_eq!(summary.elapsed_ms, 604_800_000);
+    assert_eq!(summary.apps["browser.exe"].cpu_ms, 604_800_000);
+    assert_eq!(summary.apps["browser.exe"].io, Some(2 * 20160 * 1024));
+    println!(
+        "Replay: 20160 samples, {temp_count} temperatures, {writes} saves; 672 slots; expected peak recovered."
+    );
+}
