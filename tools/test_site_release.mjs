@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import channel from "../site/release.js";
 
 function fixture(version = "6.2.0") {
@@ -71,4 +73,69 @@ test("the public request omits credentials and handles failed or malformed respo
     Response.json(fixture(), { headers: { "content-length": 2000000 } })]) {
     assert.equal(await channel.currentRelease(), null);
   }
+});
+
+test("an open page follows a new stable, pauses while hidden and recovers after a failed lookup", async () => {
+  const elements = {}, events = {}, timers = new Map();
+  const listen = (event, fn) => { events[event] = fn; };
+  const document = {
+    hidden: false,
+    addEventListener: listen,
+    getElementById: id => elements[id] ??= { addEventListener: listen },
+  };
+  let now = 0, calls = 0, version = "6.2.0";
+  const interval = 10 * 60 * 1000;
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const check = expected => {
+    const release = channel.stableRelease(fixture(expected));
+    assert.equal(elements.version.textContent, "Version " + expected);
+    assert.equal(elements.notes.href, release.notes);
+    for (const id of ["setup", "zip", "hashes"]) assert.equal(elements[id].href, release[id].href);
+    assert.equal(elements.zip.hidden, false);
+    assert.equal(elements["release-status"].hidden, true);
+  };
+
+  // Run the browser entry point with a synthetic clock. No live API or DOM dependency.
+  runInNewContext(readFileSync(new URL("../site/release.js", import.meta.url), "utf8"), {
+    document, window: { addEventListener: listen }, AbortController, Date: { now: () => now },
+    setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
+    clearTimeout(fn) { timers.delete(fn); },
+    async fetch() {
+      calls++;
+      return version ? Response.json(fixture(version)) : new Response(null, { status: 503 });
+    },
+  });
+  await settle();
+  check("6.2.0");
+  assert.deepEqual([...timers.values()], [interval]);
+  version = "6.3.0";
+  now = interval - 1;
+  await events.pageshow();
+  assert.equal(calls, 1);
+  assert.deepEqual([...timers.values()], [1]);
+  now++;
+  await [...timers.keys()][0]();
+  check("6.3.0");
+  assert.equal(calls, 2);
+
+  document.hidden = true;
+  await events.visibilitychange();
+  assert.equal(timers.size, 0);
+  now += interval;
+  await events.pageshow();
+  assert.equal(calls, 2);
+  version = null;
+  document.hidden = false;
+  await events.visibilitychange();
+  assert.equal(calls, 3);
+  assert.equal(elements.zip.hidden, true);
+  assert.equal(elements["release-status"].hidden, false);
+  for (const id of ["setup", "zip", "hashes", "notes"]) {
+    assert.equal(elements[id].href, "https://github.com/mathmart-AI/Sentinel/releases/latest");
+  }
+  version = "6.3.0";
+  events.click();
+  await settle();
+  assert.equal(calls, 4);
+  check("6.3.0");
 });

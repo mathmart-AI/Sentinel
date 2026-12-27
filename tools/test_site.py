@@ -69,8 +69,10 @@ class SiteTests(unittest.TestCase):
                 self.assertIn(path, files, name)
                 if url.fragment:
                     self.assertIn(url.fragment, pages[path].ids)
-                if path.endswith(".png") and not path.endswith("-dark.png"):
-                    self.assertIn(path[:-4] + "-dark.png", files)
+                if path.endswith(".png"):
+                    stem = path[:-4].removesuffix("-dark")
+                    self.assertIn(stem + ".png", files)
+                    self.assertIn(stem + "-dark.png", files)
         self.assertIn(b"Sentinel privacy notice", files["sentinel/privacy/en/index.html"])
         self.assertIn(b"support@mathmart.ch", files["sentinel/support/index.html"])
         for name, page in pages.items():
