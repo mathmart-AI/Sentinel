@@ -94,7 +94,7 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 
 ### 6.3 · Chronologie et restauration
 
-**Développement bureau uniquement** · [Relevés de température et d’activité des applications](docs/activite.md) en direct et sur une semaine, si activés.
+**Édition GitHub 6.3.0** · [Températures et applications](docs/activite.md) en direct et sur sept jours sur activation, [chronologie locale](docs/chronologie.md), [centre de restauration](docs/restauration.md) et [réseau et support Windows](docs/reseau-support.md). La recette sur PC client reste ouverte.
 
 - Regrouper erreurs Windows, pilotes, mises à jour, profils et mesures de stockage dans une chronologie locale. Distinguer corrélation et cause confirmée.
 - Lister les actions réversibles avec sauvegarde disponible, aperçu et vérification après restauration. Expliquer les actions irréversibles.
@@ -108,7 +108,7 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 - Navigation et réduction possibles pendant une analyse. Pas de maintenance ni de téléchargement d’un installateur au démarrage sans accord.
 - Une mesure absente est inconnue, pas nulle. Conserver les protections Windows et ne jamais contourner une demande d’autorisation.
 - Prévisualiser les effets d’une action, confirmer les changements, mesurer le résultat et conserver une voie de restauration quand elle existe. Une mise à la corbeille n’est pas un gain immédiat d’espace libre.
-- Pour les versions 5.8, 5.9, 6.0, 6.1 et 6.2 : CI, tests natifs, installation, mise à niveau depuis la stable précédente, relance et provenance sur Windows Server 2025 x64 avant publication. La recette complémentaire sur PC Windows 10 et 11 est réalisée par le propriétaire après publication. Une VM Windows Server ne remplace pas ces essais. Voir [la recette](docs/validation-windows.md).
+- Pour les versions 5.8, 5.9, 6.0, 6.1, 6.2 et 6.3 : CI, tests natifs, installation, mise à niveau depuis la stable précédente, relance et provenance sur Windows Server 2025 x64 avant publication. La recette complémentaire sur PC Windows 10 et 11 est réalisée par le propriétaire après publication. Une VM Windows Server ne remplace pas ces essais. Voir [la recette](docs/validation-windows.md).
 - Pour une stable : Setup x64, ZIP contenant le même Setup, empreintes, provenance, essai depuis la version précédente et contrôle du canal GitHub. [Mode opératoire](docs/publication.md).
 
 ## À arbitrer après le premier cycle

@@ -1,4 +1,4 @@
-# Réseau et calendrier Windows · GitHub 6.3 en développement
+# Réseau et calendrier Windows · édition GitHub 6.3.0
 
 Dans **Diagnostics**, choisissez une des deux cartes. Elles fonctionnent avec le compte courant, indépendamment du diagnostic complet qui peut demander une autorisation. Les résultats restent dans l’historique local des diagnostics, sans les identifiants réseau. Il n’y a ni changement de configuration ni envoi de rapport.
 

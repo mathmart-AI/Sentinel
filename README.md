@@ -1,14 +1,14 @@
-# Sentinel Maintenance · 6.2.0
+# Sentinel Maintenance · 6.3.0
 
-Édition complète sur GitHub : [sessions de jeu temporaires](docs/session-jeu.md), [comparaison de fluidité](docs/temps-image.md) et [copies de parties](docs/parties.md). Ce téléchargement pour PC est indépendant du paquet de diagnostic Microsoft Store 6.0.1.
+Édition complète sur GitHub : suivez la consommation des applications, replacez un incident dans son contexte et retrouvez les sauvegardes de vos réglages. Ce téléchargement pour PC est indépendant du paquet de diagnostic Microsoft Store 6.0.1.
 
 [Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Feuille de route et calendrier](ROADMAP.md) · [Jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Assistance](SUPPORT.md) · [Sécurité](SECURITY.md) · [Contribuer](CONTRIBUTING.md)
 
-**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v6.2.0/Sentinel-Setup-6.2.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v6.2.0/Sentinel-6.2.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v6.2.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
+**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v6.3.0/Sentinel-Setup-6.3.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v6.3.0/Sentinel-6.3.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v6.3.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
 
-Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser Sentinel 6.2.0.
+Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser Sentinel 6.3.0.
 
-**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. Vous pouvez passer directement des versions 5.7, 5.8, 5.9, 6.0.0, 6.0.1 ou 6.1.0 à la 6.2.0, sans installer les versions intermédiaires. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
+**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. Vous pouvez passer directement des versions 5.7, 5.8, 5.9, 6.0.0, 6.0.1, 6.1.0 ou 6.2.0 à la 6.3.0, sans installer les versions intermédiaires. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
 
 **Déjà sur la 5.4 ou la 5.5 ?** Le dépôt a été renommé. Fermez Sentinel, téléchargez le Setup ci-dessus et lancez-le une fois, sans désinstaller l’ancienne version. Laissez **Relancer Sentinel** coché et cliquez sur **Terminer**. [Guide 5.6 : mise à niveau, démarrage et analyses](docs/guide-5.6.md).
 
@@ -17,6 +17,14 @@ Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AM
 **Depuis la 5.9** · [Nettoyage ciblé](docs/nettoyage.md) : comparez les six catégories, choisissez celles à traiter et contrôlez le bilan de chacune.
 
 **Depuis la 6.0** · [Applications](docs/applications.md) : recherchez les logiciels de bureau, MSIX, WinGet et portables, mesurez un dossier compatible et prévisualisez la réparation ou le retrait de produits MSI vérifiés. Les autres fiches restent en lecture seule.
+
+## Nouveautés de la 6.3.0
+
+- **Vue d’ensemble → [Températures et applications](docs/activite.md)** : affichez les applications les plus gourmandes en CPU, GPU, mémoire et entrées/sorties. Le direct ne crée pas de journal. **Activer le suivi 7 j** conserve les mesures localement, même fenêtre réduite. Fermer Sentinel arrête le suivi. Les températures dépendent des capteurs disponibles.
+- **Historique → [Chronologie locale](docs/chronologie.md)** : rapprochez les rapports, les mesures de stockage et, sur demande, les événements Windows. Prévisualisez un export limité aux compteurs de la période.
+- **Profils → [Centre de restauration](docs/restauration.md)** : examinez et restaurez séparément les sauvegardes compatibles du compte, après confirmation.
+- **[Diagnostics](docs/reseau-support.md)** : mesurez le trafic réseau local et consultez le calendrier de support de votre édition de Windows.
+- **Accueil et navigation** : retrouvez les raccourcis sur la vue d’ensemble modernisée. L’indice de santé apparaît uniquement quand les quatre volets du bilan sont disponibles.
 
 ## Nouveautés de la 6.2.0
 
@@ -30,7 +38,7 @@ Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AM
 
 Ouvrez **Moniteur** pour suivre CPU, mémoire vive, GPU, mémoire vidéo, débits des disques et du réseau. Les cartes et capteurs dépendent du matériel et de ce que fournit Windows. Sélectionnez **1 min**, **5 min** ou **15 min** ; survolez la courbe pour lire une valeur à une heure précise. La pause fige la vue. Hors essai chronométré, quitter la page ou réduire la fenêtre suspend les nouvelles lectures.
 
-En développement pour l’édition GitHub 6.3 : **Vue d’ensemble → [Températures et applications](docs/activite.md)** ouvre le classement sans activer de journal. Seul **Activer le suivi 7 j** autorise la conservation locale des mesures d’activité, y compris fenêtre réduite. L’accueil montre un indice de santé uniquement si les quatre volets du bilan sont disponibles.
+Les courbes globales et le [suivi facultatif des applications](docs/activite.md) sont indépendants : seul ce dernier peut tenir un historique sur sept jours.
 
 **Comparer** permet de mesurer deux fois le même parcours, par exemple avant et après un changement de profil. Chaque essai se poursuit en arrière-plan pendant la durée choisie. Sentinel affiche moyennes et pics, puis l’écart B − A pour les mesures complètes d’un même composant. C’est la charge de tout le PC, pas un compteur de FPS.
 
@@ -46,8 +54,8 @@ Le moniteur ne demande pas les droits administrateur. Les mesures restent en mé
 
 ## Sur le PC Windows
 
-1. Téléchargez **Sentinel-Setup-6.2.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v6.2.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.2.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
-2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-6.2.0-x64.exe -Algorithm SHA256` aux empreintes publiées. Pour vérifier la [provenance GitHub](https://github.com/mathmart-AI/Sentinel/attestations), utilisez `gh attestation verify .\Sentinel-Setup-6.2.0-x64.exe -R mathmart-AI/Sentinel --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Procédure de vérification](docs/publication.md).
+1. Téléchargez **Sentinel-Setup-6.3.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v6.3.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.3.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
+2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-6.3.0-x64.exe -Algorithm SHA256` aux empreintes publiées. Pour vérifier la [provenance GitHub](https://github.com/mathmart-AI/Sentinel/attestations), utilisez `gh attestation verify .\Sentinel-Setup-6.3.0-x64.exe -R mathmart-AI/Sentinel --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Procédure de vérification](docs/publication.md).
 3. Fermez toute version de Sentinel déjà ouverte. Double-cliquez sur le Setup et autorisez l’installation pour le PC. À la fin de l’installation, cochez **Ouvrir Sentinel** ou utilisez le raccourci du menu Démarrer ou du Bureau. L’installation ne lance aucun nettoyage, aucune mise à jour ni optimisation.
 4. Ouvrez Sentinel normalement, puis acceptez la demande Windows pour cette session. **Lancer le bilan** donne un résumé rapide. **Diagnostics → Diagnostic complet** enregistre un rapport local, sans modifier les réglages.
 5. Pour rechercher des virus, ouvrez **Sécurité → Analyse rapide**. Dans **Mises à jour**, choisissez **Tout mettre à jour** pour le lot global, ou cochez uniquement les pilotes, paquets Windows et applications souhaités puis cliquez sur **Installer la sélection**. Vérifiez le récapitulatif et les accords avant de confirmer.
@@ -71,7 +79,7 @@ Après confirmation, Sentinel contrôle le redémarrage et le stockage, actualis
 
 Le **diagnostic complet** réunit l’audit de sécurité avancé, le registre, les performances, les événements récents et l’état des volumes. Les contrôles ciblés restent disponibles séparément. Le diagnostic ne lance ni mise à jour, ni antivirus, ni réparation.
 
-En développement pour l’édition GitHub 6.3 : [réseau local et calendrier de support Windows](docs/reseau-support.md) en lecture seule, séparément ou dans le diagnostic complet. Pas de test de débit Internet, pas de validation de licence.
+Depuis la 6.3 sur GitHub : [réseau local et calendrier de support Windows](docs/reseau-support.md) en lecture seule, séparément ou dans le diagnostic complet. Pas de test de débit Internet, pas de validation de licence.
 
 - **Registre** : 53 valeurs de sécurité et 12 de performance. Les stratégies absentes, illisibles et hors format sont distinguées. Aucune suppression générale de clés. Le volet **Profils → Options de maintenance** permet d’afficher les extensions et de désactiver la lecture automatique, avec sauvegarde et restauration séparées.
 - **Sécurité** : contrôles de Defender, des trois profils de pare-feu, du TPM, du chiffrement et des protections Windows. Une ancienne détection n’est pas assimilée à une menace active.
@@ -162,7 +170,7 @@ Ouvrez **Démarrage → Actualiser** pour consulter les lancements [Run et RunOn
 
 ## Optimisation et entretien
 
-En développement pour l’édition GitHub 6.3 : **Profils → [Centre de restauration](docs/restauration.md)** regroupe les sauvegardes compatibles du compte (profil, Explorateur et démarrage), avec aperçu et confirmation séparés. Il ne remplace pas un point de restauration Windows.
+Depuis la 6.3 sur GitHub : **Profils → [Centre de restauration](docs/restauration.md)** regroupe les sauvegardes compatibles du compte (profil, Explorateur et démarrage), avec aperçu et confirmation séparés. Il ne remplace pas un point de restauration Windows.
 
 Dans **Profils**, **Actualiser les profils** actualise aussi la charge mémoire, les cinq premiers groupes de processus par nom et les entrées de démarrage. La mémoire partagée peut apparaître plusieurs fois. Sentinel ne ferme pas ces programmes et ne désactive pas automatiquement leur lancement.
 
@@ -188,7 +196,7 @@ Dans **Entretien**, [estimez les fichiers temporaires et caches](docs/nettoyage.
 
 ## Historique et désinstallation
 
-En développement pour le bureau 6.3 : [chronologie locale](docs/chronologie.md) · rapports, journaux Windows facultatifs, contexte d’un incident et export expurgé sur une période.
+Depuis la 6.3 sur GitHub : [chronologie locale](docs/chronologie.md) · rapports, journaux Windows facultatifs, contexte d’un incident et export expurgé sur une période.
 
 **Historique → Ouvrir le dossier** ou **Win + R** puis `%LOCALAPPDATA%\SentinelMaintenance`. Le dossier conserve jusqu’à 30 bilans `bilan-*.json` et 30 traces `operation-*.log`. La trace commence au lancement de l’opération et note les étapes ; sans ligne de fin, la fin n’est pas confirmée. L’estimation de nettoyage et la lecture de profil ne sont pas archivées. Les rapports 5.1 restent lisibles.
 

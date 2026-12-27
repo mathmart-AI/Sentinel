@@ -1,4 +1,4 @@
-# Centre de restauration · édition GitHub en développement (6.3)
+# Centre de restauration · édition GitHub 6.3.0
 
 Dans **Profils → Centre de restauration**, Sentinel relit les sauvegardes du **compte Windows courant**. La lecture seule ne crée ni point de restauration, ni rapport d’historique, ni copie des fichiers. Les changements confirmés restent consignés dans l’historique des opérations.
 

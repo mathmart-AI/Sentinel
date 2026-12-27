@@ -1,4 +1,4 @@
-# Chronologie locale · développement 6.3, bureau GitHub
+# Chronologie locale · édition GitHub 6.3.0
 
 Ouvrir **Historique → Chronologie locale**. L’affichage regroupe les rapports conservés, les mesures de stockage de la session et, sur demande uniquement, les métadonnées des journaux Windows. Aucune action sur le système ne part d’un événement.
 

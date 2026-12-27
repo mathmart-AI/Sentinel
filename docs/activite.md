@@ -1,4 +1,4 @@
-# Températures et applications · développement 6.3, bureau GitHub
+# Températures et applications · édition GitHub 6.3.0
 
 Ouvrir **Températures et applications** depuis **Vue d’ensemble** ou **Moniteur**. Le direct ne crée pas de fichier. Il s’arrête hors de cette vue sauf si le suivi est activé. **Retour aux courbes** retrouve les courbes globales à la seconde, les essais A/B et les captures de fluidité du [moniteur classique](moniteur.md). Pendant un essai, le raccourci de l’accueil renvoie à sa progression.
 

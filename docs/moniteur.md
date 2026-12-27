@@ -4,7 +4,7 @@
 
 **HWiNFO n’est pas requis.** Ouvrez **Moniteur** dans l’édition de bureau 6.1 ou dans une version de test 6.1 du diagnostic. Sentinel lit uniquement les compteurs locaux. Le moniteur ne lance ni installation ni maintenance ; il ne demande pas les droits administrateur. Vous pouvez l’ouvrir pendant une autre opération et revenir au suivi de celle-ci.
 
-**Développement bureau 6.3** · [Températures et applications](activite.md) ajoute une vue distincte avec suivi local facultatif sur sept jours. Les règles ci-dessous décrivent les courbes globales et les essais temporaires.
+**Édition GitHub 6.3.0** · [Températures et applications](activite.md) ajoute une vue distincte avec suivi local facultatif sur sept jours. Les règles ci-dessous décrivent les courbes globales et les essais temporaires.
 
 ## Lire les courbes
 
@@ -54,7 +54,7 @@ Le moniteur n’écrit pas de rapports, n’ajoute rien au ZIP d’assistance et
 ## Fournisseurs optionnels
 
 - **HWiNFO** : envisager une lecture de la mémoire partagée uniquement si le logiciel est déjà présent, compatible et activé par l’utilisateur. En version non Pro, [la mémoire partagée est limitée à 12 heures](https://www.hwinfo.com/licenses/) et sa réactivation est manuelle. Afficher l’expiration sans forcer de redémarrage. Vérifier les conditions du [SDK](https://www.hwinfo.com/sdk/) et de la distribution avant intégration ; ne rien inclure d’office.
-- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** : la vue Activité en développement peut lire les sondes compatibles déjà exposées via WMI ; aucune dépendance distribuée. Aucune installation automatique de pilote pour alimenter des graphiques.
+- **[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)** : la vue Températures et applications peut lire les sondes compatibles déjà exposées via WMI ; aucune dépendance distribuée. Aucune installation automatique de pilote pour alimenter des graphiques.
 - Une extension ne doit pas nécessiter la présence d’un service permanent pour utiliser la base. Si elle disparaît, conserver les courbes natives et marquer sa dernière valeur comme périmée.
 
 ## Critères de validation
