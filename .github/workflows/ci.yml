@@ -29,6 +29,8 @@ jobs:
         run: |
           python -m unittest discover -s tools
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test tools/test_site_release.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m unittest discover -s installer -p 'test_release_channel.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m unittest discover -s catalog

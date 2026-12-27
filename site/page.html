@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; @@CONNECT@@ img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>@@TITLE@@ · mathmart</title>
   <meta name="description" content="@@DESCRIPTION@@">
-  <meta name="theme-color" content="#0c2036">
+  <meta name="theme-color" content="#0b1824">
   <link rel="canonical" href="https://mathmart.ch/sentinel/@@PATH@@">
   <link rel="icon" href="@@ROOT@@media/sentinel.svg" type="image/svg+xml">
-  <script src="@@ROOT@@site.js"></script>
-  <link rel="stylesheet" href="@@ROOT@@style.css">
+  <script src="@@ROOT@@site.js?v=@@REV@@"></script>
+  <link rel="stylesheet" href="@@ROOT@@style.css?v=@@REV@@">
 </head>
 <body>
   <a class="skip" href="#main">@@SKIP@@</a>
@@ -20,16 +20,19 @@
       <a class="brand" href="@@ROOT@@" aria-label="Sentinel · mathmart"><img src="@@ROOT@@media/sentinel.svg" width="38" height="38" alt="">Sentinel</a>
       <nav aria-label="Navigation">
         <a href="@@ROOT@@#decouvrir">@@TOUR@@</a>
+        <a href="@@ROOT@@#installer">Installation</a>
         <a href="@@ROOT@@support/">Support</a>
-        <a href="@@ROOT@@privacy/">@@PRIVACY@@</a>
-        <a href="https://github.com/mathmart-AI/Sentinel">GitHub</a>
+        <a href="https://github.com/mathmart-AI/Sentinel">GitHub <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
       </nav>
-      <label id="appearance" hidden>@@THEME@@
+      <label id="appearance" hidden>
+        <span class="sr">@@THEME@@</span>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></svg>
         <select id="theme">
           <option value="system">@@SYSTEM@@</option>
           <option value="light">@@LIGHT@@</option>
           <option value="dark">@@DARK@@</option>
         </select>
+        <svg class="icon caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </label>
     </div>
   </header>

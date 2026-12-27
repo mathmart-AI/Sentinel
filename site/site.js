@@ -16,8 +16,8 @@ function applyTheme() {
   root.dataset.theme = dark ? "dark" : "light";
   const picker = document.getElementById("theme");
   if (picker) picker.value = mode;
-  for (const link of document.querySelectorAll("main a[href$='.png']")) {
-    link.href = link.href.replace(/(?:-dark)?\.png$/, dark ? "-dark.png" : ".png");
+  for (const link of document.querySelectorAll(".choices a, #zoom")) {
+    link.href = link.href.replace(/(?:-dark)?\.png(?=\?|$)/, dark ? "-dark.png" : ".png");
     const image = link.querySelector("img");
     if (image && image.src !== link.href) image.src = link.href;
   }
@@ -58,10 +58,29 @@ document.addEventListener("DOMContentLoaded", () => {
   const screenImage = document.getElementById("screen");
   const zoom = document.getElementById("zoom");
   const descriptions = {
+    bilan: "Accueil de Sentinel avec le bouton Lancer le bilan et les raccourcis.",
     disque: "Carte des dossiers et espace occupé par volume dans Sentinel.",
     "mises-a-jour": "Sélection et état des mises à jour proposées par Sentinel.",
     profils: "Options des profils de performances et de restauration des réglages.",
   };
+  const viewer = document.getElementById("viewer");
+  if (viewer?.showModal) {
+    for (const link of document.querySelectorAll("[data-zoom], .choices a")) {
+      link.addEventListener("click", event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const image = viewer.querySelector("img");
+        image.src = link.href;
+        image.alt = link.querySelector("img")?.alt ?? descriptions[link.closest("details").dataset.view];
+        document.getElementById("original").href = link.href;
+        viewer.showModal();
+        event.preventDefault();
+      });
+    }
+    viewer.querySelector("button").addEventListener("click", () => viewer.close());
+    viewer.addEventListener("click", event => {
+      if (event.target === viewer) viewer.close();
+    });
+  }
   for (const view of views) {
     view.addEventListener("toggle", () => {
       if (!view.open) return;

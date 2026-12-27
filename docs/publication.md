@@ -22,7 +22,15 @@ Une modification de `main`, de `master`, du wiki ou du [catalogue](catalogue.md)
 
 Le [workflow Store](../.github/workflows/store.yml) teste le MSIX de diagnostic. Sa tâche manuelle sur `main` conserve le paquet et les visuels sept jours, sans soumettre de produit. L’attestation de provenance n’est pas un certificat d’installation. Ne pas joindre ce MSIX non signé aux téléchargements de la version complète. Voir le [dossier Partner Center](microsoft-store.md).
 
-Pour le site, construire avec Python 3.11+ : `python3 tools/site_build.py`, puis `python3 -m unittest discover -s tools`. Prévisualiser uniquement `dist/site`. Le site ne partage pas de code avec le dashboard local historique dans `web/`. Après validation des trois téléchargements de la release, sauvegarder la version en ligne et déployer les seuls fichiers produits sous `dist/site/sentinel/`. Le ZIP `dist/Sentinel-site-X.Y.Z.zip` contient ce sous-dossier, **pas** la racine du site. Éviter les dossiers générés automatiquement par le gestionnaire d’archives. Retirer le ZIP du serveur après extraction. Vérifier les pages en HTTPS, puis déployer `dist/site/index.html` séparément si l'accueil doit pointer sur Sentinel. Ne jamais envoyer `dist/`, les sources, les dossiers cachés ni un fichier de configuration.
+## Site de téléchargement
+
+Une nouvelle stable ne nécessite plus de déploiement web. À l’ouverture puis toutes les dix minutes tant que la page reste visible, les accueils de [mathmart.ch](https://mathmart.ch/) et [Sentinel](https://mathmart.ch/sentinel/) consultent le même canal public que l’application. Le script local valide le tag, les trois noms, URL, tailles, états et formats d’empreintes avant de mettre à jour ensemble version, notes, Setup, ZIP et empreintes. Il ne vérifie pas le contenu des binaires. Si GitHub est indisponible, si le contrat change ou si JavaScript est désactivé, le lien pointe sur la page GitHub de la dernière stable, jamais sur une version figée. L’aide et la confidentialité ne font pas cette requête.
+
+Pour modifier la présentation, les captures ou la notice sur une branche stable :
+
+1. Construire avec Python 3.11+ : `python3 tools/site_build.py`, puis `python3 -m unittest discover -s tools` et `node --test tools/test_site_release.mjs` (Node 22+). Prévisualiser uniquement `dist/site`. Le site ne partage pas de code avec le dashboard historique dans `web/`.
+2. Sauvegarder les fichiers publics en ligne. Le ZIP `dist/Sentinel-site-X.Y.Z.zip` contient **seulement** le sous-dossier `sentinel/`. Déployer son contenu, sans dossier intermédiaire ni fichiers cachés, puis retirer le ZIP du serveur. Vérifier les pages en HTTPS avant de déployer `dist/site/index.html` séparément si l’accueil doit aussi afficher Sentinel. Ne jamais envoyer tout `dist/`, les sources ou un fichier de configuration.
+3. Contrôler les deux accueils, les liens vers la stable et le repli sans réseau vers GitHub. Vérifier la navigation au clavier, le thème, les liens d’aide et la notice dans les deux langues. Les captures sont des exemples issus des tests de rendu avec `SENTINEL_UI_TEST_DIR`, pas des relevés des utilisateurs.
 
 ## Contrôle après publication
 
