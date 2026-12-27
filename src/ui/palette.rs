@@ -27,12 +27,13 @@ impl From<Color> for Tone {
     }
 }
 
-pub(super) const BG: Tone = Tone(color!(0xf2f5f9), color!(0x0a1421));
-pub(super) const PAPER: Tone = Tone(Color::WHITE, color!(0x142436));
-pub(super) const INK: Tone = Tone(color!(0x152840), color!(0xf1f6fc));
-pub(super) const MUTED: Tone = Tone(color!(0x50647b), color!(0xb6c8da));
-pub(super) const LINE: Tone = Tone(color!(0xdce5ee), color!(0x354c62));
-pub(super) const TEAL: Tone = Tone(color!(0x006e61), color!(0x67e6c9));
+pub(super) const BG: Tone = Tone(color!(0xf3f7fa), color!(0x0a1420));
+pub(super) const PAPER: Tone = Tone(Color::WHITE, color!(0x112131));
+pub(super) const INK: Tone = Tone(color!(0x0c2032), color!(0xf3f8ff));
+pub(super) const MUTED: Tone = Tone(color!(0x4c6176), color!(0xafc5d8));
+pub(super) const LINE: Tone = Tone(color!(0xd9e4ec), color!(0x2a4054));
+pub(super) const FIELD_LINE: Tone = Tone(color!(0x778a9a), color!(0x607e96));
+pub(super) const TEAL: Tone = Tone(color!(0x006c60), color!(0x6aeace));
 pub(super) const WARM: Tone = Tone(color!(0x8c4c0c), color!(0xffc478));
 pub(super) const RED: Tone = Tone(color!(0xad2f3e), color!(0xff9ca7));
 pub(super) const BLUE: Tone = Tone(color!(0x245891), color!(0x91c5ff));
@@ -42,9 +43,11 @@ pub(super) const ACCENT_LINE: Tone = Tone(color!(0x8acfc1), color!(0x34766e));
 pub(super) const HOVER: Tone = Tone(color!(0x035b54), color!(0x99fbe4));
 pub(super) const DISABLED: Tone = Tone(color!(0xe6ecf2), color!(0x243649));
 pub(super) const DIM: Tone = Tone(color!(0x54667c), color!(0xabbccc));
-pub(super) const NAV: Color = color!(0x0d2038);
-pub(super) const MINT: Color = color!(0x71f0d7);
-pub(super) const PALE: Color = color!(0xb6cadd);
+pub(super) const NAV: Color = color!(0x0b1c2d);
+pub(super) const MINT: Color = color!(0x70efd3);
+pub(super) const PALE: Color = color!(0xbcd0e2);
+pub(super) const NAV_ACTIVE: Color = color!(0x133b43);
+pub(super) const NAV_HOVER: Color = color!(0x192f44);
 
 pub(crate) fn theme(dark: bool) -> Theme {
     let pick = |tone: Tone| if dark { tone.1 } else { tone.0 };
@@ -74,9 +77,13 @@ mod tests {
         0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
-    fn contrast(fg: Color, bg: Color) {
+    fn ratio(fg: Color, bg: Color) -> f32 {
         let (a, b) = (luminance(fg), luminance(bg));
-        let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    fn contrast(fg: Color, bg: Color) {
+        let ratio = ratio(fg, bg);
         assert!(ratio >= 4.5, "Contrast {ratio:.2}: {fg:?} on {bg:?}");
     }
 
@@ -86,14 +93,20 @@ mod tests {
             let t = theme(dark);
             assert_eq!(t.extended_palette().is_dark, dark);
             for surface in [BG, PAPER, HIGHLIGHT] {
-                for ink in [INK, MUTED, TEAL, WARM, BLUE, RED] {
+                for ink in [INK, MUTED, TEAL, WARM, BLUE, RED, VIOLET] {
                     contrast(ink.get(&t), surface.get(&t));
                 }
+            }
+            for surface in [BG, PAPER] {
+                assert!(ratio(FIELD_LINE.get(&t), surface.get(&t)) >= 3.);
             }
             contrast(PAPER.get(&t), HOVER.get(&t));
             contrast(DIM.get(&t), DISABLED.get(&t));
             contrast(PALE, NAV);
             contrast(MINT, NAV);
+            contrast(MINT, NAV_ACTIVE);
+            contrast(PALE, NAV_HOVER);
+            contrast(PAPER.get(&t), TEAL.get(&t));
         }
     }
 }

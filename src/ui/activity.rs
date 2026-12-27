@@ -60,45 +60,53 @@ fn heat<'a>(
     selected: Option<usize>,
 ) -> View<'a> {
     let value = history.map_or(reading, |h| h.mean());
+    let tone = [TEAL, BLUE, WARM][series];
+    let symbol = [Icon::Chip, Icon::Monitor, Icon::Storage][series];
     let mut tile = column![
-        note(title),
+        row![icon(symbol, tone, 18), note(title)]
+            .spacing(7)
+            .align_y(Center),
         text(temp(value))
-            .size(if value.is_some() { 22 } else { 15 })
+            .size(if value.is_some() { 24 } else { 15 })
             .font(BOLD)
-            .style(INK.text())
+            .style(if value.is_some() { tone } else { MUTED }.text())
     ]
     .spacing(5);
     if let Some(h) = history {
+        if h.count == 0 {
+            return card(tile.push(note("Aucun relevé sur la période.")));
+        }
         tile = tile.push(
             canvas::Canvas::new(TemperatureTrend { values, series })
                 .width(Fill)
                 .height(48),
         );
-        tile = tile.push(note(if h.count == 0 {
-            "Aucun relevé\nsur la période".into()
-        } else {
-            format!("Pic : {}\n{}", temp(Some(h.peak)), when(h.peak_at))
-        }));
-        if h.count > 0 {
-            let active = selected == Some(series);
-            tile = tile.push(action(
-                if active {
-                    "Pic sélectionné"
-                } else {
-                    "Autour du pic"
-                },
-                Some(msg(Action::Peak((!active).then_some(series)))),
-                active,
-            ));
-        }
+        tile = tile.push(note(format!(
+            "Pic : {}\n{}",
+            temp(Some(h.peak)),
+            when(h.peak_at)
+        )));
+        let active = selected == Some(series);
+        tile = tile.push(action(
+            if active {
+                "Pic sélectionné"
+            } else {
+                "Autour du pic"
+            },
+            Some(msg(Action::Peak((!active).then_some(series)))),
+            active,
+        ));
     }
     card(tile)
 }
 
-fn number(s: String, peak: Option<String>, width: f32) -> View<'static> {
-    let mut col = column![label(s)].spacing(2);
+fn number(s: String, peak: Option<String>, width: f32, load: Option<(f64, Tone)>) -> View<'static> {
+    let mut col = column![label(s)].spacing(4);
+    if let Some((value, tone)) = load {
+        col = col.push(meter(value as f32, tone));
+    }
     if let Some(p) = peak {
-        col = col.push(note(format!("Pic : {p}")));
+        col = col.push(text(format!("Pic : {p}")).size(12).style(MUTED.text()));
     }
     col.width(width).into()
 }
@@ -131,20 +139,30 @@ fn app_row(item: &Row<'_>, live: bool, rank: usize) -> View<'static> {
         io.push_str("/s");
     }
     row![
-        container(note(format!("{rank}"))).width(28),
+        container(
+            text(rank.to_string())
+                .font(MEDIUM)
+                .size(13)
+                .style(TEAL.text())
+        )
+        .center_x(26)
+        .center_y(26)
+        .style(|t| surface(HIGHLIGHT.get(t), Color::TRANSPARENT, 8.)),
         title.width(Fill),
         number(
             percent(item.cpu),
             item.cpu_peak.map(|p| percent(Some(p))),
-            85.
+            85.,
+            item.cpu.map(|v| (v, TEAL))
         ),
         number(
             percent(item.gpu),
             item.gpu_peak.map(|p| percent(Some(p))),
-            85.
+            85.,
+            item.gpu.map(|v| (v, VIOLET))
         ),
-        number(size(item.ram), item.ram_peak.map(bytes), 102.),
-        number(io, None, 99.)
+        number(size(item.ram), item.ram_peak.map(bytes), 102., None),
+        number(io, None, 99., None)
     ]
     .spacing(6)
     .align_y(Center)
@@ -172,7 +190,7 @@ fn ranking(t: &Tracker, live: bool) -> View<'_> {
     if !t.query.is_empty() {
         filter = filter.push(light("Réinitialiser", msg(Action::Query(String::new()))));
     }
-    let mut rows = column![bar].spacing(10);
+    let mut rows = column![label("Applications les plus actives"), bar].spacing(10);
     if !live {
         rows = rows.push(
             row![
@@ -276,7 +294,8 @@ fn ranking(t: &Tracker, live: bool) -> View<'_> {
         rows = rows.push(note("Aucun compteur GPU exploitable sur cette période. En direct, attendez deux relevés compatibles ou changez de tri."));
     }
     for (i, item) in list.iter().take(count).enumerate() {
-        rows = rows.push(app_row(item, live, i + 1));
+        let line = container(app_row(item, live, i + 1)).padding([7, 0]);
+        rows = rows.push(line);
     }
     if list.len() > 5 {
         rows = rows.push(light(

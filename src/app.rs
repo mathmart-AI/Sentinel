@@ -74,6 +74,8 @@ pub enum Message {
     UpdateSentinel(Release),
     RemindLater,
     Go(Page),
+    #[cfg(not(feature = "store"))]
+    OpenActivity,
     Appearance(crate::appearance::Appearance),
     SystemDark(bool),
     ReviewUpdates,
@@ -1292,6 +1294,26 @@ impl App {
         match msg {
             Monitor(event) => return self.monitor.update(event),
             #[cfg(not(feature = "store"))]
+            OpenActivity => {
+                if self.page != Page::Home
+                    || self.confirmation.is_some()
+                    || self.monitor.recording()
+                {
+                    return Task::none();
+                }
+                // Use normal navigation (including the origin of any running job).
+                // Expand before update() syncs visibility, avoiding a redundant hardware poll.
+                let navigation = self.handle(Go(Page::Monitor));
+                if self.show_monitor() && !self.monitor.activity.expanded {
+                    let open = self
+                        .monitor
+                        .activity
+                        .update(crate::monitor::activity::Action::Toggle, true);
+                    return Task::batch([navigation, open]);
+                }
+                return navigation;
+            }
+            #[cfg(not(feature = "store"))]
             Timeline(action) => {
                 use crate::timeline::Action;
                 if matches!(action, Action::Received(_)) {
@@ -1986,7 +2008,7 @@ impl App {
             #[cfg(windows)]
             CatalogStatus(_) => (),
             #[cfg(not(feature = "store"))]
-            Timeline(_) => (),
+            Timeline(_) | OpenActivity => (),
             Appearance(_) | SystemDark(_) | Programs(_) | Storage(_) | Monitor(_)
             | StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize
             | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close
