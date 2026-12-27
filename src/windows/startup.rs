@@ -347,6 +347,14 @@ pub(super) fn inspect(out: &mut ResultSet, progress: &Progress) {
             .partial("Liste des menaces actives Defender inaccessible. Vérifiez votre antivirus."),
     }
     report.sort(&measurements);
+    #[cfg(not(feature = "store"))]
+    match change::backup_count(&user) {
+        None => report.partial("Sauvegardes de démarrage non vérifiables."),
+        Some(n) if n > report.restorable().count() => report.partial(
+            "Des sauvegardes ne correspondent plus à une entrée compatible. Aucune restauration forcée."
+        ),
+        _ => ()
+    }
     if let Ok(profile) = known_folder(&FOLDERID_Profile) {
         for row in &mut report.items {
             if let Ok(tail) = Path::new(&row.target).strip_prefix(&profile) {

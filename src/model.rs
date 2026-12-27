@@ -211,11 +211,17 @@ pub enum Job {
     },
     Protection,
     Registry,
+    #[cfg(not(feature = "store"))]
+    Network,
+    #[cfg(not(feature = "store"))]
+    Lifecycle,
     Startup,
     ChangeStartup(crate::startup::Change),
     Tuning,
     Preference(crate::preferences::Change),
     ReadProfiles,
+    #[cfg(not(feature = "store"))]
+    ReadBackups,
     GameWindows,
     Play(Box<crate::profiles::session::Request>),
     Apply(Box<Plan>),
@@ -279,12 +285,18 @@ impl Job {
             Self::RepairAll { .. } => "Tout corriger",
             Self::Protection => "État de la protection",
             Self::Registry => "Audit du registre",
+            #[cfg(not(feature = "store"))]
+            Self::Network => "Liaisons réseau locales",
+            #[cfg(not(feature = "store"))]
+            Self::Lifecycle => "Prise en charge de Windows",
             Self::Startup => "Analyse du démarrage",
             Self::ChangeStartup(c) if c.restore => "Restaurer au démarrage",
             Self::ChangeStartup(_) => "Désactiver au démarrage",
             Self::Tuning => "Diagnostic des performances",
             Self::Preference(change) => change.title(),
             Self::ReadProfiles => "Lecture des profils",
+            #[cfg(not(feature = "store"))]
+            Self::ReadBackups => "Lecture des sauvegardes",
             Self::GameWindows => "Fenêtres de jeu disponibles",
             Self::Play(_) => "Session de jeu temporaire",
             Self::Apply(p) => p.profile.name(),
@@ -292,6 +304,17 @@ impl Job {
             Self::PreviewCleanup => "Estimation du nettoyage",
             Self::Cleanup(_) => "Nettoyage des fichiers temporaires",
         }
+    }
+
+    pub fn transient(&self) -> bool {
+        #[cfg(not(feature = "store"))]
+        if matches!(self, Self::ReadBackups) {
+            return true;
+        }
+        matches!(
+            self,
+            Self::ReadProfiles | Self::GameWindows | Self::PreviewCleanup
+        )
     }
 
     pub fn confirm(&self) -> bool {

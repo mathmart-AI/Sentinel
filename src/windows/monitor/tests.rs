@@ -66,6 +66,8 @@ fn live_monitor() {
     // GitHub runners have a network interface, a physical disk counter and
     // fewer than 64 logical CPUs. They need not expose a GPU or a battery.
     assert!(cpu && network && disk);
+    #[cfg(not(feature = "store"))]
+    activity::live_counters();
     monitor::native_lifecycle();
 }
 

@@ -158,6 +158,8 @@ pub(super) fn devices(out: &mut ResultSet, progress: &Progress) -> Result<(), St
 
 pub(super) fn overview(out: &mut ResultSet) {
     use crate::health::Area;
+    #[cfg(not(feature = "store"))]
+    super::connectivity::support(out);
     match WMIConnection::new() {
         Ok(cim) => {
             for (name, stmt, fields) in [
@@ -205,6 +207,7 @@ pub(super) fn overview(out: &mut ResultSet) {
                             if !description.is_empty() {
                                 out.push(Level::Info, name, description);
                             }
+                            #[cfg(feature = "store")]
                             if name == "Windows"
                                 && row["ProductType"].as_u64() == Some(1)
                                 && field(&row, "BuildNumber") == "19045"

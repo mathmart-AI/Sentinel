@@ -51,6 +51,31 @@ fn live_overview() {
     }
 }
 
+#[cfg(not(feature = "store"))]
+#[test]
+#[ignore = "Read-only inventory of backups available for the current Windows user."]
+fn live_restore_inventory() {
+    let result = execute(&Job::ReadBackups, &|_| {}).expect("lecture des sauvegardes");
+    let env = result.environment.as_ref().expect("profil illisible");
+    assert!(env.schemes.contains(&env.current.scheme));
+    let startup = result.startup_report.as_ref().expect("démarrage illisible");
+    assert!(
+        startup
+            .restorable()
+            .all(|(_, c)| c.restore && startup.permits(c))
+    );
+    println!(
+        "Sauvegardes · profil : {} · préférences : {} · démarrage : {}",
+        env.backup.is_some(),
+        result
+            .preferences
+            .iter()
+            .filter(|c| c.before.backup.is_some())
+            .count(),
+        startup.restorable().count()
+    );
+}
+
 #[test]
 #[ignore = "Requires a real Windows client. Reads the current account and power schemes."]
 fn live_profiles() {

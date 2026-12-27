@@ -1,6 +1,8 @@
 """Portable Store manifest and container checks. No system changes."""
+import re
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import zipfile
@@ -9,6 +11,19 @@ import msix
 
 
 class StoreTests(unittest.TestCase):
+    def setUp(self):
+        # Test both the refusal of the current preview and the complete
+        # stable manifest on a fixture. No change to production packaging.
+        if re.fullmatch(r"\d+\.\d+\.\d+-preview\.[1-9]\d*", msix.VERSION):
+            with self.assertRaisesRegex(ValueError, "Version stable"):
+                msix.manifest()
+            self.enterContext(patch.object(msix, "VERSION", msix.VERSION.partition("-")[0]))
+
+    def test_preview_cannot_generate_a_store_manifest(self):
+        with patch.object(msix, "VERSION", "6.3.0-preview.1"):
+            with self.assertRaisesRegex(ValueError, "Version stable"):
+                msix.manifest()
+
     def test_only_stable_versions_with_revision_reserved_to_store(self):
         self.assertEqual(msix.version("6.0.1"), "6.0.1.0")
         for value in ("0.1.1", "1.02.3", "6.0", "6.0.0-beta", "6.0.1.1", "1.2.65536", "1.-1.0"):

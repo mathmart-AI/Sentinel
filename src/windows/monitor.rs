@@ -1,4 +1,6 @@
 //! Native, local counters only. No shell, admin worker, disk writes or network requests.
+#[cfg(not(feature = "store"))]
+pub(crate) mod activity;
 mod pdh;
 #[cfg(test)]
 mod tests;
@@ -66,59 +68,66 @@ impl Sampler {
     }
 
     fn network(&mut self, frame: &mut Frame, delta: Option<Duration>) -> Result<(), Missing> {
-        struct Table(*mut MIB_IF_TABLE2);
-        impl Drop for Table {
-            fn drop(&mut self) {
-                unsafe { FreeMibTable(self.0.cast()) };
+        with_interfaces(|rows| {
+            let old = std::mem::take(&mut self.network);
+            for row in rows {
+                if row.OperStatus != IfOperStatusUp || row.Type == IF_TYPE_SOFTWARE_LOOPBACK {
+                    continue;
+                }
+                let id = row.InterfaceGuid.to_u128();
+                if id == 0 || self.network.contains_key(&id) {
+                    continue;
+                }
+                let name = label(&row.Alias);
+                let name = if name.is_empty() {
+                    format!("Interface {}", row.InterfaceIndex)
+                } else {
+                    name
+                };
+                let totals = [row.InOctets, row.OutOctets];
+                self.network.insert(id, totals);
+                let speed = |n: usize| monitor::rate(old.get(&id).map(|p| p[n]), totals[n], delta);
+                frame.readings.push(Reading::new(
+                    Device::Network(id),
+                    name,
+                    [(Metric::Receive, speed(0)), (Metric::Send, speed(1))],
+                ));
             }
-        }
-        let mut raw = std::ptr::null_mut();
-        let status = unsafe { GetIfTable2(&mut raw) };
-        if status.is_err() || raw.is_null() {
-            return Err(if status.0 == 5 {
-                Missing::Denied
-            } else {
-                Missing::Interrupted
-            });
-        }
-        let table = Table(raw);
-        // SAFETY: IP Helper allocates a flexible array with NumEntries rows.
-        // Use the ABI offset of Table (there may be padding) and keep its owner alive.
-        let rows = unsafe {
-            std::slice::from_raw_parts(
-                std::ptr::addr_of!((*table.0).Table).cast::<MIB_IF_ROW2>(),
-                (*table.0).NumEntries as usize,
-            )
-        };
-        let old = std::mem::take(&mut self.network);
-        for row in rows {
-            if row.OperStatus != IfOperStatusUp || row.Type == IF_TYPE_SOFTWARE_LOOPBACK {
-                continue;
+            if self.network.is_empty() {
+                return Err(Missing::NoLink);
             }
-            let id = row.InterfaceGuid.to_u128();
-            if id == 0 || self.network.contains_key(&id) {
-                continue;
-            }
-            let name = label(&row.Alias);
-            let name = if name.is_empty() {
-                format!("Interface {}", row.InterfaceIndex)
-            } else {
-                name
-            };
-            let totals = [row.InOctets, row.OutOctets];
-            self.network.insert(id, totals);
-            let speed = |n: usize| monitor::rate(old.get(&id).map(|p| p[n]), totals[n], delta);
-            frame.readings.push(Reading::new(
-                Device::Network(id),
-                name,
-                [(Metric::Receive, speed(0)), (Metric::Send, speed(1))],
-            ));
-        }
-        if self.network.is_empty() {
-            return Err(Missing::NoLink);
-        }
-        Ok(())
+            Ok(())
+        })?
     }
+}
+
+// Keep the native table alive for the duration of a single, synchronous read.
+pub(super) fn with_interfaces<T>(read: impl FnOnce(&[MIB_IF_ROW2]) -> T) -> Result<T, Missing> {
+    struct Table(*mut MIB_IF_TABLE2);
+    impl Drop for Table {
+        fn drop(&mut self) {
+            unsafe { FreeMibTable(self.0.cast()) };
+        }
+    }
+    let mut raw = std::ptr::null_mut();
+    let status = unsafe { GetIfTable2(&mut raw) };
+    if status.is_err() || raw.is_null() {
+        return Err(if status.0 == 5 {
+            Missing::Denied
+        } else {
+            Missing::Interrupted
+        });
+    }
+    let table = Table(raw);
+    // SAFETY: IP Helper allocates a flexible array with NumEntries rows.
+    // Use the ABI offset of Table (there may be padding) and keep its owner alive.
+    let rows = unsafe {
+        std::slice::from_raw_parts(
+            std::ptr::addr_of!((*table.0).Table).cast::<MIB_IF_ROW2>(),
+            (*table.0).NumEntries as usize,
+        )
+    };
+    Ok(read(rows))
 }
 
 fn label(raw: &[u16]) -> String {

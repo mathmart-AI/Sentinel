@@ -8,6 +8,15 @@ use std::{io::ErrorKind, path::Path};
 use winreg::{RegKey, RegValue, enums::*, transaction::Transaction};
 
 const BACKUPS: &str = r"Software\SentinelMaintenance\StartupV1";
+
+#[cfg(not(feature = "store"))]
+pub(super) fn backup_count(root: &RegKey) -> Option<usize> {
+    match root.open_subkey_with_flags(BACKUPS, KEY_QUERY_VALUE) {
+        Ok(key) => Some(key.query_info().ok()?.values as usize),
+        Err(e) if e.kind() == ErrorKind::NotFound => Some(0),
+        Err(_) => None,
+    }
+}
 const ENABLED: [u8; 12] = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const REFRESH: &str = "L’entrée ou sa sauvegarde a changé. Actualisez le démarrage.";
 const INCOMPATIBLE: &str = "État de démarrage incompatible. Aucune modification.";
@@ -164,7 +173,9 @@ fn commit(root: &RegKey, change: &Change, publisher: &str) -> Result<(), String>
         Some(disabled)
     };
     tx.commit().map_err(err)?;
-    if read(root, approval, name)?.as_deref() != expected.as_ref().map(|v| v.as_slice()) {
+    if read(root, approval, name)?.as_deref() != expected.as_ref().map(|v| v.as_slice())
+        || (change.restore && read(root, BACKUPS, name)?.is_some())
+    {
         return Err("État modifié par Windows après validation. Actualisez le démarrage.".into());
     }
     Ok(())

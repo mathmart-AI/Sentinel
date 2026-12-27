@@ -74,6 +74,8 @@ pub enum Message {
     UpdateSentinel(Release),
     RemindLater,
     Go(Page),
+    #[cfg(not(feature = "store"))]
+    OpenActivity,
     Appearance(crate::appearance::Appearance),
     SystemDark(bool),
     ReviewUpdates,
@@ -89,10 +91,14 @@ pub enum Message {
     CleanupAll(bool),
     RequestCleanup,
     Detail(Option<usize>),
+    #[cfg(not(feature = "store"))]
+    Timeline(crate::timeline::Action),
     PreviewSupport,
     SaveSupport,
     CancelSupport,
     SetProfile(Profile),
+    #[cfg(not(feature = "store"))]
+    Backups,
     ToggleSession,
     SelectGame(crate::profiles::session::Game),
     StopGame,
@@ -181,11 +187,15 @@ pub struct App {
     pub selected_game: Option<crate::profiles::session::Game>,
     pub session_mode: bool,
     pub resume_profile: bool,
+    #[cfg(not(feature = "store"))]
+    pub show_backups: bool,
     close_after_game: bool,
     pub cleanup: Option<Preview>,
     pub store: Option<crate::components::Store>,
     pub cleanup_enabled: [bool; crate::cleanup::TARGETS.len()],
     pub entries: Vec<Entry>,
+    #[cfg(not(feature = "store"))]
+    pub timeline: crate::timeline::Timeline,
     pub support: Option<crate::support::Preview>,
     pub detail: Option<usize>,
     pub last: HashMap<Page, Entry>,
@@ -228,10 +238,10 @@ pub fn run() -> iced::Result {
             };
             if app.busy.is_some()
                 || app.monitor.recording()
-                || (app.show_monitor() && !app.monitor.paused)
+                || (app.show_monitor() && (!app.monitor.paused || app.monitor.activity_open()))
             {
                 Subscription::batch([close, Subscription::run(timer)])
-            } else if app.held_count() > 0 {
+            } else if app.held_count() > 0 || app.monitor.background() {
                 Subscription::batch([close, Subscription::run(expiration_timer)])
             } else {
                 close
@@ -329,7 +339,14 @@ fn work(
     if matches!(job, Job::Admin(AdminTask::Diagnostics)) {
         // HKCU must be read by the interactive account, even when UAC accepted
         // a different administrator's credentials. Never forward its backup.
-        for extra in [Job::Tuning, Job::Registry] {
+        for extra in [
+            Job::Tuning,
+            Job::Registry,
+            #[cfg(not(feature = "store"))]
+            Job::Network,
+            #[cfg(not(feature = "store"))]
+            Job::Lifecycle,
+        ] {
             match crate::windows::execute(&extra, progress) {
                 Ok(more) => result.include_diagnostic(more),
                 Err(e) => result.error(extra.title(), e),
@@ -698,6 +715,17 @@ impl App {
         Task::none()
     }
 
+    pub fn in_backups(&self) -> bool {
+        #[cfg(not(feature = "store"))]
+        {
+            self.page == Page::Profiles && self.show_backups
+        }
+        #[cfg(feature = "store")]
+        {
+            false
+        }
+    }
+
     pub fn selected_profile(&self) -> Profile {
         self.profile.unwrap_or(Profile::Gaming)
     }
@@ -708,7 +736,7 @@ impl App {
         top()
     }
 
-    fn validate(&self, job: &Job) -> Result<(), String> {
+    pub(crate) fn validate(&self, job: &Job) -> Result<(), String> {
         if crate::store::ENABLED && !crate::store::job(job) {
             return Err(crate::store::READ_ONLY.into());
         }
@@ -722,8 +750,12 @@ impl App {
             admin.validate()?;
         }
         match job {
+            #[cfg(not(feature = "store"))]
+            Job::ReadBackups if !self.in_backups() => {
+                return Err("Ouvrez d’abord le centre de restauration.".into());
+            }
             Job::ChangeStartup(change)
-                if self.page != Page::Startup
+                if !(self.page == Page::Startup || (self.in_backups() && change.restore))
                     || !self
                         .startup_report
                         .as_ref()
@@ -798,7 +830,11 @@ impl App {
                 );
             }
             Job::Preference(change)
-                if self.page != Page::Profiles || !self.preferences.contains(change) =>
+                if self.page != Page::Profiles
+                    || !self.preferences.contains(change)
+                    || (self.in_backups()
+                        && (change.before.backup.is_none()
+                            || change.before.plan(change.setting)? != Some(*change))) =>
             {
                 return Err("Actualisez les préférences dans Profils.".into());
             }
@@ -838,7 +874,11 @@ impl App {
                     .environment
                     .as_ref()
                     .ok_or("Actualisez les réglages.")?;
-                if self.session_mode || env.plan(self.selected_profile())? != **plan {
+                if self.page != Page::Profiles
+                    || self.session_mode
+                    || (self.in_backups() && plan.profile != Profile::Restore)
+                    || env.plan(self.selected_profile())? != **plan
+                {
                     return Err("Aperçu obsolète.".into());
                 }
             }
@@ -947,6 +987,14 @@ impl App {
                 self.devices = None;
                 self.selected.clear();
             }
+            #[cfg(not(feature = "store"))]
+            Job::ReadBackups => {
+                self.environment = None;
+                self.preferences.clear();
+                self.startup_report = None;
+                self.games.clear();
+                self.selected_game = None;
+            }
             Job::ReadProfiles | Job::Apply(_) | Job::GameWindows | Job::Play(_) => {
                 self.environment = None;
                 self.games.clear();
@@ -957,12 +1005,10 @@ impl App {
             _ => (),
         }
         let (send, stream) = mpsc::unbounded();
-        let archive = self.archive.clone().filter(|_| {
-            !matches!(
-                job,
-                Job::Connect | Job::ReadProfiles | Job::GameWindows | Job::PreviewCleanup
-            )
-        });
+        let archive = self
+            .archive
+            .clone()
+            .filter(|_| job != Job::Connect && !job.transient());
         let launch = std::thread::Builder::new()
             .name("sentinel-operation".into())
             .spawn(move || {
@@ -1096,6 +1142,10 @@ impl App {
         if matches!(job, Job::Play(_)) && result.environment.is_none() {
             self.resume_profile = true;
         }
+        #[cfg(not(feature = "store"))]
+        if matches!(job, Job::ReadBackups) {
+            self.preferences = std::mem::take(&mut result.preferences);
+        }
         if matches!(
             job,
             Job::ReadProfiles
@@ -1200,10 +1250,7 @@ impl App {
         self.started = None;
         self.previous_steps.clear();
         let entry = Entry::from_result(job.title(), &result);
-        if !matches!(
-            job,
-            Job::ReadProfiles | Job::GameWindows | Job::PreviewCleanup
-        ) {
+        if !job.transient() {
             self.remember(&entry);
         }
         if destination != self.page && self.notice.is_none() {
@@ -1234,6 +1281,8 @@ impl App {
         } else {
             Task::none()
         };
+        #[cfg(not(feature = "store"))]
+        let poll = Task::batch([poll, self.monitor.activity_tick(tick)]);
         Task::batch([task, visibility, poll])
     }
 
@@ -1244,6 +1293,52 @@ impl App {
         }
         match msg {
             Monitor(event) => return self.monitor.update(event),
+            #[cfg(not(feature = "store"))]
+            OpenActivity => {
+                if self.page != Page::Home
+                    || self.confirmation.is_some()
+                    || self.monitor.recording()
+                {
+                    return Task::none();
+                }
+                // Use normal navigation (including the origin of any running job).
+                // Expand before update() syncs visibility, avoiding a redundant hardware poll.
+                let navigation = self.handle(Go(Page::Monitor));
+                if self.show_monitor() && !self.monitor.activity.expanded {
+                    let open = self
+                        .monitor
+                        .activity
+                        .update(crate::monitor::activity::Action::Toggle, true);
+                    return Task::batch([navigation, open]);
+                }
+                return navigation;
+            }
+            #[cfg(not(feature = "store"))]
+            Timeline(action) => {
+                use crate::timeline::Action;
+                if matches!(action, Action::Received(_)) {
+                    return self.timeline.update(action);
+                }
+                if self.page != Page::History
+                    || self.detail.is_some()
+                    || self.support.is_some()
+                    || self.confirmation.is_some()
+                    || (!self.timeline.open && !matches!(action, Action::Toggle))
+                {
+                    return Task::none();
+                }
+                if matches!(action, Action::Preview) {
+                    if self.idle() && !self.timeline.reading {
+                        self.support =
+                            crate::support::Preview::from_period(&self.timeline, &self.entries);
+                        self.notice = None;
+                        return top();
+                    }
+                    return Task::none();
+                }
+                let task = self.timeline.update(action);
+                return Task::batch([task, top()]);
+            }
             SystemDark(dark) => {
                 self.system_dark = dark;
                 return Task::none();
@@ -1348,7 +1443,15 @@ impl App {
                             | crate::storage::Work::Change
                     )
                 );
+            #[cfg(not(feature = "store"))]
+            let scanned = matches!(event, Event::Finish(Ok(_)))
+                && self.storage.work == Some(crate::storage::Work::Scan);
             let task = self.storage.update(event, available).map(Storage);
+            #[cfg(not(feature = "store"))]
+            if scanned && let Some(tree) = self.storage.tree.as_deref() {
+                self.timeline
+                    .remember_scan(tree, self.storage.changes.as_deref());
+            }
             if self.page != Page::Storage {
                 self.storage.dismiss();
             }
@@ -1434,6 +1537,10 @@ impl App {
                 return top();
             }
             self.storage.cancel();
+            #[cfg(not(feature = "store"))]
+            if let Some(task) = self.monitor.activity.close() {
+                return task;
+            }
             return iced::exit();
         }
         if self.busy.is_some() {
@@ -1464,6 +1571,8 @@ impl App {
                     self.close_after_game = false;
                     self.finish(Arc::unwrap_or_clone(result));
                     if quit {
+                        #[cfg(not(feature="store"))]
+                        if let Some(task) = self.monitor.activity.close() {return task;}
                         return iced::exit();
                     }
                     return if following { top() } else {Task::none()};
@@ -1565,6 +1674,14 @@ impl App {
                         }
                         Page::Devices if self.devices.is_none() => {
                             return self.start(Job::Inventory);
+                        }
+                        #[cfg(not(feature = "store"))]
+                        Page::Profiles
+                            if self.show_backups
+                                && (self.startup_report.is_none()
+                                    || self.environment.is_none()) =>
+                        {
+                            return self.start(Job::ReadBackups);
                         }
                         Page::Profiles if self.environment.is_none() => {
                             return self.start(Job::ReadProfiles);
@@ -1793,7 +1910,23 @@ impl App {
                     .collect();
                 return self.select_candidates(candidates);
             }
+            #[cfg(not(feature = "store"))]
+            Backups => {
+                if self.page == Page::Profiles && self.idle() {
+                    self.show_backups = !self.show_backups;
+                    if self.show_backups {
+                        self.session_mode = false;
+                        self.profile = Some(Profile::Restore);
+                        return self.start(Job::ReadBackups);
+                    }
+                    return top();
+                }
+            }
             SetProfile(p) => {
+                #[cfg(not(feature = "store"))]
+                {
+                    self.show_backups = false;
+                }
                 self.profile = Some(p);
                 if !p.game() {
                     self.session_mode = false;
@@ -1874,6 +2007,8 @@ impl App {
             }
             #[cfg(windows)]
             CatalogStatus(_) => (),
+            #[cfg(not(feature = "store"))]
+            Timeline(_) | OpenActivity => (),
             Appearance(_) | SystemDark(_) | Programs(_) | Storage(_) | Monitor(_)
             | StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize
             | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close

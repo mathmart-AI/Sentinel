@@ -35,6 +35,33 @@ fn idle(task: Task<Message>) {
     }
 }
 
+#[cfg(not(feature = "store"))]
+#[test]
+fn activity_page_minimizes_and_navigates_without_turning_on_history() {
+    use super::activity::Action as A;
+    let mut app = App::default();
+    let _ = app.update(Message::Go(Page::Monitor));
+    app.monitor.activity.loaded = true;
+    let activity = |a| Message::Monitor(Event::Activity(a));
+    idle(app.update(activity(A::Toggle)));
+    assert!(app.monitor.activity.active() && !app.monitor.background());
+    idle(visibility(&mut app, true));
+    assert!(!app.monitor.activity.active());
+    idle(visibility(&mut app, false));
+    assert!(app.monitor.activity.active() && !app.monitor.activity.has_data());
+    idle(app.update(activity(A::Start)));
+    idle(visibility(&mut app, true));
+    assert!(app.monitor.activity.active() && app.monitor.background());
+    let _ = app.update(Message::Go(Page::Home));
+    idle(app.update(Message::Tick));
+    assert!(app.monitor.activity.active() && app.monitor.background());
+    let _ = app.update(Message::Go(Page::Monitor));
+    idle(app.update(activity(A::Stop)));
+    assert!(!app.monitor.background());
+    let _ = app.update(Message::Go(Page::Updates));
+    assert!(!app.monitor.activity.active() && !app.monitor.activity.has_data());
+}
+
 // Exercise the actual Windows workers but supply the window state here,
 // so the disposable runner does not need to interact with a user desktop.
 #[cfg(windows)]

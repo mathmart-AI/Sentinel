@@ -10,6 +10,18 @@ use iced::{
 use std::time::Instant;
 
 pub(super) fn view(panel: &Panel) -> View<'_> {
+    #[cfg(not(feature = "store"))]
+    if panel.activity.expanded && !panel.recording() {
+        return column![
+            text("Températures et applications")
+                .size(27)
+                .font(BOLD)
+                .style(INK.text()),
+            super::activity::view(&panel.activity),
+        ]
+        .spacing(12)
+        .into();
+    }
     let now = panel.now();
     let state = match panel.last {
         _ if panel.paused => badge("En pause", WARM),
@@ -34,10 +46,27 @@ pub(super) fn view(panel: &Panel) -> View<'_> {
         controls(panel)
     ]
     .spacing(14);
+    // Keep the live graphs near the top. An expanded comparison or import
+    // still gets the full width, including on the smallest window.
+    #[cfg(not(feature = "store"))]
+    let quick_links = !panel.recording() && !panel.imports.expanded;
+    #[cfg(not(feature = "store"))]
+    if quick_links {
+        body = body.push(
+            row![
+                super::activity::view(&panel.activity),
+                super::frames::view(&panel.imports)
+            ]
+            .spacing(8)
+            .align_y(Center),
+        );
+    } else if !panel.recording() {
+        body = body.push(super::activity::view(&panel.activity));
+    }
     if panel.comparison.expanded {
         body = body.push(comparison(panel));
     }
-    if !panel.recording() {
+    if !panel.recording() && (crate::store::ENABLED || panel.imports.expanded) {
         body = body.push(super::frames::view(&panel.imports));
     }
     if panel.charts.is_empty() {
@@ -291,8 +320,8 @@ fn sensors(panel: &Panel, now: Instant) -> View<'_> {
     } else if panel.running() {
         rows = rows.push(note("Lecture des compteurs de fiabilité des disques…"));
     }
-    card(rows.push(note("Températures CPU et GPU, ventilateurs : pas de sonde native fiable. Une température de disque ne mesure pas celle du processeur."))
-        .push(note("Courbes en mémoire sur 15 minutes au maximum. Hors essai, la collecte s’arrête quand la vue est masquée.")))
+    card(rows.push(note("Une température de disque ne mesure pas celle du processeur."))
+        .push(note("Courbes en mémoire sur 15 minutes au maximum. Hors essai, les courbes s’arrêtent quand la vue est masquée.")))
 }
 
 fn component(chart: &crate::monitor::Chart, now: Instant, span: Span) -> View<'_> {
@@ -454,7 +483,9 @@ impl canvas::Program<Message> for Curve<'_> {
         });
         frame.stroke(&grid, Stroke::default().with_color(LINE.get(theme)));
         let color = self.tone.get(theme);
-        let mut last = None;
+        let mut last: Option<Point> = None;
+        let mut area = canvas::path::Builder::new();
+        let baseline = height + 3.;
         let trace = Path::new(|p| {
             for point in self.series.visible(self.now, self.span) {
                 let age = self
@@ -465,15 +496,29 @@ impl canvas::Program<Message> for Curve<'_> {
                 let y = 3. + height * (1. - (point.value / self.upper).clamp(0., 1.) as f32);
                 let current = Point::new(x, y);
                 if last.is_none() || !point.joined {
+                    // Finish each segment independently: sleep, a missing
+                    // sample or a paused monitor is not a measured value.
+                    if let Some(previous) = last {
+                        area.line_to(Point::new(previous.x, baseline));
+                        area.close();
+                    }
+                    area.move_to(Point::new(x, baseline));
                     p.move_to(current);
                     frame.fill(&Path::circle(current, 1.6), color);
                 } else {
                     p.line_to(current);
                 }
+                area.line_to(current);
                 last = Some(current);
             }
         });
         if let Some(last) = last {
+            area.line_to(Point::new(last.x, baseline));
+            area.close();
+            let wash = canvas::gradient::Linear::new(Point::new(0., 3.), Point::new(0., baseline))
+                .add_stop(0., color.scale_alpha(0.23))
+                .add_stop(1., color.scale_alpha(0.025));
+            frame.fill(&area.build(), wash);
             frame.stroke(&trace, Stroke::default().with_width(2.).with_color(color));
             frame.fill(&Path::circle(last, 2.8), color);
         }

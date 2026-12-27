@@ -9,6 +9,8 @@ mod catalog;
 mod checks;
 mod cleanup;
 mod components;
+#[cfg(all(not(feature = "store"), any(test, windows)))]
+mod connectivity;
 mod dates;
 mod diagnostics;
 mod disks;
@@ -30,6 +32,8 @@ mod store;
 mod support;
 #[cfg(all(test, not(feature = "store")))]
 mod tests;
+#[cfg(not(feature = "store"))]
+mod timeline;
 mod ui;
 mod vendors;
 #[cfg(windows)]

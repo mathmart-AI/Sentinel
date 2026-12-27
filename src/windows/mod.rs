@@ -2,9 +2,13 @@
 #[cfg(not(test))]
 pub(crate) mod appearance;
 pub(crate) mod apps;
+#[cfg(not(feature = "store"))]
+mod connectivity;
 mod drivers;
 mod elevation;
 mod events;
+#[cfg(not(any(test, feature = "store")))]
+pub(crate) use events::timeline_events;
 mod feed;
 mod games;
 mod http;
@@ -386,6 +390,16 @@ pub fn execute_with_holds(
             }
             startup::inspect(&mut out, progress);
         }
+        #[cfg(not(feature = "store"))]
+        Job::Network => {
+            progress("Mesure des liaisons locales sur une seconde".into());
+            connectivity::network(&mut out);
+        }
+        #[cfg(not(feature = "store"))]
+        Job::Lifecycle => {
+            progress("Édition, build et calendrier Windows".into());
+            connectivity::support(&mut out);
+        }
         Job::Registry => {
             progress("Stratégies de sécurité et préférences du compte".into());
             registry::audit(&mut out);
@@ -401,6 +415,16 @@ pub fn execute_with_holds(
                 registry::read,
             ));
             inventory::tuning(&mut out);
+        }
+        #[cfg(not(feature = "store"))]
+        Job::ReadBackups => {
+            progress("Lecture des sauvegardes de profil et de préférences".into());
+            registry::preferences(&mut out);
+            match optimization::WindowsProfile.inspect() {
+                Ok(env) => out.environment = Some(env),
+                Err(e) => out.error("Profil non vérifiable", e),
+            }
+            startup::inspect(&mut out, progress);
         }
         Job::ReadProfiles | Job::GameWindows => {
             registry::preferences(&mut out);
@@ -431,8 +455,16 @@ pub fn execute_with_holds(
             registry::preferences(&mut out);
             let mut backend = optimization::WindowsProfile;
             profiles::apply(&mut backend, plan)?;
+            let after = backend.inspect()?;
+            if after.current != plan.target
+                || (plan.profile == profiles::Profile::Restore && after.backup.is_some())
+            {
+                return Err(
+                    "État final non confirmé. Actualisez le centre de restauration.".into(),
+                );
+            }
             out.push(Level::Ok,plan.profile.name(), "Les réglages ont été relus et vérifiés. Relancez vos jeux pour prendre en compte les changements.");
-            out.environment = Some(backend.inspect()?);
+            out.environment = Some(after);
             inventory::profile_overview(&mut out);
         }
         Job::Admin(task) => return elevation::run(task, progress),

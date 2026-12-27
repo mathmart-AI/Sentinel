@@ -64,6 +64,36 @@ fn summary(context: &Event, event: &Event) -> Result<Record, String> {
 }
 
 fn read(channel: Channel, filter: &str, limit: usize) -> Result<Vec<Record>, String> {
+    query_recent(channel.path(), filter, limit)
+}
+
+#[cfg(not(feature = "store"))]
+pub(crate) fn timeline_events() -> crate::timeline::Events {
+    crate::timeline::Events::collect(time::OffsetDateTime::now_utc(), |log| {
+        query_recent(log.path(), log.filter(), crate::timeline::LIMIT + 1).ok()
+    })
+}
+
+#[cfg(all(test, not(feature = "store")))]
+#[test]
+#[ignore = "Read-only event log metadata on the Windows runner"]
+fn live_timeline() {
+    use crate::timeline::{LIMIT, Log};
+    let b = timeline_events();
+    assert!(!b.missing.contains(&Log::System));
+    assert!(!b.missing.contains(&Log::Apps));
+    for log in Log::ALL {
+        assert!(b.records.iter().filter(|e| e.log == log).count() <= LIMIT);
+    }
+    println!(
+        "Timeline: {} observations, {} missing sources, {} limited sources.",
+        b.records.len(),
+        b.missing.len(),
+        b.truncated.len()
+    );
+}
+
+fn query_recent(path: &str, filter: &str, limit: usize) -> Result<Vec<Record>, String> {
     let selector = format!(
         "*[System[({filter}) and TimeCreated[timediff(@SystemTime) >= 0 and timediff(@SystemTime) <= 604800000]]]"
     );
@@ -71,7 +101,7 @@ fn read(channel: Channel, filter: &str, limit: usize) -> Result<Vec<Record>, Str
         unsafe {
             EvtQuery(
                 None,
-                &HSTRING::from(channel.path()),
+                &HSTRING::from(path),
                 &HSTRING::from(selector),
                 EvtQueryChannelPath.0 | EvtQueryReverseDirection.0,
             )

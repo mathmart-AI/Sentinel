@@ -115,6 +115,14 @@ pub struct Report {
 }
 
 impl Report {
+    #[cfg(not(feature = "store"))]
+    pub fn restorable(&self) -> impl Iterator<Item = (&Item, &Change)> {
+        self.items.iter().filter_map(|item| {
+            let change = item.change.as_ref()?;
+            (change.restore && self.permits(change)).then_some((item, change))
+        })
+    }
+
     pub fn mark_active(&mut self, files: &std::collections::HashSet<String>) -> usize {
         let mut count = 0;
         for item in &mut self.items {
