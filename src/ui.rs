@@ -2,6 +2,7 @@
 mod activity;
 mod caches;
 mod frames;
+mod home;
 mod monitor;
 mod programs;
 #[cfg(not(feature = "store"))]
@@ -21,7 +22,7 @@ use crate::{
 use iced::{
     Alignment::Center,
     Border, Color, Element, Fill, Font, Length, color, font,
-    widget::{button, checkbox, column, container, row, scrollable, space, svg, text, text_input},
+    widget::{button, column, container, row, scrollable, space, svg, text},
 };
 type View<'a> = Element<'a, Message>;
 
@@ -69,11 +70,24 @@ fn surface(fill: Color, stroke: Color, r: f32) -> container::Style {
         .border(edge(stroke, r))
 }
 
+fn elevation(theme: &iced::Theme, raised: bool) -> iced::Shadow {
+    let alpha = if theme.extended_palette().is_dark {
+        0.18
+    } else {
+        0.055
+    };
+    iced::Shadow {
+        color: NAV.scale_alpha(alpha),
+        offset: iced::Vector::new(0., if raised { 4. } else { 2. }),
+        blur_radius: if raised { 12. } else { 6. },
+    }
+}
+
 fn card<'a>(content: impl Into<View<'a>>) -> View<'a> {
     container(content)
         .width(Fill)
         .padding(18)
-        .style(|t| surface(PAPER.get(t), LINE.get(t), 14.))
+        .style(|t| surface(PAPER.get(t), LINE.get(t), 16.).shadow(elevation(t, false)))
         .into()
 }
 
@@ -83,10 +97,61 @@ fn label<'a>(s: impl text::IntoFragment<'a>) -> View<'a> {
 fn note<'a>(s: impl text::IntoFragment<'a>) -> View<'a> {
     text(s).size(14).style(MUTED.text()).into()
 }
+
+fn text_input<'a>(placeholder: &str, value: &str) -> iced::widget::TextInput<'a, Message> {
+    use iced::widget::text_input::{Status, Style};
+    iced::widget::text_input(placeholder, value).style(|t, status| {
+        let (bg, fg, outline) = match status {
+            Status::Disabled => (DISABLED, DIM, LINE),
+            Status::Focused { .. } => (PAPER, INK, TEAL),
+            Status::Hovered => (PAPER, INK, MUTED),
+            Status::Active => (PAPER, INK, FIELD_LINE),
+        };
+        Style {
+            background: bg.get(t).into(),
+            border: edge(outline.get(t), 10.).width(if matches!(status, Status::Focused { .. }) {
+                2.
+            } else {
+                1.
+            }),
+            icon: MUTED.get(t),
+            placeholder: MUTED.get(t),
+            value: fg.get(t),
+            selection: TEAL.get(t).scale_alpha(0.23),
+        }
+    })
+}
+
+fn checkbox<'a>(checked: bool) -> iced::widget::Checkbox<'a, Message> {
+    use iced::widget::checkbox::{Status, Style};
+    iced::widget::checkbox(checked).style(|t, status| {
+        let (bg, outline, label) = match status {
+            Status::Disabled { is_checked } => (if is_checked { DIM } else { DISABLED }, LINE, DIM),
+            Status::Hovered { is_checked } => {
+                (if is_checked { HOVER } else { HIGHLIGHT }, HOVER, INK)
+            }
+            Status::Active { is_checked: true } => (TEAL, TEAL, INK),
+            Status::Active { is_checked: false } => (PAPER, FIELD_LINE, INK),
+        };
+        Style {
+            background: bg.get(t).into(),
+            border: edge(outline.get(t), 5.),
+            icon_color: PAPER.get(t),
+            text_color: Some(label.get(t)),
+        }
+    })
+}
+
 fn badge<'a>(s: impl text::IntoFragment<'a>, tone: Tone) -> View<'a> {
     container(text(s).size(12).font(MEDIUM).style(tone.text()))
         .padding([4, 9])
-        .style(move |t| surface(tone.get(t).scale_alpha(0.085), Color::TRANSPARENT, 7.))
+        .style(move |t| {
+            surface(
+                tone.get(t).scale_alpha(0.085),
+                tone.get(t).scale_alpha(0.15),
+                24.,
+            )
+        })
         .into()
 }
 
@@ -105,7 +170,12 @@ fn action<'a>(s: impl text::IntoFragment<'a>, msg: Option<Message>, primary: boo
             button::Style {
                 background: Some(bg.get(t).into()),
                 text_color: fg.get(t),
-                border: edge(stroke.get(t), 9.),
+                border: edge(stroke.get(t), 11.),
+                shadow: if primary && matches!(status, button::Status::Hovered) {
+                    elevation(t, true)
+                } else {
+                    iced::Shadow::default()
+                },
                 ..Default::default()
             }
         })
@@ -197,46 +267,65 @@ const NAVIGATION: [(Page, Icon); 12] = [
     (Page::History, Icon::Clock),
 ];
 
-fn sidebar(app: &App) -> View<'_> {
+fn sidebar(app: &App, compact: bool) -> View<'_> {
     let logo = svg(svg::Handle::from_memory(
         include_bytes!("../assets/sentinel.svg").as_slice(),
     ))
-    .width(39)
-    .height(39);
+    .width(if compact { 32 } else { 38 })
+    .height(if compact { 32 } else { 38 });
     let brand = row![
         logo,
-        text("Sentinel").color(Color::WHITE).size(25).font(BOLD)
+        text("Sentinel").color(Color::WHITE).size(23).font(BOLD)
     ]
     .spacing(10)
     .align_y(Center);
-    let mut list = column![].spacing(3);
+    let mut list = column![].spacing(if compact { 1 } else { 3 });
     for (page, symbol) in NAVIGATION {
         if crate::store::ENABLED && !crate::store::page(page) {
             continue;
+        }
+        if !compact {
+            let group = match page {
+                Page::Home => Some("SYSTÈME"),
+                Page::Updates => Some("GESTION"),
+                Page::Programs if crate::store::ENABLED => Some("GESTION"),
+                Page::Profiles => Some("OUTILS"),
+                _ => None,
+            };
+            if let Some(title) = group {
+                list = list.push(
+                    container(text(title).size(11).font(MEDIUM).color(color!(0x96afc5)))
+                        .padding([6, 12]),
+                );
+            }
         }
         let name = page.label();
         let active = app.page == page;
         let tint = if active { MINT } else { PALE };
         let mut link = row![
-            icon(symbol, tint, 19),
-            text(name).font(MEDIUM).size(15).color(tint)
+            icon(symbol, tint, 18),
+            text(name)
+                .font(if active { MEDIUM } else { BODY })
+                .width(Fill)
+                .size(15)
+                .color(tint)
         ]
-        .spacing(12)
+        .spacing(9)
         .align_y(Center);
         if (app.busy.is_some() && app.operation_page() == page)
             || (page == Page::Monitor && (app.monitor.recording() || app.monitor.background()))
             || (page == Page::Storage && app.storage.running())
             || (page == Page::Programs && app.programs.running())
         {
-            link = link
-                .push(space::horizontal())
-                .push(icon(Icon::Clock, MINT, 15));
+            link = link.push(icon(Icon::Clock, MINT, 15));
         } else if page == Page::Updates {
-            let count = app.automatic_keys().len()
+            let system = app.automatic_keys().len();
+            let count = system
                 + app.applications.as_ref().map_or(0, |p| {
                     p.packages
                         .iter()
                         .filter(|a| p.selectable(a) && app.attempt(a).is_none())
+                        .take(100usize.saturating_sub(system))
                         .count()
                 });
             if count > 0 {
@@ -245,26 +334,35 @@ fn sidebar(app: &App) -> View<'_> {
                 } else {
                     count.to_string()
                 };
-                link = link
-                    .push(space::horizontal())
-                    .push(text(count).color(MINT).size(13).font(BOLD));
+                link = link.push(
+                    container(text(count).color(MINT).size(12).font(BOLD))
+                        .padding([1, 6])
+                        .style(|_| surface(MINT.scale_alpha(0.12), Color::TRANSPARENT, 20.)),
+                );
             }
         }
         let nav = button(link)
             .width(Fill)
-            .padding([6, 14])
+            .padding([if compact { 4 } else { 7 }, 12])
             .style(move |_, status| button::Style {
                 background: Some(
                     if active {
-                        color!(0x174354)
+                        NAV_ACTIVE
                     } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                        color!(0x172f4a)
+                        NAV_HOVER
                     } else {
                         NAV
                     }
                     .into(),
                 ),
-                border: edge(Color::TRANSPARENT, 10.),
+                border: edge(
+                    if active {
+                        MINT.scale_alpha(0.18)
+                    } else {
+                        Color::TRANSPARENT
+                    },
+                    10.,
+                ),
                 ..Default::default()
             })
             .on_press_maybe(app.confirmation.is_none().then_some(Message::Go(page)));
@@ -305,7 +403,20 @@ fn sidebar(app: &App) -> View<'_> {
     )
     .text_size(13)
     .width(Fill)
-    .padding([6, 8]);
+    .padding([6, 9])
+    .style(|_, status| iced::widget::pick_list::Style {
+        background: NAV_HOVER.into(),
+        text_color: Color::WHITE,
+        handle_color: PALE,
+        placeholder_color: PALE,
+        border: edge(
+            match status {
+                iced::widget::pick_list::Status::Active => PALE.scale_alpha(0.2),
+                _ => MINT,
+            },
+            9.,
+        ),
+    });
     let footer = column![
         row![text("Thème").size(13).color(PALE), selector]
             .spacing(8)
@@ -313,22 +424,22 @@ fn sidebar(app: &App) -> View<'_> {
         app.appearance_unsaved
             .then(|| text("Pour cette session").size(12).color(PALE)),
         rights,
-        text(concat!("Sentinel   ·   v", env!("CARGO_PKG_VERSION")))
+        text(concat!("v", env!("CARGO_PKG_VERSION")))
             .size(12)
             .color(color!(0x91acc7))
     ]
-    .spacing(8);
+    .spacing(if compact { 5 } else { 9 });
     container(
         column![
             container(brand).padding([6, 10]),
             scrollable(list).height(Fill).width(Fill),
             container(footer).padding([6, 9]).width(Fill)
         ]
-        .spacing(9),
+        .spacing(if compact { 6 } else { 11 }),
     )
     .height(Fill)
     .width(212)
-    .padding([18, 14])
+    .padding([if compact { 10 } else { 17 }, 13])
     .style(|_| container::Style::default().background(NAV))
     .into()
 }
@@ -407,6 +518,17 @@ fn report(entry: &Entry) -> View<'_> {
     card(content)
 }
 
+fn meter(value: f32, tone: Tone) -> View<'static> {
+    iced::widget::progress_bar(0.0..=100.0, value)
+        .girth(5)
+        .style(move |t| iced::widget::progress_bar::Style {
+            background: LINE.get(t).into(),
+            bar: tone.get(t).into(),
+            border: Border::default().rounded(4),
+        })
+        .into()
+}
+
 fn health_strip(health: &crate::health::Health) -> View<'static> {
     let metric = |name: &'static str, score: Option<u8>| {
         let tone = match score {
@@ -418,14 +540,17 @@ fn health_strip(health: &crate::health::Health) -> View<'static> {
         column![
             text(name).size(13).style(MUTED.text()),
             text(crate::health::display(score))
-                .size(16)
+                .size(17)
                 .font(MEDIUM)
-                .style(tone.text())
+                .style(tone.text()),
+            score
+                .filter(|n| *n <= 100)
+                .map(|n| meter(f32::from(n), tone))
         ]
         .width(Fill)
-        .spacing(5)
+        .spacing(7)
     };
-    let mut scores = row![metric("Global", health.total())].spacing(8);
+    let mut scores = row![metric("Global", health.total())].spacing(15);
     for (area, name, _) in crate::health::AREAS {
         scores = scores.push(metric(name, health.score(area)));
     }
@@ -570,7 +695,7 @@ pub fn view(app: &App) -> View<'_> {
             body = body.push(storage::progress(app));
         }
         let page = match app.page {
-            Page::Home => home(app),
+            Page::Home => home::view(app),
             Page::Devices => devices(app),
             Page::Monitor => monitor::view(&app.monitor),
             Page::Updates => updates(app),
@@ -588,246 +713,13 @@ pub fn view(app: &App) -> View<'_> {
     }
     let body = container(body).padding([26, 30]).max_width(1160);
     row![
-        sidebar(app),
+        iced::widget::responsive(move |space| sidebar(app, space.height < 750.)).width(212),
         scrollable(container(body).center_x(Fill))
             .id("page")
             .height(Fill)
             .width(Fill)
     ]
     .into()
-}
-
-fn home(app: &App) -> View<'_> {
-    let history = app.last.get(&Page::Home);
-    let status = history
-        .map(|r| format!("Dernier bilan à {}", crate::dates::clock(r.when)))
-        .unwrap_or_else(|| "Diagnostic local  ·  sans modification".into());
-    let hero = row![
-        column![
-            text(status).color(MINT).size(13).font(MEDIUM),
-            text("Santé du PC").size(31).color(Color::WHITE).font(BOLD),
-            text("Vérifiez le matériel, le stockage et la protection de votre ordinateur.")
-                .size(15)
-                .color(PALE),
-            space().height(2),
-            button(
-                row![
-                    text(if history.is_some() {
-                        "Actualiser le bilan"
-                    } else {
-                        "Lancer le bilan"
-                    })
-                    .size(15)
-                    .font(BOLD),
-                    icon(Icon::Arrow, NAV, 18)
-                ]
-                .align_y(Center)
-                .spacing(13)
-            )
-            .style(|_, state| button::Style {
-                background: Some(
-                    match state {
-                        button::Status::Active => MINT,
-                        button::Status::Disabled => PALE,
-                        _ => Color::WHITE,
-                    }
-                    .into()
-                ),
-                text_color: NAV,
-                border: edge(Color::TRANSPARENT, 9.),
-                ..Default::default()
-            })
-            .padding([11, 17])
-            .on_press_maybe(
-                app.busy
-                    .is_none()
-                    .then_some(Message::Request(Job::Overview))
-            )
-        ]
-        .spacing(9)
-        .width(Length::FillPortion(6)),
-        svg(svg::Handle::from_memory(
-            include_bytes!("../assets/diagnostic.svg").as_slice()
-        ))
-        .width(Length::FillPortion(5))
-        .height(163)
-    ]
-    .spacing(5)
-    .align_y(Center);
-    let mut page = column![
-        row![
-            heading(
-                "Vue d’ensemble",
-                if crate::store::ENABLED {
-                    "Diagnostic local · résultats conservés jusqu’à la fermeture."
-                } else {
-                    "Bilan et entretien du PC."
-                }
-            ),
-            space::horizontal(),
-            (!crate::store::ENABLED).then(|| action(
-                "Tout corriger",
-                app.idle().then_some(Message::Repair),
-                true
-            ))
-        ]
-        .align_y(Center),
-        container(hero).padding([23, 26]).style(|_| surface(
-            color!(0x12304d),
-            color!(0x153753),
-            18.
-        )),
-    ]
-    .spacing(17);
-    if let Some(out) = history {
-        let issues = out
-            .details
-            .iter()
-            .filter(|f| f.level >= Level::Warning)
-            .count();
-        if !app.advice.is_empty() {
-            let mut advice = column![
-                row![
-                    label("Priorités du bilan"),
-                    space::horizontal(),
-                    badge(format!("À vérifier · {issues}"), color_for(out.status))
-                ]
-                .align_y(Center)
-            ]
-            .spacing(14);
-            for item in &app.advice {
-                let target = match item {
-                    Advice::Threat => {
-                        Some(("Sécurité Windows", Message::Open(Destination::Defender)))
-                    }
-                    Advice::Security => Some(("Sécurité", Message::Go(Page::Protection))),
-                    Advice::Drivers => Some(("Matériel", Message::Go(Page::Devices))),
-                    Advice::Storage => Some(("Stockage", Message::Go(Page::Storage))),
-                    Advice::Startup => Some(("Démarrage", Message::Go(Page::Startup))),
-                    Advice::Memory | Advice::Backup | Advice::Restart => None,
-                };
-                let mut line = row![container(note(item.detail())).width(Fill)]
-                    .spacing(12)
-                    .align_y(Center);
-                if let Some((name, msg)) = target {
-                    line = line.push(light(name, msg));
-                }
-                advice = advice.push(line);
-            }
-            page = page.push(card(advice));
-        } else if issues > 0 {
-            page = page.push(badge(
-                format!("Points à vérifier dans le bilan · {issues}"),
-                color_for(out.status),
-            ));
-        }
-        page = page.push(report(out));
-    }
-    let tile = |name: &'static str, desc: &'static str, symbol, tone: Tone, dest| {
-        button(
-            column![
-                row![
-                    container(icon(symbol, tone, 22))
-                        .padding(9)
-                        .style(move |t| surface(
-                            tone.get(t).scale_alpha(0.09),
-                            Color::TRANSPARENT,
-                            10.
-                        )),
-                    space::horizontal(),
-                    icon(Icon::Arrow, MUTED, 19)
-                ]
-                .align_y(Center),
-                label(name),
-                note(desc),
-            ]
-            .spacing(9),
-        )
-        .width(Fill)
-        .padding(18)
-        .style(move |t, status| button::Style {
-            background: Some(PAPER.get(t).into()),
-            text_color: INK.get(t),
-            border: edge(
-                if status == button::Status::Active {
-                    LINE.get(t)
-                } else {
-                    tone.get(t)
-                },
-                14.,
-            ),
-            ..Default::default()
-        })
-        .on_press(Message::Go(dest))
-    };
-    if crate::store::ENABLED {
-        return page
-            .push(row![
-                tile("Stockage", "Explorez les dossiers volumineux et repérez les doublons.", Icon::Storage, TEAL, Page::Storage),
-                tile("Applications", "Comparez les versions et les tailles sur le disque.", Icon::Programs, BLUE, Page::Programs)
-            ].spacing(14))
-            .push(row![
-                tile("Caches", "Estimez l’espace occupé par les fichiers anciens.", Icon::Tool, TEAL, Page::Caches),
-                tile("Moniteur", "Mesurez et comparez la charge du PC.", Icon::Monitor, BLUE, Page::Monitor)
-            ].spacing(14))
-            .push(card(column![
-                label("À propos du diagnostic"),
-                note("Aucun réglage n’est modifié. Les résultats restent sur ce PC. Certaines données peuvent être indisponibles avec les droits de votre compte."),
-                row![
-                    light("Confidentialité", Message::Open(Destination::Privacy)),
-                    light("Assistance", Message::Open(Destination::Support)),
-                    note("Liens externes · GitHub")
-                ].spacing(10).align_y(Center)
-            ].spacing(10))).into();
-    }
-    page = page
-        .push(
-            row![
-                text("Accès rapide").size(19).font(BOLD),
-                space::horizontal(),
-                light("Diagnostics avancés", Message::Go(Page::Diagnostics))
-            ]
-            .align_y(Center),
-        )
-        .push(
-            row![
-                tile(
-                    "Tout mettre à jour",
-                    "Pilotes, Windows et applications.",
-                    Icon::Download,
-                    BLUE,
-                    Page::Updates
-                ),
-                tile(
-                    "Analyse antivirus",
-                    "Examiner les menaces avec Microsoft Defender.",
-                    Icon::Shield,
-                    TEAL,
-                    Page::Protection
-                )
-            ]
-            .spacing(14),
-        )
-        .push(
-            row![
-                tile(
-                    "Profils d’optimisation",
-                    "Choisir entre jeu, équilibre et autonomie.",
-                    Icon::Lightning,
-                    VIOLET,
-                    Page::Profiles
-                ),
-                tile(
-                    "Entretien du PC",
-                    "Libérer de l’espace ou vérifier les fichiers système.",
-                    Icon::Tool,
-                    WARM,
-                    Page::Maintenance
-                )
-            ]
-            .spacing(14),
-        );
-    page.into()
 }
 
 fn devices(app: &App) -> View<'_> {

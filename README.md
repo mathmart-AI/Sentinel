@@ -30,6 +30,8 @@ Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AM
 
 Ouvrez **Moniteur** pour suivre CPU, mémoire vive, GPU, mémoire vidéo, débits des disques et du réseau. Les cartes et capteurs dépendent du matériel et de ce que fournit Windows. Sélectionnez **1 min**, **5 min** ou **15 min** ; survolez la courbe pour lire une valeur à une heure précise. La pause fige la vue. Hors essai chronométré, quitter la page ou réduire la fenêtre suspend les nouvelles lectures.
 
+En développement pour l’édition GitHub 6.3 : **Vue d’ensemble → [Températures et applications](docs/activite.md)** ouvre le classement sans activer de journal. Seul **Activer le suivi 7 j** autorise la conservation locale des mesures d’activité, y compris fenêtre réduite. L’accueil montre un indice de santé uniquement si les quatre volets du bilan sont disponibles.
+
 **Comparer** permet de mesurer deux fois le même parcours, par exemple avant et après un changement de profil. Chaque essai se poursuit en arrière-plan pendant la durée choisie. Sentinel affiche moyennes et pics, puis l’écart B − A pour les mesures complètes d’un même composant. C’est la charge de tout le PC, pas un compteur de FPS.
 
 Le moniteur ne demande pas les droits administrateur. Les mesures restent en mémoire, sans télémétrie ni export automatique. Aucun pilote, service ou HWiNFO à installer. [Comprendre les mesures et leurs limites](docs/moniteur.md) · [Essais Windows à réaliser](docs/validation-windows.md).

@@ -37,7 +37,11 @@ pub struct Summary {
 
 impl Summary {
     pub fn mean(&self) -> Option<f64> {
-        (!self.measured.is_zero()).then(|| self.integral / self.measured.as_secs_f64())
+        if self.measured.is_zero() {
+            None
+        } else {
+            Some(self.integral / self.measured.as_secs_f64())
+        }
     }
 }
 

@@ -364,6 +364,7 @@ fn activity_board_renders_and_switches_periods() {
         sim.find("Pendant l’exécution").unwrap();
         sim.find("navigateur.exe").unwrap();
         sim.find("Indisponible").unwrap();
+        sim.find("Aucun relevé sur la période.").unwrap();
         if let Some(dir) = &output {
             for dark in [true, false] {
                 let snap = sim.snapshot(&crate::ui::palette::theme(dark)).unwrap();
