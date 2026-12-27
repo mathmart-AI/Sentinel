@@ -18,8 +18,9 @@ check(os.name == "nt" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted
       and os.environ.get("GITHUB_REF") == "refs/heads/codex/test-63-window"
       and os.environ.get("GITHUB_REPOSITORY") == "mathmart-AI/Sentinel",
       "Only on the dedicated disposable Windows runner")
-from test_upgrade import bind, controls, label, owner, post
+from test_upgrade import bind, controls, owner, post, send
 
+caption = bind("GetWindowTextW", c.c_int, w.HWND, w.LPWSTR, c.c_int)
 is_minimized = bind("IsIconic", w.BOOL, w.HWND)
 set_show = bind("ShowWindowAsync", w.BOOL, w.HWND, c.c_int)
 dpi = bind("GetDpiForWindow", w.UINT, w.HWND)
@@ -41,8 +42,18 @@ def wait_for(predicate, seconds, why):
 
 
 def window(proc):
-    return next((h for h in controls(proc.pid)
-                 if label(h) == "Sentinel   ·   Maintenance Windows"), None)
+    # Window creation can precede the first frame and the message pump.
+    # Read the top-level caption, then wait for a responsive app before input.
+    check(proc.poll() is None, "Sentinel exited before its window was ready")
+    title = c.create_unicode_buffer(256)
+    for h in controls(proc.pid):
+        if not caption(h, title, len(title)) or title.value != "Sentinel   ·   Maintenance Windows":
+            continue
+        valid(proc, h)
+        reply = w.WPARAM()
+        if send(h, 0, 0, 0, 2, 500, c.byref(reply)):  # WM_NULL, SMTO_ABORTIFHUNG
+            return h
+    return None
 
 
 def valid(proc, h):
