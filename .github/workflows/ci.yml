@@ -30,7 +30,7 @@ jobs:
         with:
           path: checked
           name: Sentinel-Windows-x64
-          run-id: 52159485993
+          run-id: 52167923494
           github-token: ${{ github.token }}
       - name: Tester uniquement les compteurs dans la vraie fenêtre réduite du Setup validé
         timeout-minutes: 5
@@ -39,13 +39,13 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable runner only' }
           $dir = Join-Path $env:ProgramFiles 'Sentinel Maintenance'
           if (Test-Path $dir) { throw 'Existing installation' }
-          $setup = Get-Item 'checked/Sentinel-Setup-6.3.0-preview.1-x64.exe'
-          if ((Get-FileHash $setup.FullName).Hash -ne '42c4f425ef049ba1ca6936f7fefa82e1a0fefc9ad081650fe4c2cea75a48b167') {
+          $setup = Get-Item 'checked/Sentinel-Setup-6.3.0-x64.exe'
+          if ((Get-FileHash $setup.FullName).Hash -ne '86b12449663a8ccd9e66b16e0fe5bfaed331f16cef54ae1f46e6cb7ff0b6fe3f') {
             throw 'Unexpected installer'
           }
           $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw 'Installation failed' }
-          if ((Get-Item (Join-Path $dir 'Sentinel.exe')).VersionInfo.ProductVersion -ne '6.3.0-preview.1') { throw 'Bad version' }
+          if ((Get-Item (Join-Path $dir 'Sentinel.exe')).VersionInfo.ProductVersion -ne '6.3.0') { throw 'Bad version' }
           python -B installer/activity_window.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
