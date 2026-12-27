@@ -970,6 +970,117 @@ fn rendering_important_operation_states() {
 }
 
 #[test]
+fn navigation_keeps_the_update_counter_and_history_in_view() {
+    let mut app = demo_app();
+    app.page = Page::Updates;
+    let packages = &mut app.applications.as_mut().unwrap().packages;
+    let template = packages[0].clone();
+    for k in 0..100 {
+        let mut package = template.clone();
+        package.id = format!("Example.App{k}");
+        packages.push(package);
+    }
+    for height in [580., 749., 750., 775.] {
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(880., height),
+            app.view(),
+        );
+        let title = sim.find("Mises à jour").unwrap().bounds();
+        let count = sim.find("99+").unwrap().bounds();
+        assert!(title.height < 25. && title.x + title.width <= count.x + 0.5);
+        let history = sim.find("Historique").unwrap();
+        assert_eq!(history.visible_bounds(), Some(history.bounds()));
+        sim.click("Historique").unwrap();
+        assert!(matches!(
+            sim.into_messages().next(),
+            Some(Message::Go(Page::History))
+        ));
+    }
+}
+
+#[test]
+fn dashboard_opens_activity_without_starting_a_journal_or_losing_an_operation() {
+    let mut app = App::default();
+    app.monitor.activity.loaded = true;
+    for (width, height) in [(880., 580.), (1150., 775.)] {
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(width, height),
+            app.view(),
+        );
+        sim.click("Températures et applications").unwrap();
+        let actions = sim.into_messages().collect::<Vec<_>>();
+        assert!(matches!(&actions[..], [Message::OpenActivity]));
+        let _ = app.update(actions.into_iter().next().unwrap());
+        assert_eq!(app.page, Page::Monitor);
+        assert!(app.monitor.activity_open());
+        assert!(!app.monitor.background());
+        assert!(app.idle());
+        let _ = app.update(Message::Go(Page::Home));
+    }
+
+    app.confirmation = Some(Job::Overview);
+    let _ = app.update(Message::OpenActivity);
+    assert_eq!(app.page, Page::Home);
+    assert_eq!(app.confirmation, Some(Job::Overview));
+    app.confirmation = None;
+    app.busy = Some(Job::Search);
+    app.origin = Some(Page::Updates);
+    let _ = app.update(Message::OpenActivity);
+    assert_eq!(app.page, Page::Monitor);
+    assert_eq!(app.operation_page(), Page::Updates);
+    assert_eq!(app.busy, Some(Job::Search));
+    assert!(!app.monitor.background());
+}
+
+#[test]
+fn dashboard_uses_only_complete_health_scores() {
+    use crate::{health, model::Finding};
+    let mut app = App::default();
+    let mut data = ResultSet::default();
+    let target = std::env::var_os("SENTINEL_UI_TEST_DIR").map(PathBuf::from);
+    for (index, (area, _, _)) in health::AREAS.into_iter().enumerate() {
+        let level = if index == 0 {
+            Level::Warning
+        } else {
+            Level::Ok
+        };
+        data.assessment
+            .include(area, &[Finding::new(level, "Témoin", "")]);
+        let scores = data.assessment.finish();
+        let total = scores.total();
+        data.health = Some(scores);
+        app.last.insert(
+            Page::Home,
+            history::Entry::from_result("Bilan du PC", &data),
+        );
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(880., 580.),
+            app.view(),
+        );
+        if index < 3 {
+            assert!(total.is_none());
+            sim.find("Bilan incomplet").unwrap();
+            assert!(sim.find("sur 100").is_err());
+        } else {
+            assert_eq!(total, Some(95));
+            sim.find("Indice de santé").unwrap();
+            sim.find("95/100").unwrap();
+            sim.find("sur 100").unwrap();
+            for dark in [false, true] {
+                let shot = sim.snapshot(&ui::palette::theme(dark)).unwrap();
+                if let Some(dir) = &target {
+                    shot.matches_image(dir.join(format!("health-880-{dark}")))
+                        .unwrap();
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn all_pages_render_at_minimum_and_normal_sizes() {
     let mut app = demo_app();
     let target = std::env::var_os("SENTINEL_UI_TEST_DIR").map(PathBuf::from);

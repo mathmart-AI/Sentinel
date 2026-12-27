@@ -249,7 +249,11 @@ impl Totals {
         }
         let average = |area: f64, seen: u64| {
             let divisor = if basis == Basis::Present { seen } else { ms };
-            (seen > 0).then(|| area / divisor as f64)
+            if seen == 0 {
+                None
+            } else {
+                Some(area / divisor as f64)
+            }
         };
         match sort {
             Sort::Cpu => average(self.cpu_area, self.cpu_ms),
