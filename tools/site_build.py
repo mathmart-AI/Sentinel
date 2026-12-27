@@ -1,4 +1,5 @@
 """Build the static site from the public policy and an explicit file list. No FTP."""
+from hashlib import sha256
 import html
 from pathlib import Path
 import re
@@ -8,8 +9,9 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-DOWNLOAD = f"https://github.com/mathmart-AI/Sentinel/releases/download/v{VERSION}/"
-SCREENS = ("bilan", "disque", "mises-a-jour", "profils")
+LATEST = "https://github.com/mathmart-AI/Sentinel/releases/latest"
+CHANNEL = "https://api.github.com/repositories/1309076352/releases/latest"
+SCREENS = ("moniteur", "bilan", "disque", "mises-a-jour", "profils")
 
 
 def privacy(markdown, english):
@@ -34,12 +36,22 @@ def render():
     home = (SITE / "home.html").read_text(encoding="utf-8")
     support = (SITE / "support.html").read_text(encoding="utf-8")
     fr, en = (ROOT / "PRIVACY.md").read_text(encoding="utf-8").split("\n# Sentinel privacy notice\n")
-    files = {}
+    files = {f"sentinel/{name}": (SITE / name).read_bytes()
+             for name in ("style.css", "site.js", "release.js")}
+    files["sentinel/media/sentinel.svg"] = (ROOT / "assets/sentinel.svg").read_bytes()
+    for screen in SCREENS:
+        for suffix in ("", "-dark"):
+            name = f"media/{screen}{suffix}.png"
+            files[f"sentinel/{name}"] = (SITE / name).read_bytes()
+    # One cache key for the white-listed assets, including light/dark pairs.
+    revision = sha256(b"".join(files.values())).hexdigest()[:12]
 
     def page(path, title, description, body, *, english=False, alias=False):
         root = "sentinel/" if alias else "../" * path.count("/") or "./"
         context = {
-            "BODY": body, "ROOT": root, "PATH": path, "VERSION": VERSION,
+            "BODY": body, "ROOT": root, "PATH": path, "REV": revision,
+            "CONNECT": f"connect-src {CHANNEL};" if not path else "",
+            "LATEST": LATEST,
             "TITLE": html.escape(title), "DESCRIPTION": html.escape(description),
             "LANG": "en" if english else "fr",
             "SKIP": "Skip to content" if english else "Aller au contenu",
@@ -51,9 +63,6 @@ def render():
             "SYSTEM": "System" if english else "Système",
             "LIGHT": "Light" if english else "Clair",
             "DARK": "Dark" if english else "Sombre",
-            "SETUP": f"{DOWNLOAD}Sentinel-Setup-{VERSION}-x64.exe",
-            "ZIP": f"{DOWNLOAD}Sentinel-{VERSION}-Windows-x64.zip",
-            "HASHES": f"{DOWNLOAD}SHA256SUMS.txt",
         }
         page_html = base
         for key, value in context.items():
@@ -74,13 +83,6 @@ def render():
     page("privacy/en/", "Sentinel privacy notice",
          "Local data, connections and privacy in Sentinel for Windows.",
          privacy("# Sentinel privacy notice\n" + en, True), english=True)
-    for name in ("style.css", "site.js"):
-        files[f"sentinel/{name}"] = (SITE / name).read_bytes()
-    files["sentinel/media/sentinel.svg"] = (ROOT / "assets/sentinel.svg").read_bytes()
-    for screen in SCREENS:
-        for suffix in ("", "-dark"):
-            name = f"media/{screen}{suffix}.png"
-            files[f"sentinel/{name}"] = (SITE / name).read_bytes()
     return files
 
 
