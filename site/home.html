@@ -1,50 +1,64 @@
+<script src="@@ROOT@@release.js?v=@@REV@@" defer></script>
 <section class="hero">
   <div class="wrap intro">
     <div class="pitch">
-      <p class="eyebrow">Windows 10 et 11 · x64</p>
-      <h1>Votre PC,<br>à livre ouvert<span>.</span></h1>
-      <p class="lead">Un bilan pour comprendre ce qui ralentit Windows, voir où passe l’espace disque et choisir les mises à jour à installer.</p>
+      <a class="version" id="notes" href="@@LATEST@@"><span id="version" aria-live="polite">Versions sur GitHub</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+      <h1>Votre PC,<br><em>sous contrôle.</em></h1>
+      <p class="lead">Repérez ce qui ralentit Windows, libérez de l’espace et gardez vos logiciels à jour. Vous choisissez les changements à appliquer.</p>
       <div class="buttons">
-        <a class="button" href="@@SETUP@@">Télécharger le Setup <small>.exe</small></a>
-        <a class="alternative" href="@@ZIP@@">Version ZIP</a>
+        <a class="button" id="setup" href="@@LATEST@@">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+          <span><span id="setup-label">Télécharger sur GitHub</span><small id="setup-size"></small></span>
+        </a>
+        <a class="button outline" id="zip" href="@@LATEST@@" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v5H4zM5 8v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8m-9 5h4"/></svg>
+          <span>Version ZIP<small id="zip-size"></small></span>
+        </a>
       </div>
-      <p class="fine">Sentinel @@VERSION@@ · En français · Sans compte Sentinel</p>
-      <a class="verify" href="#installer">Vérifier le téléchargement</a>
+      <p class="issue" id="release-status" role="status" hidden>Version non vérifiée. <button id="retry" type="button">Réessayer</button></p>
+      <p class="fine"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/></svg>Windows 10 et 11 x64 <span>·</span> En français <span>·</span> Sans compte</p>
     </div>
-    <figure>
-      <a href="@@ROOT@@media/bilan.png" title="Agrandir le bilan">
-        <img src="@@ROOT@@media/bilan.png" width="2300" height="1550" alt="Accueil de Sentinel avec le bouton Lancer le bilan et les raccourcis de maintenance.">
+    <figure class="monitor">
+      <a class="shot" data-zoom href="@@ROOT@@media/moniteur-dark.png?v=@@REV@@">
+        <img src="@@ROOT@@media/moniteur-dark.png?v=@@REV@@" width="2300" height="1550" alt="Moniteur matériel de Sentinel : courbes du processeur, de la mémoire, du GPU et du disque." fetchpriority="high">
+        <span class="expand"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg><span class="sr">Agrandir le moniteur</span></span>
       </a>
-      <figcaption>Vue d’ensemble · Édition complète</figcaption>
+      <figcaption>Moniteur matériel <span>·</span> Données de démonstration</figcaption>
     </figure>
   </div>
 </section>
 <section class="wrap tour" id="decouvrir">
-  <p class="eyebrow">Dans Sentinel</p>
+  <p class="eyebrow">Dans l’application</p>
   <h2>Par où commencer ?</h2>
   <div class="explore">
     <div class="choices">
-      <details open data-view="disque">
-        <summary>Mon disque est plein</summary>
-        <p>Choisissez un disque ou un dossier. La carte montre les dossiers les plus lourds. Comparez deux analyses ou vérifiez les doublons avant de décider quoi garder.</p>
-        <a href="@@ROOT@@media/disque.png">Agrandir la carte</a>
+      <details open data-view="bilan">
+        <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Faire le bilan</summary>
+        <p>Vérifiez le matériel, le stockage et les protections du PC. Le bilan ne modifie aucun réglage.</p>
+        <a href="@@ROOT@@media/bilan.png?v=@@REV@@">Agrandir le bilan</a>
+      </details>
+      <details data-view="disque">
+        <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM11 4v16m0-7h10"/></svg>Libérer de l’espace</summary>
+        <p>Visualisez les dossiers les plus lourds, comparez deux analyses et passez en revue les doublons avant de choisir quoi garder.</p>
+        <a href="@@ROOT@@media/disque.png?v=@@REV@@">Agrandir la carte</a>
       </details>
       <details data-view="mises-a-jour">
-        <summary>Mes logiciels sont-ils à jour ?</summary>
-        <p>Comparez les versions trouvées par WinGet, Windows Update et le catalogue complémentaire. Installez la sélection ou le lot compatible. Certains éditeurs exigent encore une intervention.</p>
-        <a href="@@ROOT@@media/mises-a-jour.png">Agrandir les mises à jour</a>
+        <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M4 9a8 8 0 0 1 14-2l2 4M4 13l2 4a8 8 0 0 0 14-2"/></svg>Installer les mises à jour</summary>
+        <p>Comparez les versions disponibles pour les applications et les pilotes. Installez la sélection ou le lot compatible. Certains éditeurs demandent une intervention.</p>
+        <a href="@@ROOT@@media/mises-a-jour.png?v=@@REV@@">Agrandir les mises à jour</a>
       </details>
       <details data-view="profils">
-        <summary>Je veux jouer sur ce PC</summary>
-        <p>Comparez les réglages de jeu, d’équilibre et d’autonomie. Prévisualisez le changement de profil et restaurez les réglages sauvegardés quand vous le souhaitez.</p>
-        <a href="@@ROOT@@media/profils.png">Agrandir les profils</a>
+        <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h8q4 0 5 7l1 5q0 5-6-1H8q-6 6-6 1l1-5q1-7 5-7ZM6 10h4M8 8v4m7-1h.1m2-2h.1"/></svg>Préparer une session de jeu</summary>
+        <p>Prévisualisez les réglages, activez un profil temporaire et restaurez les paramètres sauvegardés. Comparez la fluidité de deux captures PresentMon.</p>
+        <a href="@@ROOT@@media/profils.png?v=@@REV@@">Agrandir les profils</a>
       </details>
     </div>
     <figure>
-      <a id="zoom" href="@@ROOT@@media/disque.png">
-        <img id="screen" src="@@ROOT@@media/disque.png" width="2300" height="1550" alt="Carte des dossiers et espace occupé par volume dans Sentinel." loading="lazy">
+      <a class="shot" id="zoom" data-zoom href="@@ROOT@@media/bilan.png?v=@@REV@@">
+        <img id="screen" src="@@ROOT@@media/bilan.png?v=@@REV@@" width="2300" height="1550" alt="Accueil de Sentinel avec le bouton Lancer le bilan et les raccourcis." loading="lazy">
+        <span class="expand"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg><span class="sr">Agrandir la capture</span></span>
       </a>
-      <figcaption>Captures de l’application · Données de démonstration</figcaption>
+      <figcaption>Édition complète <span>·</span> Données de démonstration</figcaption>
     </figure>
   </div>
 </section>
@@ -52,20 +66,32 @@
   <div class="wrap split">
     <div>
       <p class="eyebrow">Installation</p>
-      <h2>Un seul Setup pour Windows.</h2>
-      <p>Le ZIP contient le même installateur. Si Sentinel 5.6 ou plus récent est déjà installé, ouvrez <strong>Mises à jour</strong> pour vérifier votre version.</p>
-      <a class="more" href="https://github.com/mathmart-AI/Sentinel/releases/latest">Dernière version sur GitHub</a>
+      <h2>Avant de vous lancer.</h2>
+      <p>Les deux téléchargements contiennent le même installateur pour Windows x64, distribué sur GitHub.</p>
+      <a class="more" id="hashes" href="@@LATEST@@"><span id="hashes-label">Fichiers et empreintes sur GitHub</span> ↗</a>
     </div>
     <div class="answers">
-      <h3>Pourquoi « Éditeur inconnu » ?</h3>
-      <p>Le Setup GitHub n’est pas signé avec un certificat Authenticode. Vérifiez le fichier avant de l’ouvrir. Gardez SmartScreen et votre antivirus actifs.</p>
-      <div class="links"><a href="@@HASHES@@">Empreintes SHA-256</a> <a href="https://github.com/mathmart-AI/Sentinel/blob/main/docs/publication.md">Vérifier la provenance</a></div>
-      <h3>Et le Microsoft Store ?</h3>
-      <p>L’édition de diagnostic en lecture seule est en préparation. Les téléchargements proposés ici concernent l’édition complète distribuée sur GitHub, avec des opérations pouvant demander les droits administrateur.</p>
+      <details open>
+        <summary>Comment vérifier le fichier ?</summary>
+        <p>Le Setup GitHub n’est pas signé avec un certificat Authenticode. Windows peut indiquer « Éditeur inconnu ». Comparez l’empreinte SHA-256 avant de l’ouvrir et gardez SmartScreen et votre antivirus actifs.</p>
+        <a href="https://github.com/mathmart-AI/Sentinel/blob/main/docs/publication.md">Vérifier la provenance ↗</a>
+      </details>
+      <details>
+        <summary>Sentinel est déjà installé ?</summary>
+        <p>Depuis la version 5.6, ouvrez <strong>Mises à jour</strong> dans l’application pour rechercher une version plus récente. Sinon, récupérez le dernier Setup sur <a href="@@LATEST@@">GitHub</a>.</p>
+      </details>
+      <details>
+        <summary>Quelle différence avec le Microsoft Store ?</summary>
+        <p>L’édition de diagnostic MSIX est en lecture seule. La version complète proposée ici peut installer des mises à jour et modifier des réglages avec votre accord. Certaines opérations nécessitent les droits administrateur.</p>
+      </details>
     </div>
   </div>
 </section>
 <aside class="wrap help">
   <h2>Besoin d’aide ?</h2>
-  <a class="button dark" href="@@ROOT@@support/">Consulter le support</a>
+  <a class="button" href="@@ROOT@@support/">Consulter le support →</a>
 </aside>
+<dialog id="viewer" aria-label="Capture de Sentinel">
+  <div><a id="original" href="@@ROOT@@media/bilan.png?v=@@REV@@">Taille originale ↗</a><button type="button" autofocus>Fermer ×</button></div>
+  <img alt="">
+</dialog>

@@ -44,15 +44,7 @@ class SiteTests(unittest.TestCase):
         if re.fullmatch(r"\d+\.\d+\.\d+-preview\.[1-9]\d*", site.VERSION):
             with self.assertRaisesRegex(ValueError, "A stable release is required"):
                 site.render()
-            stable = site.VERSION.partition("-")[0]
-            self.enterContext(patch.object(site, "DOWNLOAD", site.DOWNLOAD.replace(site.VERSION, stable)))
-            self.enterContext(patch.object(site, "VERSION", stable))
-
-    def test_preview_cannot_generate_an_archive(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(site, "VERSION", "6.3.0-preview.1"):
-            with self.assertRaisesRegex(ValueError, "A stable release is required"):
-                site.build(Path(tmp))
-            self.assertEqual(list(Path(tmp).iterdir()), [])
+            self.enterContext(patch.object(site, "VERSION", site.VERSION.partition("-")[0]))
 
     def test_pages_and_assets(self):
         files = site.render()
@@ -77,17 +69,29 @@ class SiteTests(unittest.TestCase):
                 self.assertIn(path, files, name)
                 if url.fragment:
                     self.assertIn(url.fragment, pages[path].ids)
-                if path.endswith(".png"):
+                if path.endswith(".png") and not path.endswith("-dark.png"):
                     self.assertIn(path[:-4] + "-dark.png", files)
         self.assertIn(b"Sentinel privacy notice", files["sentinel/privacy/en/index.html"])
         self.assertIn(b"support@mathmart.ch", files["sentinel/support/index.html"])
-        for name in ("index.html", "sentinel/index.html"):
-            downloads = {link for _, link in pages[name].links if link.startswith(site.DOWNLOAD)}
-            self.assertEqual(downloads, {
-                f"{site.DOWNLOAD}Sentinel-Setup-{site.VERSION}-x64.exe",
-                f"{site.DOWNLOAD}Sentinel-{site.VERSION}-Windows-x64.zip",
-                site.DOWNLOAD + "SHA256SUMS.txt",
-            })
+        for name, page in pages.items():
+            home = name in ("index.html", "sentinel/index.html")
+            scripts = [url for tag, url in page.links if tag == "script"]
+            self.assertEqual(any("release.js?" in url for url in scripts), home)
+            self.assertEqual(b"connect-src " + site.CHANNEL.encode() in files[name], home)
+            for url in scripts:
+                self.assertRegex(url, r"\.js\?v=[a-f0-9]{12}$")
+            self.assertNotIn(b"/releases/download/", files[name])
+            if home:
+                self.assertGreaterEqual(sum(link == site.LATEST for _, link in page.links), 4)
+                self.assertTrue({"version", "setup", "zip", "hashes", "notes", "retry"} <= page.ids)
+                self.assertNotIn(site.VERSION.encode(), files[name])
+        self.assertIn(site.CHANNEL.encode(), files["sentinel/release.js"])
+
+    def test_preview_cannot_generate_an_archive(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(site, "VERSION", "6.3.0-preview.1"):
+            with self.assertRaisesRegex(ValueError, "A stable release is required"):
+                site.build(Path(tmp))
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_public_archive_is_scoped(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -99,7 +103,7 @@ class SiteTests(unittest.TestCase):
             with ZipFile(site.build(directory)) as package:
                 self.assertIsNone(package.testzip())
                 self.assertEqual(sorted(package.namelist()), sorted(expected))
-                self.assertEqual(len(expected), 15)
+                self.assertEqual(len(expected), 18)
                 for name, data in expected.items():
                     self.assertTrue(name.startswith("sentinel/") and ".." not in name)
                     self.assertEqual(package.read(name), data)
