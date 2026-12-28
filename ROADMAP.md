@@ -23,7 +23,7 @@ gantt
     6.1 Moniteur                   :done, v61, 2027-04-19, 2027-05-22
     section Suivi
     6.2 Jeu                        :done, v62, 2027-05-24, 2027-06-26
-    6.3 Chronologie                :v63, 2027-06-28, 2027-07-24
+    6.3 Chronologie                :done, v63, 2027-06-28, 2027-07-24
 ```
 
 | Version | Début | Fin visée incluse | Résultat pour l’utilisateur |
@@ -103,18 +103,25 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 
 **Recette :** Rejouer des événements artificiels avec fuseaux horaires distincts, sources absentes, conflits de restauration et sauvegarde manquante. Vérifier qu’aucun événement Windows n’est effacé.
 
+### [6.4 · Veille et alertes](https://github.com/mathmart-AI/Sentinel/issues/29)
+
+**[Édition GitHub 6.4.0](docs/veille.md)** · Ce lot ouvre le deuxième cycle. La veille de l’édition complète est indépendante de la certification du Store.
+
+- Vérifier la dernière stable pendant les sessions longues, en respectant le choix « Plus tard » pendant 24 h et en espaçant les tentatives hors ligne.
+- Sur activation, signaler un manque d’espace sur les disques fixes et proposer une icône près de l’horloge, sans installer, nettoyer ni démarrer de service.
+- Tester la mise à niveau depuis la 6.3.0 et le retour à l’application réduite, sans perdre les opérations en cours.
+
 ## Règles communes de livraison
 
 - Navigation et réduction possibles pendant une analyse. Pas de maintenance ni de téléchargement d’un installateur au démarrage sans accord.
 - Une mesure absente est inconnue, pas nulle. Conserver les protections Windows et ne jamais contourner une demande d’autorisation.
 - Prévisualiser les effets d’une action, confirmer les changements, mesurer le résultat et conserver une voie de restauration quand elle existe. Une mise à la corbeille n’est pas un gain immédiat d’espace libre.
-- Pour les versions 5.8, 5.9, 6.0, 6.1, 6.2 et 6.3 : CI, tests natifs, installation, mise à niveau depuis la stable précédente, relance et provenance sur Windows Server 2025 x64 avant publication. La recette complémentaire sur PC Windows 10 et 11 est réalisée par le propriétaire après publication. Une VM Windows Server ne remplace pas ces essais. Voir [la recette](docs/validation-windows.md).
+- Pour les versions 5.8 à 6.4 : CI, tests natifs, installation, mise à niveau depuis la stable précédente, relance et provenance sur Windows Server 2025 x64 avant publication. La recette complémentaire sur PC Windows 10 et 11 est réalisée par le propriétaire après publication. Une VM Windows Server ne remplace pas ces essais. Voir [la recette](docs/validation-windows.md).
 - Pour une stable : Setup x64, ZIP contenant le même Setup, empreintes, provenance, essai depuis la version précédente et contrôle du canal GitHub. [Mode opératoire](docs/publication.md).
 
-## À arbitrer après le premier cycle
+## À arbitrer après la 6.4
 
-- Recherche périodique d’une nouvelle version de Sentinel pendant une session longue, avec temporisation, choix « Plus tard » respecté et absence de relance en boucle. Aujourd’hui : à l’ouverture et sur demande. Le catalogue applicatif et pilotes est un canal séparé.
-- Alertes de manque d’espace, icône de notification, libération locale des fichiers cloud par le fournisseur et entretien planifié uniquement sur demande.
+- Libération locale des fichiers cloud par le fournisseur et entretien planifié uniquement sur demande.
 - Pas de nettoyage général du registre, d’arrêt automatique de services ni de promesse de gain en FPS.
 
 ## Maintenir le calendrier

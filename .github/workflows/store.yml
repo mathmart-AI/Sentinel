@@ -48,9 +48,34 @@ jobs:
           $code = $LASTEXITCODE
           $result | Write-Output
           if ($code -ne 0 -or -not ($result -match 'test result: ok\. 4 passed;')) { throw 'Expected four Windows diagnostic tests' }
+      - name: Identifier les préversions de bureau sans fabriquer de MSIX
+        id: channel
+        working-directory: installer
+        run: |
+          $version = python -c "from package import VERSION; print(VERSION)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($version -cmatch '^[0-9]+\.[0-9]+\.[0-9]+-preview\.[1-9][0-9]*$') {
+            if ($env:GITHUB_REF -in 'refs/heads/main','refs/heads/master') { throw 'Stable version required on the release branch' }
+            python -c "import msix; msix.version(msix.VERSION.partition('-')[0])"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            'preview=true' >> $env:GITHUB_OUTPUT
+          } else {
+            python -c "import msix; msix.version(msix.VERSION)"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            'preview=false' >> $env:GITHUB_OUTPUT
+          }
+      - name: Contrôler le binaire de diagnostic sans paquet sur une préversion
+        if: steps.channel.outputs.preview == 'true'
+        working-directory: installer
+        run: |
+          cargo build --locked --release --features store --bin Sentinel --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -c "import msix; msix.verify_binary(msix.ROOT / 'target' / msix.TARGET / 'release' / 'Sentinel.exe')"
       - name: MakePri, MakeAppx et contrôle du contenu x64
+        if: steps.channel.outputs.preview == 'false'
         run: python installer/msix.py
       - name: Tester une copie signée uniquement sur la VM jetable
+        if: steps.channel.outputs.preview == 'false'
         shell: powershell
         timeout-minutes: 5
         run: |

@@ -200,6 +200,48 @@ pub(crate) fn save_options(next: crate::preferences::Options) -> Result<(), Stri
     Ok(())
 }
 
+#[cfg(all(not(test), not(feature = "store")))]
+pub(crate) fn watch_settings() -> (crate::watch::Settings, Option<crate::watch::Later>) {
+    use crate::watch::{Later, Settings};
+    let Ok(key) =
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(OPTIONS, KEY_QUERY_VALUE)
+    else {
+        return Default::default();
+    };
+    let settings = key
+        .get_value::<u32, _>("WatchOptionsV1")
+        .ok()
+        .and_then(Settings::decode)
+        .unwrap_or_default();
+    let later = key
+        .get_value::<String, _>("ReleaseLaterV1")
+        .ok()
+        .and_then(|v| Later::decode(&v, time::OffsetDateTime::now_utc().unix_timestamp()));
+    (settings, later)
+}
+
+#[cfg(all(not(test), not(feature = "store")))]
+pub(crate) fn save_watch(settings: crate::watch::Settings) -> Result<(), String> {
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
+        .create_subkey_with_flags(OPTIONS, KEY_SET_VALUE | KEY_QUERY_VALUE)
+        .map_err(err)?;
+    key.set_value("WatchOptionsV1", &settings.encode())
+        .map_err(err)?;
+    if key.get_value::<u32, _>("WatchOptionsV1").map_err(err)? != settings.encode() {
+        return Err("Enregistrement de la veille non confirmé.".into());
+    }
+    Ok(())
+}
+
+#[cfg(all(not(test), not(feature = "store")))]
+pub(crate) fn save_reminder(later: &crate::watch::Later) -> Result<(), String> {
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
+        .create_subkey_with_flags(OPTIONS, KEY_SET_VALUE)
+        .map_err(err)?;
+    key.set_value("ReleaseLaterV1", &later.encode())
+        .map_err(err)
+}
+
 pub(super) fn audit(out: &mut ResultSet) {
     checks::registry(out, read);
 }

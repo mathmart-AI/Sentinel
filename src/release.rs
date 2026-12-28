@@ -32,6 +32,55 @@ pub struct Release {
     pub sha256: String,
 }
 
+// Coalesce overlapping read-only probes, without caching a previous result.
+// The actual download/installation must always do its own fresh verification.
+#[cfg(any(test, windows))]
+pub(crate) mod probes {
+    use super::Release;
+    use std::sync::{Arc, Mutex, OnceLock, Weak};
+
+    type Response = Result<Option<Release>, String>;
+
+    #[derive(Default)]
+    pub(crate) struct Probes(Mutex<Weak<OnceLock<Response>>>);
+
+    impl Probes {
+        fn join(&self) -> Arc<OnceLock<Response>> {
+            let mut active = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(request) = active.upgrade() {
+                return request;
+            }
+            let request = Arc::new(OnceLock::new());
+            *active = Arc::downgrade(&request);
+            request
+        }
+
+        pub(crate) fn read(&self, lookup: impl FnOnce() -> Response) -> Response {
+            self.join().get_or_init(lookup).clone()
+        }
+    }
+
+    #[test]
+    fn overlapping_queries_share_only_the_in_flight_response() {
+        let probes = Probes::default();
+        let first = probes.join();
+        let other = probes.join();
+        assert!(Arc::ptr_eq(&first, &other));
+        first.set(Err("hors ligne".into())).unwrap();
+        assert_eq!(
+            probes.read(|| panic!("second request")),
+            Err("hors ligne".into())
+        );
+        drop(first);
+        drop(other);
+        assert_eq!(probes.read(|| Ok(None)), Ok(None));
+        assert_eq!(
+            probes.read(|| Err("nouvelle vérification".into())),
+            Err("nouvelle vérification".into())
+        );
+    }
+}
+
 /// A failed or skipped catalogue query is not proof that Sentinel is current.
 #[derive(Clone, Debug, Default)]
 pub enum Lookup {
@@ -41,7 +90,7 @@ pub enum Lookup {
     Available(Release),
 }
 
-/// One opportunistic check per GUI process. Explicit searches supersede it.
+/// Background version check (on opening or during a long session). Explicit searches supersede it.
 /// A background reply is never an instruction to download or launch anything.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub enum Startup {
@@ -49,12 +98,22 @@ pub enum Startup {
     Idle,
     Checking,
     Offered,
+    /// Keep a verified offer visible while the next automatic check runs.
+    Refreshing,
     Offline,
 }
 
 impl Startup {
+    pub fn checking(&self) -> bool {
+        matches!(self, Self::Checking | Self::Refreshing)
+    }
+
+    pub fn offered(&self) -> bool {
+        matches!(self, Self::Offered | Self::Refreshing)
+    }
+
     pub fn complete(&mut self, found: Result<Option<Release>, String>) -> Option<Release> {
-        if *self != Self::Checking {
+        if !self.checking() {
             return None;
         }
         match found {
@@ -67,12 +126,27 @@ impl Startup {
                 None
             }
             Err(_) => {
-                *self = Self::Offline;
+                *self = if self.offered() {
+                    Self::Offered
+                } else {
+                    Self::Offline
+                };
                 None
             }
         }
     }
 }
+#[test]
+fn offline_refresh_retains_an_offer_but_cannot_create_one() {
+    for (mut startup, expected) in [
+        (Startup::Checking, Startup::Offline),
+        (Startup::Refreshing, Startup::Offered),
+    ] {
+        assert!(startup.complete(Err("hors ligne".into())).is_none());
+        assert_eq!(startup, expected);
+    }
+}
+
 impl Release {
     pub fn file(&self) -> String {
         format!("Sentinel-Setup-{}-x64.exe", self.version)
@@ -106,7 +180,7 @@ fn valid_source(asset: &Asset, version: &str) -> bool {
             )
 }
 
-fn numbers(value: &str) -> Option<[u32; 3]> {
+pub(crate) fn numbers(value: &str) -> Option<[u32; 3]> {
     let mut result = [0; 3];
     let mut parts = value.split('.');
     for item in &mut result {

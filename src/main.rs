@@ -36,6 +36,8 @@ mod tests;
 mod timeline;
 mod ui;
 mod vendors;
+#[cfg(not(feature = "store"))]
+mod watch;
 #[cfg(windows)]
 mod windows;
 mod winget;

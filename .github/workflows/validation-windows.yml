@@ -65,6 +65,14 @@ jobs:
           $code = $LASTEXITCODE
           $result | Write-Output
           if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) { throw 'Monitor test missing or failed' }
+      - name: Veille des disques et icône de notification sur machine jetable
+        timeout-minutes: 3
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable runner required' }
+          $result = cargo test --locked -- --ignored --exact --test-threads=1 --nocapture windows::tray::live_icon windows::storage::live_fixed_space
+          $code = $LASTEXITCODE
+          $result | Write-Output
+          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 2 passed;')) { throw 'Watch tests missing or failed' }
       - name: Inventaire et produit MSI témoin sur machine jetable
         timeout-minutes: 5
         env:
@@ -189,8 +197,8 @@ jobs:
           if (@(InstalledProcesses).Count -ne 0) { throw 'Silent setup opened the desktop' }
           $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
-      - name: Mise à jour intégrée depuis les versions 5.7 à 6.2.0, relance et réduction de la fenêtre
-        timeout-minutes: 10
+      - name: Mise à jour intégrée depuis les versions 5.7 à 6.3.0, relance, réduction et icône
+        timeout-minutes: 12
         run: |
           $ErrorActionPreference = 'Stop'
           $root = Join-Path $env:ProgramFiles 'Sentinel Maintenance'
@@ -210,6 +218,7 @@ jobs:
             @{ version = '6.0.1'; asset = '935435711'; hash = 'f91c8008d073f9320b7ce3e9dead23054927a16e4c37bd93196847bb1b97c48a' }
             @{ version = '6.1.0'; asset = '947250813'; hash = '7ceffe974cf61e4fb51683402e6825028e2142379f2b7d6c331c1bc12372b6b9' }
             @{ version = '6.2.0'; asset = '948547247'; hash = '7d6fa273def81e214bdaf52647ec77f30f17e04ce82331e5318e5b7523b20676' }
+            @{ version = '6.3.0'; asset = '954444559'; hash = '86b12449663a8ccd9e66b16e0fe5bfaed331f16cef54ae1f46e6cb7ff0b6fe3f' }
           )
           foreach ($previous in $versions) {
             $version = $previous.version
@@ -307,6 +316,10 @@ jobs:
               if (-not $p.Responding) { throw 'Unresponsive after restore' }
               Write-Host "Verified minimize and restore: $expected"
               if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Updated window did not close' }
+              if ($version -eq '6.3.0') {
+                python installer/watch_window.py
+                if ($LASTEXITCODE -ne 0) { throw 'Installed notification window test failed' }
+              }
             } finally {
               if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
               $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru

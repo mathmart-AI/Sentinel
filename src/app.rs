@@ -1,3 +1,6 @@
+#[cfg(not(feature = "store"))]
+mod watch;
+
 use crate::{
     Destination,
     catalog::{self, Device, Offer},
@@ -71,6 +74,8 @@ pub enum Message {
     #[cfg(windows)]
     CatalogStatus(String),
     StartupChecked(Result<Option<Release>, String>),
+    #[cfg(not(feature = "store"))]
+    Watch(crate::watch::Event),
     UpdateSentinel(Release),
     RemindLater,
     Go(Page),
@@ -176,6 +181,8 @@ pub struct App {
     pub show_software: bool,
     pub release: Option<Release>,
     pub startup: Startup,
+    #[cfg(not(feature = "store"))]
+    pub watch: crate::watch::Watch,
     pub startup_report: Option<crate::startup::Report>,
     pub startup_query: String,
     pub startup_filter: crate::startup::Filter,
@@ -241,7 +248,7 @@ pub fn run() -> iced::Result {
                 || (app.show_monitor() && (!app.monitor.paused || app.monitor.activity_open()))
             {
                 Subscription::batch([close, Subscription::run(timer)])
-            } else if app.held_count() > 0 || app.monitor.background() {
+            } else if app.held_count() > 0 || app.monitor.background() || app.watch_enabled() {
                 Subscription::batch([close, Subscription::run(expiration_timer)])
             } else {
                 close
@@ -439,6 +446,13 @@ fn work(
 }
 
 impl App {
+    fn watch_enabled(&self) -> bool {
+        #[cfg(all(windows, not(feature = "store")))]
+        return self.watch.settings.periodic || self.watch.settings.space;
+        #[cfg(not(all(windows, not(feature = "store"))))]
+        false
+    }
+
     pub fn idle(&self) -> bool {
         self.busy.is_none() && !self.storage.running() && !self.programs.running()
     }
@@ -469,6 +483,8 @@ impl App {
         {
             let mut app = app;
             let task = Task::batch([
+                #[cfg(not(feature = "store"))]
+                app.load_watch(),
                 app.check_on_open(crate::windows::latest_release),
                 app.start(Job::Connect),
             ]);
@@ -486,7 +502,18 @@ impl App {
         // WinHTTP is synchronous. Keep this separate from both the UI loop
         // and the maintenance queue, including the initial UAC handshake.
         let (send, receive) = iced::futures::channel::oneshot::channel();
-        self.startup = Startup::Checking;
+        #[cfg(not(feature = "store"))]
+        {
+            if self.watch.schedule.probing.is_some() {
+                return Task::none();
+            }
+            self.watch.schedule.probing = Some(crate::watch::Probe::Opening);
+        }
+        self.startup = if self.startup.offered() {
+            Startup::Refreshing
+        } else {
+            Startup::Checking
+        };
         if std::thread::Builder::new()
             .name("sentinel-version".into())
             .spawn(move || {
@@ -494,7 +521,14 @@ impl App {
             })
             .is_err()
         {
-            self.startup = Startup::Offline;
+            self.startup.complete(Err("Recherche interrompue.".into()));
+            #[cfg(not(feature = "store"))]
+            {
+                self.watch.schedule.probing = None;
+                self.watch
+                    .schedule
+                    .checked(std::time::Instant::now(), false);
+            }
             return Task::none();
         }
         Task::perform(
@@ -508,11 +542,11 @@ impl App {
     }
 
     pub fn startup_offer(&self) -> Option<&Release> {
-        if self.startup == Startup::Offered
-            && self.busy.is_none()
+        if self.startup.offered()
+            && self.idle()
             && self.confirmation.is_none()
-            && !self.storage.running()
-            && !self.programs.running()
+            && self.support.is_none()
+            && !self.monitor.recording()
             && !self.storage.previewing()
             && self.programs.plan.is_none()
         {
@@ -1206,12 +1240,19 @@ impl App {
             // supersedes it. A deferred offer is never prompted twice.
             match std::mem::take(&mut result.release) {
                 Lookup::Available(release) => {
-                    if matches!(self.startup, Startup::Checking | Startup::Offered) {
+                    if self.startup.checking() || self.startup.offered() {
                         self.startup = Startup::Offered;
+                    }
+                    #[cfg(not(feature = "store"))]
+                    {
+                        self.watch.schedule.checked(std::time::Instant::now(), true);
+                        self.respect_reminder(&release.version);
                     }
                     self.release = Some(release);
                 }
                 Lookup::Current => {
+                    #[cfg(not(feature = "store"))]
+                    self.watch.schedule.checked(std::time::Instant::now(), true);
                     self.startup = Startup::Idle;
                     self.release = None;
                 }
@@ -1283,6 +1324,8 @@ impl App {
         };
         #[cfg(not(feature = "store"))]
         let poll = Task::batch([poll, self.monitor.activity_tick(tick)]);
+        #[cfg(not(feature = "store"))]
+        let poll = Task::batch([poll, self.watch_tick(tick)]);
         Task::batch([task, visibility, poll])
     }
 
@@ -1293,6 +1336,8 @@ impl App {
         }
         match msg {
             Monitor(event) => return self.monitor.update(event),
+            #[cfg(not(feature = "store"))]
+            Watch(event) => return self.watch_event(event),
             #[cfg(not(feature = "store"))]
             OpenActivity => {
                 if self.page != Page::Home
@@ -1492,7 +1537,21 @@ impl App {
                 .retain(|_, a| a.until.is_none_or(|t| t > now));
         }
         if let StartupChecked(result) = msg {
+            #[cfg(not(feature = "store"))]
+            {
+                self.watch.schedule.probing = None;
+                if self.startup.checking() {
+                    self.watch
+                        .schedule
+                        .checked(std::time::Instant::now(), result.is_ok());
+                    if matches!(result, Ok(None)) {
+                        self.release = None;
+                    }
+                }
+            }
             if let Some(release) = self.startup.complete(result) {
+                #[cfg(not(feature = "store"))]
+                self.respect_reminder(&release.version);
                 self.release = Some(release);
             }
             return Task::none();
@@ -1629,7 +1688,15 @@ impl App {
             }
             DismissReview => self.review_on_open = false,
             RemindLater if self.startup_offer().is_some() => {
-                self.startup = Startup::Idle;
+                #[cfg(not(feature = "store"))]
+                self.defer_offer();
+                // Hide this offer, but consume an in-flight reply. It sets
+                // the next deadline and may identify a different version.
+                self.startup = if self.startup.checking() {
+                    Startup::Checking
+                } else {
+                    Startup::Idle
+                };
             }
             UpdateSentinel(release) if self.startup_offer() == Some(&release) => {
                 self.page = Page::Updates;
@@ -2008,7 +2075,7 @@ impl App {
             #[cfg(windows)]
             CatalogStatus(_) => (),
             #[cfg(not(feature = "store"))]
-            Timeline(_) | OpenActivity => (),
+            Timeline(_) | OpenActivity | Watch(_) => (),
             Appearance(_) | SystemDark(_) | Programs(_) | Storage(_) | Monitor(_)
             | StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize
             | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close
