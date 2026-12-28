@@ -282,3 +282,51 @@ fn alert_and_profile_controls_render_in_both_themes() {
     assert_eq!(app.watch.space.alerts(Threshold::Ten).count(), 0);
     assert!(app.idle() && app.entries.is_empty());
 }
+
+#[test]
+fn later_during_refresh_consumes_that_probe_without_an_immediate_retry() {
+    for version in ["6.4.0", "6.4.1"] {
+        let mut app = App::default();
+        app.release = Some(release("6.4.0"));
+        app.startup = Startup::Refreshing;
+        app.watch.schedule.probing = Some(Probe::Periodic);
+        app.watch.schedule.next = Instant::now();
+        let _ = app.update(Message::RemindLater);
+        assert!(app.startup_offer().is_none());
+        assert!(!app.periodic_due(Instant::now()));
+        let latest = release(version);
+        let _ = app.update(Message::StartupChecked(Ok(Some(latest.clone()))));
+        assert!(!app.periodic_due(Instant::now() + RELEASE_INTERVAL / 2));
+        assert!(app.periodic_due(Instant::now() + RELEASE_INTERVAL));
+        assert_eq!(app.startup_offer(), (version != "6.4.0").then_some(&latest));
+        assert_eq!(app.release, Some(latest));
+    }
+}
+
+#[test]
+fn dismissing_one_volume_does_not_hide_or_rearm_the_others() {
+    let mut space = Space::default();
+    let now = Instant::now();
+    let threshold = Threshold::Ten;
+    let poll = |space: &mut Space, c, d| {
+        let id = space.start(now, true).unwrap();
+        let mut sample = scan(c, 100);
+        sample.readings.push(Reading {
+            letter: 'D',
+            free: d,
+            total: 100,
+        });
+        space.received(id, sample, threshold, now)
+    };
+    assert_eq!(poll(&mut space, 9, 0), ['C', 'D']);
+    space.dismiss('C');
+    let visible = |s: &Space| s.alerts(threshold).map(|r| r.letter).collect::<Vec<_>>();
+    assert_eq!(visible(&space), ['D']);
+    assert!(poll(&mut space, 11, 8).is_empty());
+    assert!(poll(&mut space, 9, 8).is_empty());
+    assert_eq!(visible(&space), ['D']);
+    space.dismiss('D');
+    assert!(poll(&mut space, 12, 8).is_empty());
+    assert_eq!(poll(&mut space, 9, 8), ['C']);
+    assert_eq!(visible(&space), ['C']);
+}

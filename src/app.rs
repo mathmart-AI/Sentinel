@@ -1690,7 +1690,13 @@ impl App {
             RemindLater if self.startup_offer().is_some() => {
                 #[cfg(not(feature = "store"))]
                 self.defer_offer();
-                self.startup = Startup::Idle;
+                // Hide this offer, but consume an in-flight reply. It sets
+                // the next deadline and may identify a different version.
+                self.startup = if self.startup.checking() {
+                    Startup::Checking
+                } else {
+                    Startup::Idle
+                };
             }
             UpdateSentinel(release) if self.startup_offer() == Some(&release) => {
                 self.page = Page::Updates;
