@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="@@LANG@@">
+<html lang="@@LANG@@" data-page="">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; @@CONNECT@@ img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; @@CONNECT@@ img-src 'self'; style-src 'self'; script-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>@@TITLE@@ · mathmart</title>
   <meta name="description" content="@@DESCRIPTION@@">
   <meta name="theme-color" content="#0b1824">
@@ -41,7 +41,7 @@
   </main>
   <footer>
     <div class="wrap bar">
-      <span>© 2026 Mathis Martini · mathmart.ch</span>
+      <span>© 2026 Mathis Martini · mathmart.ch <span id="sync" hidden>· <a></a></span></span>
       <nav aria-label="@@FOOTER@@">
         <a href="@@ROOT@@">Sentinel</a>
         <a href="@@ROOT@@support/">Support</a>

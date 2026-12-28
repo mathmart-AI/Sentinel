@@ -1,6 +1,6 @@
 # Confidentialité de Sentinel
 
-27 décembre 2026 · Sentinel-Maintenance pour Windows · GitHub 6.3.0 et diagnostic Store 6.0.1 · Français et anglais
+28 décembre 2026 · Sentinel-Maintenance pour Windows · GitHub 6.3.0 et diagnostic Store 6.0.1 · Français et anglais
 
 **Responsable :** Mathis Martini (mathmart), Suisse. Contact : [support@mathmart.ch](mailto:support@mathmart.ch). [Assistance du projet](https://github.com/mathmart-AI/Sentinel/blob/main/SUPPORT.md). Ne publiez pas de données personnelles dans un ticket.
 
@@ -36,6 +36,8 @@ Pour consulter ces données, ouvrez **Historique > Ouvrir le dossier**. Après a
 
 Sur les pages de téléchargement de mathmart.ch, le navigateur consulte directement l’API publique de GitHub pour afficher la dernière version stable. La vérification a lieu à l’ouverture, sur nouvelle tentative et environ toutes les dix minutes si la page reste visible. GitHub reçoit les données de connexion, dont l’adresse IP, mais la requête n’envoie ni cookies, ni préférence de thème, ni informations issues des diagnostics de Sentinel. Les pages d’aide et de confidentialité ne font pas cette vérification.
 
+Sur l’ensemble de la vitrine Sentinel, y compris l’aide et la confidentialité, les navigateurs compatibles peuvent aussi demander à GitHub (raw.githubusercontent.com) un manifeste signé et les pages, styles et illustrations qui ont changé. Cette vérification se fait au chargement et environ toutes les dix minutes tant que la page est visible, sans cookie, adresse de provenance ou identifiant ajouté. GitHub reçoit l’adresse IP et les ressources demandées. Le navigateur conserve localement les fichiers vérifiés et la date du contrôle, ainsi qu’un repère par onglet pour éviter les rechargements en boucle. Effacer les données du site retire ce cache. Si le contrôle est impossible, le site garde le dernier contenu vérifié ou la copie hébergée par Infomaniak.
+
 La version complète contacte GitHub en HTTPS à l’ouverture pour vérifier la version et actualiser le catalogue signé. Le catalogue est revérifié environ toutes les six heures pendant l’utilisation, et lors de certaines recherches. Une vérification n’installe pas la nouvelle version. Les recherches et installations demandées peuvent contacter Windows Update, WinGet, Microsoft Store, les sources configurées et les éditeurs ou leurs hébergeurs, par exemple NVIDIA, Intel, RARLAB et GitHub. Les services Windows de sécurité, de certificats et de mise à jour appliquent leurs propres politiques.
 
 Selon l’opération, ces services reçoivent des données de connexion (adresse IP, date, logiciel client, ressource demandée), et peuvent recevoir des identifiants techniques, de matériel ou de paquets pour rechercher et distribuer les bons fichiers. Le navigateur peut mémoriser le choix clair ou sombre dans le stockage local du site (sentinel.theme). Sélectionner « Système » ou effacer les données du site retire ce choix. Le site de présentation sur mathmart.ch ne comporte ni publicité, ni formulaire, ni traceur ajouté par mathmart. Son hébergeur Infomaniak (Suisse) peut traiter les données de connexion nécessaires au service, aux journaux techniques et à la sécurité.
@@ -50,7 +52,7 @@ Pour poser une question, demander l’accès à vos données, leur rectification
 
 # Sentinel privacy notice
 
-27 December 2026 · Sentinel-Maintenance for Windows · GitHub 6.3.0 and Store diagnostic 6.0.1
+28 December 2026 · Sentinel-Maintenance for Windows · GitHub 6.3.0 and Store diagnostic 6.0.1
 
 **Controller:** Mathis Martini (mathmart), Switzerland. Contact: [support@mathmart.ch](mailto:support@mathmart.ch). [Project support](https://github.com/mathmart-AI/Sentinel/blob/main/SUPPORT.md). Do not post personal data in a public issue.
 
@@ -85,6 +87,8 @@ Open **Historique > Ouvrir le dossier** to inspect this information. Once Sentin
 ## Connections, website and recipients
 
 On the mathmart.ch download pages, the browser checks GitHub’s public API for the latest stable version on opening, on retry and about every ten minutes while visible. GitHub receives connection data, including the IP address. This request does not send cookies, theme preferences or Sentinel diagnostic data. The support and privacy pages do not perform this check.
+
+On all Sentinel website pages, including support and privacy, compatible browsers may also request a signed manifest and updated pages, styles and images from GitHub (raw.githubusercontent.com). This check runs on load and about every ten minutes while visible, without cookies, a referrer or any added user identifier. GitHub receives the IP address and requested resources. The browser caches verified files and the last check time locally, with a per-tab marker to avoid reload loops. Clearing site data removes the cache. If verification is unavailable, the site keeps the last verified content or uses the copy hosted by Infomaniak.
 
 On launch, the full edition contacts GitHub over HTTPS to check the release and refresh the signed catalog. The catalog is checked about every six hours during use and during some searches. A check does not install a new version. Searches and installations you request may contact Windows Update, WinGet, Microsoft Store, configured sources and publishers or hosting providers such as NVIDIA, Intel, RARLAB and GitHub. Windows security, certificate and update services follow their own policies.
 

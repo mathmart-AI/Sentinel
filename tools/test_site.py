@@ -102,6 +102,7 @@ class SiteTests(unittest.TestCase):
             (directory / "site/private.txt").write_bytes(b"not for the site")
             expected = site.render()
             root = expected.pop("index.html")
+            bootstrap = expected.pop("sentinel-sw.js")
             with ZipFile(site.build(directory)) as package:
                 self.assertIsNone(package.testzip())
                 self.assertEqual(sorted(package.namelist()), sorted(expected))
@@ -113,6 +114,7 @@ class SiteTests(unittest.TestCase):
                 self.assertLess(sum(map(len, expected.values())) +
                                 Path(package.filename).stat().st_size + len(root), 9_000_000)
             self.assertEqual((directory / "site/index.html").read_bytes(), root)
+            self.assertEqual((directory / "site/sentinel-sw.js").read_bytes(), bootstrap)
 
     def test_notice_escapes_markup(self):
         rendered = site.privacy('# Notice\n\n<img src=x> [test](javascript:alert)', False)
