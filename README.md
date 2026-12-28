@@ -1,16 +1,16 @@
-# Sentinel Maintenance · 6.4.0-preview.1
+# Sentinel Maintenance · 6.4.0
 
-**Branche de développement** · Les liens de téléchargement ci-dessous restent ceux de la stable **6.3.0**. La [préversion 6.4](docs/veille.md) ajoute **Profils → Veille et alertes** : contrôle périodique de la version de Sentinel, alertes d’espace disque et icône facultative près de l’horloge. Elle n’est pas distribuée par le canal stable ni par le Microsoft Store.
+[Veille et alertes](docs/veille.md) : gardez Sentinel réduit, vérifiez les nouvelles versions et soyez prévenu si un disque manque d’espace. Les alertes et l’icône près de l’horloge s’activent dans **Profils**.
 
 Édition complète sur GitHub : suivez la consommation des applications, replacez un incident dans son contexte et retrouvez les sauvegardes de vos réglages. Ce téléchargement pour PC est indépendant du paquet de diagnostic Microsoft Store 6.0.1.
 
 [Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Feuille de route et calendrier](ROADMAP.md) · [Jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Assistance](SUPPORT.md) · [Sécurité](SECURITY.md) · [Contribuer](CONTRIBUTING.md)
 
-**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v6.3.0/Sentinel-Setup-6.3.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v6.3.0/Sentinel-6.3.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v6.3.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
+**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v6.4.0/Sentinel-Setup-6.4.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v6.4.0/Sentinel-6.4.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v6.4.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
 
-Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser Sentinel 6.3.0.
+Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser Sentinel 6.4.0.
 
-**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. Vous pouvez passer directement des versions 5.7, 5.8, 5.9, 6.0.0, 6.0.1, 6.1.0 ou 6.2.0 à la 6.3.0, sans installer les versions intermédiaires. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
+**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. Vous pouvez passer directement des versions 5.7, 5.8, 5.9, 6.0.0, 6.0.1, 6.1.0, 6.2.0 ou 6.3.0 à la 6.4.0, sans installer les versions intermédiaires. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
 
 **Déjà sur la 5.4 ou la 5.5 ?** Le dépôt a été renommé. Fermez Sentinel, téléchargez le Setup ci-dessus et lancez-le une fois, sans désinstaller l’ancienne version. Laissez **Relancer Sentinel** coché et cliquez sur **Terminer**. [Guide 5.6 : mise à niveau, démarrage et analyses](docs/guide-5.6.md).
 
@@ -19,6 +19,14 @@ Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AM
 **Depuis la 5.9** · [Nettoyage ciblé](docs/nettoyage.md) : comparez les six catégories, choisissez celles à traiter et contrôlez le bilan de chacune.
 
 **Depuis la 6.0** · [Applications](docs/applications.md) : recherchez les logiciels de bureau, MSIX, WinGet et portables, mesurez un dossier compatible et prévisualisez la réparation ou le retrait de produits MSI vérifiés. Les autres fiches restent en lecture seule.
+
+## Nouveautés de la 6.4.0
+
+Dans **Profils → [Veille et alertes](docs/veille.md)**, réglez les options de votre compte :
+
+- **Version de Sentinel** : en plus du contrôle à l’ouverture, vérification toutes les six heures, désactivable. **Plus tard** reporte le rappel pour cette version pendant 24 h. Aucune installation automatique.
+- **Espace disque** : sur activation, mesure des disques fixes toutes les 15 minutes ou à la demande. Seuil de 5, 10 ou 15 % d’espace libre, sans analyse de fichiers ni nettoyage.
+- **Icône de notification** : sur activation, un clic restaure la fenêtre et le clic droit donne accès au moniteur, au stockage et aux mises à jour. Fermer Sentinel arrête la veille.
 
 ## Nouveautés de la 6.3.0
 
@@ -56,8 +64,8 @@ Le moniteur ne demande pas les droits administrateur. Les mesures restent en mé
 
 ## Sur le PC Windows
 
-1. Téléchargez **Sentinel-Setup-6.3.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v6.3.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.3.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
-2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-6.3.0-x64.exe -Algorithm SHA256` aux empreintes publiées. Pour vérifier la [provenance GitHub](https://github.com/mathmart-AI/Sentinel/attestations), utilisez `gh attestation verify .\Sentinel-Setup-6.3.0-x64.exe -R mathmart-AI/Sentinel --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Procédure de vérification](docs/publication.md).
+1. Téléchargez **Sentinel-Setup-6.4.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v6.4.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.4.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
+2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-6.4.0-x64.exe -Algorithm SHA256` aux empreintes publiées. Pour vérifier la [provenance GitHub](https://github.com/mathmart-AI/Sentinel/attestations), utilisez `gh attestation verify .\Sentinel-Setup-6.4.0-x64.exe -R mathmart-AI/Sentinel --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Procédure de vérification](docs/publication.md).
 3. Fermez toute version de Sentinel déjà ouverte. Double-cliquez sur le Setup et autorisez l’installation pour le PC. À la fin de l’installation, cochez **Ouvrir Sentinel** ou utilisez le raccourci du menu Démarrer ou du Bureau. L’installation ne lance aucun nettoyage, aucune mise à jour ni optimisation.
 4. Ouvrez Sentinel normalement, puis acceptez la demande Windows pour cette session. **Lancer le bilan** donne un résumé rapide. **Diagnostics → Diagnostic complet** enregistre un rapport local, sans modifier les réglages.
 5. Pour rechercher des virus, ouvrez **Sécurité → Analyse rapide**. Dans **Mises à jour**, choisissez **Tout mettre à jour** pour le lot global, ou cochez uniquement les pilotes, paquets Windows et applications souhaités puis cliquez sur **Installer la sélection**. Vérifiez le récapitulatif et les accords avant de confirmer.
@@ -144,7 +152,7 @@ Après votre accord, chaque [mise à jour WinGet](https://learn.microsoft.com/en
 
 ### Mettre Sentinel à jour
 
-**À partir de la 5.6**, Sentinel utilise l’identifiant permanent du dépôt GitHub pour rechercher la [dernière version stable](https://github.com/mathmart-AI/Sentinel/releases/latest) en arrière-plan à chaque ouverture. Ce contrôle est indépendant du bilan, des pilotes et de WinGet. Il n’installe rien et ne bloque pas la consultation hors ligne.
+**À partir de la 5.6**, Sentinel utilise l’identifiant permanent du dépôt GitHub pour rechercher la [dernière version stable](https://github.com/mathmart-AI/Sentinel/releases/latest) en arrière-plan à chaque ouverture. Depuis la 6.4, la [veille](docs/veille.md) peut aussi relancer cette vérification toutes les six heures. Ce contrôle est indépendant du bilan, des pilotes et de WinGet. Il n’installe rien et ne bloque pas la consultation hors ligne.
 
 - **Mettre à jour maintenant** : vérifie à nouveau la publication officielle, télécharge et contrôle le Setup, puis demande son ouverture à Windows. Après autorisation, Sentinel se ferme, la mise à jour s’installe et l’application se rouvre dans la session du Bureau. Aucun redémarrage du PC. En cas de refus avant le lancement du Setup, Sentinel reste ouvert.
 - **Plus tard** : masque l’encart pour cette ouverture en 6.3, pendant 24 h pour la même version en 6.4. La mise à niveau reste disponible sous **Mises à jour**. Utilisez **Vérifier la version de Sentinel** ou **Actualiser** pour relancer la recherche manuellement. **Télécharger** seul n’ouvre pas le Setup.

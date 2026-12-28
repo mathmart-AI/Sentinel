@@ -21,7 +21,7 @@ function fixture(version = "6.2.0") {
 }
 
 test("all downloads and release notes follow the same stable version", () => {
-  for (const version of ["6.2.0", "6.3.0", "12.11.123"]) {
+  for (const version of ["6.2.0", "6.3.0", "6.4.0", "12.11.123"]) {
     const data = fixture(version);
     const release = channel.stableRelease(data);
     assert.equal(release.version, version);
@@ -33,7 +33,7 @@ test("all downloads and release notes follow the same stable version", () => {
 });
 
 test("incomplete or unexpected metadata never supplies a partial or external link", () => {
-  for (const version of ["6.3.0-preview.1", "06.1.0", "1.0", "4294967296.0.0", "1.1.1\n", "../latest"]) {
+  for (const version of ["6.3.0-preview.1", "6.4.0-preview.1", "06.1.0", "1.0", "4294967296.0.0", "1.1.1\n", "../latest"]) {
     assert.equal(channel.stableRelease(fixture(version)), null, version);
   }
   for (const invalid of [null, {}, false, { ...fixture(), draft: true }, { ...fixture(), prerelease: true }]) {
@@ -118,24 +118,30 @@ test("an open page follows a new stable, pauses while hidden and recovers after 
   check("6.3.0");
   assert.equal(calls, 2);
 
+  version = "6.4.0";
+  now += interval;
+  await events.pageshow();
+  check("6.4.0");
+  assert.equal(calls, 3);
+
   document.hidden = true;
   await events.visibilitychange();
   assert.equal(timers.size, 0);
   now += interval;
   await events.pageshow();
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
   version = null;
   document.hidden = false;
   await events.visibilitychange();
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
   assert.equal(elements.zip.hidden, true);
   assert.equal(elements["release-status"].hidden, false);
   for (const id of ["setup", "zip", "hashes", "notes"]) {
     assert.equal(elements[id].href, "https://github.com/mathmart-AI/Sentinel/releases/latest");
   }
-  version = "6.3.0";
+  version = "6.4.0";
   events.click();
   await settle();
-  assert.equal(calls, 4);
-  check("6.3.0");
+  assert.equal(calls, 5);
+  check("6.4.0");
 });

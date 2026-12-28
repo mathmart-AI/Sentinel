@@ -105,7 +105,7 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 
 ### [6.4 · Veille et alertes](https://github.com/mathmart-AI/Sentinel/issues/29)
 
-**En préparation · [Préversion GitHub](docs/veille.md)**. Ce lot ouvre le deuxième cycle, sans modifier la stable ni la certification du Store. Pas de date de sortie annoncée.
+**[Édition GitHub 6.4.0](docs/veille.md)** · Ce lot ouvre le deuxième cycle. La veille de l’édition complète est indépendante de la certification du Store.
 
 - Vérifier la dernière stable pendant les sessions longues, en respectant le choix « Plus tard » pendant 24 h et en espaçant les tentatives hors ligne.
 - Sur activation, signaler un manque d’espace sur les disques fixes et proposer une icône près de l’horloge, sans installer, nettoyer ni démarrer de service.
@@ -116,7 +116,7 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 - Navigation et réduction possibles pendant une analyse. Pas de maintenance ni de téléchargement d’un installateur au démarrage sans accord.
 - Une mesure absente est inconnue, pas nulle. Conserver les protections Windows et ne jamais contourner une demande d’autorisation.
 - Prévisualiser les effets d’une action, confirmer les changements, mesurer le résultat et conserver une voie de restauration quand elle existe. Une mise à la corbeille n’est pas un gain immédiat d’espace libre.
-- Pour les versions 5.8, 5.9, 6.0, 6.1, 6.2 et 6.3 : CI, tests natifs, installation, mise à niveau depuis la stable précédente, relance et provenance sur Windows Server 2025 x64 avant publication. La recette complémentaire sur PC Windows 10 et 11 est réalisée par le propriétaire après publication. Une VM Windows Server ne remplace pas ces essais. Voir [la recette](docs/validation-windows.md).
+- Pour les versions 5.8 à 6.4 : CI, tests natifs, installation, mise à niveau depuis la stable précédente, relance et provenance sur Windows Server 2025 x64 avant publication. La recette complémentaire sur PC Windows 10 et 11 est réalisée par le propriétaire après publication. Une VM Windows Server ne remplace pas ces essais. Voir [la recette](docs/validation-windows.md).
 - Pour une stable : Setup x64, ZIP contenant le même Setup, empreintes, provenance, essai depuis la version précédente et contrôle du canal GitHub. [Mode opératoire](docs/publication.md).
 
 ## À arbitrer après la 6.4

@@ -4,7 +4,7 @@
 
 ## Ce que voit le PC
 
-Depuis la 5.6, Sentinel consulte le [dernier enregistrement stable GitHub](https://api.github.com/repositories/1309076352/releases/latest) par l’identifiant permanent du dépôt. La 5.7 effectue cette recherche à l’ouverture, sur vérification manuelle et lors d’une recherche de mises à jour. Le client ne maintient pas de connexion entrante et n’est pas averti instantanément pendant une session ouverte.
+Depuis la 5.6, Sentinel consulte le [dernier enregistrement stable GitHub](https://api.github.com/repositories/1309076352/releases/latest) par l’identifiant permanent du dépôt. La 5.7 effectue cette recherche à l’ouverture, sur vérification manuelle et lors d’une recherche de mises à jour. Depuis la 6.4, la [veille](veille.md) peut aussi vérifier la stable toutes les six heures pendant une session ouverte. Le client ne maintient pas de connexion entrante.
 
 La [logique de comparaison](../src/release.rs) accepte les tags numériques `vX.Y.Z` plus récents, pas les brouillons ni les préversions. Avant de lancer le Setup, [le client Windows](../src/windows/release.rs) revérifie l’offre, le fichier, sa taille, son SHA-256 et son marquage Internet. L’utilisateur garde le choix de l’installation ; la relance suit une mise à niveau intégrée réussie. La vérification de provenance ci-dessous est faite côté publication, pas par l’application 5.7. Elle n’est pas une signature Authenticode.
 
@@ -46,23 +46,23 @@ Après réussite des contrôles de `main` ou du [canal stable](../.github/workfl
 Le [workflow du canal](../.github/workflows/release-channel.yml) s’exécute pour une publication stable (`release.published`) ou manuellement sur `main`. Il ne modifie ni le dépôt ni la release.
 
 - Le contrôle Linux interroge le même point d’accès public que l’application. Il attend brièvement la propagation du tag attendu, vérifie les téléchargements, leurs empreintes, le contenu exact du ZIP et la provenance GitHub des deux artefacts pour le commit du tag et le workflow Windows sur `main`.
-- Une VM Windows utilise ensuite le code client de la même révision de `main` que le contrôle Linux, vérifie la détection depuis les versions 5.6 à 6.2.0 (dont la 5.8 Preview 1) puis depuis la version courante, télécharge le Setup dans un dossier temporaire et vérifie son marquage et son intégrité. **Elle ne l’exécute pas.** La validation antérieure à la publication reste nécessaire pour l’installation et la relance.
+- Une VM Windows utilise ensuite le code client de la même révision de `main` que le contrôle Linux, vérifie la détection depuis les versions 5.6 à 6.3.0 et les préversions 5.8 et 6.4, puis l’absence de proposition sur la version courante, télécharge le Setup dans un dossier temporaire et vérifie son marquage et son intégrité. **Elle ne l’exécute pas.** La validation antérieure à la publication reste nécessaire pour l’installation et la relance.
 - Ce contrôle vient **après** la publication. En cas d’échec, examiner les résultats, vérifier le tag et les artefacts et corriger la diffusion. Ne pas présenter un échec réseau comme une validation. Si besoin, republier sous une version supérieure après validation.
 - Si une future automatisation publie par `GITHUB_TOKEN`, [GitHub peut ne pas déclencher un second workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow). Déclencher explicitement le contrôle depuis `main` et vérifier son résultat. Ne pas partager le secret du catalogue avec cette tâche.
 
 ### Relancer sans publier
 
-Exemple pour la 6.3.0 après publication. Omettre le paramètre de tag du workflow pour vérifier la stable en cours.
+Exemple pour la 6.4.0 après publication. Omettre le paramètre de tag du workflow pour vérifier la stable en cours.
 
 ```sh
-gh workflow run release-channel.yml --ref main -f expected_tag=v6.3.0
+gh workflow run release-channel.yml --ref main -f expected_tag=v6.4.0
 ```
 
 Localement, avec Python 3.11+ et GitHub CLI récent authentifié pour les attestations :
 
 ```sh
 python3 -m unittest discover -s installer -p 'test_release_channel.py'
-python3 installer/release_channel.py --expected-tag v6.3.0
+python3 installer/release_channel.py --expected-tag v6.4.0
 ```
 
 Le script ne lance pas l’installateur. Il utilise un répertoire temporaire pour les vérifications avec `gh attestation verify`. Ne pas ajouter les téléchargements au dépôt.

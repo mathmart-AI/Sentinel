@@ -1,6 +1,6 @@
 # Confidentialité de Sentinel
 
-28 décembre 2026 · Sentinel-Maintenance pour Windows · GitHub 6.3.0 et diagnostic Store 6.0.1 · Français et anglais
+28 décembre 2026 · Sentinel-Maintenance pour Windows · GitHub 6.4.0 et diagnostic Store 6.0.1 · Français et anglais
 
 **Responsable :** Mathis Martini (mathmart), Suisse. Contact : [support@mathmart.ch](mailto:support@mathmart.ch). [Assistance du projet](https://github.com/mathmart-AI/Sentinel/blob/main/SUPPORT.md). Ne publiez pas de données personnelles dans un ticket.
 
@@ -18,7 +18,7 @@ Seul le choix du thème est mémorisé par Sentinel dans les paramètres locaux 
 
 ## Édition complète GitHub (Setup et ZIP)
 
-Dans la préversion 6.4, la veille peut vérifier la version stable sur GitHub toutes les six heures en plus de l’ouverture, avec des tentatives espacées en cas d’échec. Ces contrôles ne transmettent ni relevé de disque ni inventaire. Les préférences et, si vous choisissez « Plus tard », la version et l’échéance du rappel sont conservées dans le registre du compte. Les alertes facultatives de capacité des disques n’enregistrent aucun historique. Si l’icône est activée, des notifications Windows peuvent afficher les lettres des lecteurs concernés ou le numéro de la nouvelle version. La veille s’arrête à la fermeture de Sentinel.
+Depuis la 6.4, la veille peut vérifier la version stable sur GitHub toutes les six heures en plus de l’ouverture, avec des tentatives espacées en cas d’échec. Ces contrôles ne transmettent ni relevé de disque ni inventaire. Les préférences et, si vous choisissez « Plus tard », la version et l’échéance du rappel sont conservées dans le registre du compte. Les alertes facultatives de capacité des disques n’enregistrent aucun historique. Si l’icône est activée, des notifications Windows peuvent afficher les lettres des lecteurs concernés ou le numéro de la nouvelle version. La veille s’arrête à la fermeture de Sentinel.
 
 Depuis la 6.1, le moniteur consulte les compteurs locaux. Un essai démarré par l’utilisateur continue pendant la durée choisie, même fenêtre réduite. Les courbes et les résultats comparatifs restent en mémoire, sans export automatique. L’onglet Jeux réutilise les noms et tailles du dossier analysé pour classer les bibliothèques, sans ouvrir de compte de jeu ni transmettre cet inventaire. L’estimation des caches examine les métadonnées des fichiers admissibles. Une estimation seule ne supprime aucun fichier.
 
@@ -54,7 +54,7 @@ Pour poser une question, demander l’accès à vos données, leur rectification
 
 # Sentinel privacy notice
 
-28 December 2026 · Sentinel-Maintenance for Windows · GitHub 6.3.0 and Store diagnostic 6.0.1
+28 December 2026 · Sentinel-Maintenance for Windows · GitHub 6.4.0 and Store diagnostic 6.0.1
 
 **Controller:** Mathis Martini (mathmart), Switzerland. Contact: [support@mathmart.ch](mailto:support@mathmart.ch). [Project support](https://github.com/mathmart-AI/Sentinel/blob/main/SUPPORT.md). Do not post personal data in a public issue.
 
@@ -72,7 +72,7 @@ The only preference saved by this edition is the theme in the package’s local 
 
 ## Full GitHub edition (Setup and ZIP)
 
-In the 6.4 preview, Sentinel can check GitHub for a stable version every six hours in addition to launch, retrying at increasing intervals after a failure. No disk readings or inventory are sent by these checks. Preferences and, if you choose “Later”, the version and reminder expiry are stored in the account’s registry. Optional free space alerts do not record any history. If the tray icon is enabled, Windows notifications may show the affected drive letters or the available release number. Monitoring stops on exit.
+Starting with version 6.4, Sentinel can check GitHub for a stable version every six hours in addition to launch, retrying at increasing intervals after a failure. No disk readings or inventory are sent by these checks. Preferences and, if you choose “Later”, the version and reminder expiry are stored in the account’s registry. Optional free space alerts do not record any history. If the tray icon is enabled, Windows notifications may show the affected drive letters or the available release number. Monitoring stops on exit.
 
 Since 6.1 the monitor reads local counters. A user-started trial continues for the selected duration even if the window is minimized. Graphs and comparisons stay in memory and are not exported automatically. The Games tab reuses names and sizes from the scanned folder to classify libraries without accessing a game account or sending the inventory. Cache estimates use eligible file metadata. An estimate alone does not delete files.
 

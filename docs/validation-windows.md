@@ -20,10 +20,10 @@ Cette procédure sépare les essais de lecture des opérations qui modifient un 
 
 13. Sous **Mises à jour**, vérifiez l’horodatage UTC du catalogue signé. Sans lancer d’installation, conservez une sélection et passez une échéance de six heures (ou mettez la VM en veille plus de six heures). La sélection doit rester intacte. Utilisez **Actualiser** pour recalculer la liste. Sur une VM sans connexion, distinguez le cache non expiré, l’index de secours et les sources Windows indisponibles.
 
-## Préversion 6.4 · [Veille et alertes](veille.md)
+## 6.4.0 · [Veille et alertes](veille.md)
 
 - Sur VM jetable, les tests natifs exercent les volumes fixes sans lire de fichiers, la fenêtre de notification, la recréation de l’icône, le clic et le clavier simulés sur cette seule fenêtre et la fin du fil de messages. Vérifier la réponse réelle du shell dans le journal ; un Bureau sans Explorer ne prouve pas l’affichage visuel de l’icône.
-- Après la mise à niveau 6.3.0 → 6.4, la VM lance aussi le binaire installé avec des options de test temporaires du compte, réduit la fenêtre, simule la sélection de l’icône, contrôle le retour de la même fenêtre puis la fermeture et retire la préférence d’essai.
+- Après la mise à niveau 6.3.0 → 6.4.0, la VM lance aussi le binaire installé avec des options de test temporaires du compte, réduit la fenêtre, simule la sélection de l’icône, contrôle le retour de la même fenêtre puis la fermeture et retire la préférence d’essai.
 - Sur PC Windows 10 et 11, tester **Profils → Veille et alertes** à 880 × 580 et en taille normale, dans les deux thèmes, puis une relance. Vérifier que la première ouverture n’active ni l’icône ni l’alerte disque. Confirmer le clic, le clavier et le clic droit dans la zone de notification, y compris si une confirmation est à l’écran. Revenir au travail en cours sans lancer une seconde opération.
 - Choisir un seuil adapté à un volume de test, vérifier **Mesurer**, **Masquer** et les alertes sur **Vue d’ensemble** et **Stockage**. Ne pas remplir le disque système. Les tests synthétiques couvrent les deux côtés du seuil, la marge de 2 points, un relevé absent, la désactivation pendant lecture et le refus d’une réponse ancienne.
 - Vérifier sur la durée le mode hors connexion, la reprise et « Plus tard » pendant 24 h, y compris après relance. Contrôler que la recherche manuelle reste utilisable, que le choix ne s’étend pas à une version différente et que l’encart n’installe rien par lui-même. Ne pas publier de fausse stable pour ce test.

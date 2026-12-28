@@ -1,4 +1,4 @@
-# Veille et alertes · Sentinel 6.4 en préparation
+# Veille et alertes · édition GitHub 6.4.0
 
 Dans l’édition complète GitHub, ouvrez **Profils → Veille et alertes**. Chaque option s’applique immédiatement à ce compte. Vous pouvez replier le panneau sans arrêter la veille. **Réduire** laisse Sentinel ouvert. **Fermer** quitte l’application : aucune tâche planifiée, aucun service et aucun démarrage à la connexion.
 
