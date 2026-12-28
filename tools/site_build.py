@@ -1,4 +1,5 @@
 """Build the static site from the public policy and an explicit file list. No FTP."""
+import argparse
 from hashlib import sha256
 import html
 from pathlib import Path
@@ -29,7 +30,7 @@ def privacy(markdown, english):
     return "\n".join([*lines, "</article>"])
 
 
-def render():
+def render(screens=None):
     if not re.fullmatch(r"\d+\.\d+\.\d+", VERSION):
         raise ValueError("A stable release is required")
     base = (SITE / "page.html").read_text(encoding="utf-8")
@@ -42,9 +43,12 @@ def render():
     for screen in SCREENS:
         for suffix in ("", "-dark"):
             name = f"media/{screen}{suffix}.png"
-            files[f"sentinel/{name}"] = (SITE / name).read_bytes()
+            files[f"sentinel/{name}"] = ((SITE / name).read_bytes() if screens is None else screens[name])
     # One cache key for the white-listed assets, including light/dark pairs.
     revision = sha256(b"".join(files.values())).hexdigest()[:12]
+    # Only the local, root-scoped bootstrap can change the pinned key or scripts.
+    # Keep it out of the signed channel and of the subdirectory-only archive.
+    files["sentinel-sw.js"] = (SITE / "sentinel-sw.js").read_bytes()
 
     def page(path, title, description, body, *, english=False, alias=False):
         root = "sentinel/" if alias else "../" * path.count("/") or "./"
@@ -69,6 +73,9 @@ def render():
             page_html = page_html.replace(f"@@{key}@@", value)
         if "@@" in page_html:
             raise ValueError("Unknown placeholder")
+        # A separate HTML fingerprint also catches text-only releases.
+        page_html = page_html.replace('data-page=""', 'data-page="' +
+                                      sha256(page_html.encode()).hexdigest()[:16] + '"')
         target = "index.html" if alias else f"sentinel/{path}index.html"
         files[target] = page_html.encode("utf-8")
 
@@ -86,9 +93,9 @@ def render():
     return files
 
 
-def build(dist):
-    """Leave the web root separate so existing sites are never overwritten by extraction."""
-    archive = dist / f"Sentinel-site-{VERSION}.zip"
+def build(dist, *, bootstrap=False):
+    """The root page and worker need explicit opt-in for the mathmart.ch bootstrap."""
+    archive = dist / ("Sentinel-mathmart.ch-amorce-v1.zip" if bootstrap else f"Sentinel-site-{VERSION}.zip")
     files = render()
     dist.mkdir(parents=True, exist_ok=True)
     with ZipFile(archive, "w") as package:
@@ -96,10 +103,12 @@ def build(dist):
             target = dist / "site" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
-            if name.startswith("sentinel/"):
+            if bootstrap or name.startswith("sentinel/"):
                 package.writestr(ZipInfo(name), content, compress_type=ZIP_DEFLATED)
     return archive
 
 
 if __name__ == "__main__":
-    print(build(ROOT / "dist"))
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--bootstrap", action="store_true", help="Include the root page and worker for mathmart.ch")
+    print(build(ROOT / "dist", bootstrap=cli.parse_args().bootstrap))

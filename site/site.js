@@ -94,3 +94,53 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 });
+
+// The full, local page is always available, including on a first visit with
+// storage disabled. A newer verified page must not interrupt an interaction.
+if ("serviceWorker" in navigator && window.isSecureContext &&
+    ["mathmart.ch", "www.mathmart.ch", "localhost", "127.0.0.1"].includes(location.hostname)) {
+  let touched = false;
+  const interact = () => { touched = true; };
+  for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+    addEventListener(type, interact, { once: true, passive: true });
+  }
+  navigator.serviceWorker.addEventListener("message", event => {
+    const data = event.data;
+    if (event.source !== navigator.serviceWorker.controller || data?.type !== "sentinel:page" ||
+        !/^[a-f0-9]{16}$/.test(data.id) || !/^[a-f0-9]{40}$/.test(data.source) || !root.dataset.page) return;
+    if (data.id === root.dataset.page) {
+      const status = document.getElementById("sync");
+      if (status) {
+        const link = status.querySelector("a");
+        link.href = "https://github.com/mathmart-AI/Sentinel/commit/" + data.source;
+        link.textContent = root.lang === "en" ? "Verified content" : "Contenu vérifié";
+        link.title = data.source.slice(0, 8);
+        status.hidden = false;
+      }
+      return;
+    }
+    if (document.hidden || touched || scrollY !== 0 || location.hash || document.querySelector("dialog[open]")) return;
+    try {
+      const key = "sentinel.refresh:" + location.pathname;
+      if (sessionStorage.getItem(key) === data.id) return;
+      sessionStorage.setItem(key, data.id);
+      location.reload();
+    } catch { /* Without a loop guard, apply on the next navigation. */ }
+  });
+  async function connect() {
+    const reg = await navigator.serviceWorker.getRegistration("/");
+    if (reg && ![reg.active, reg.installing, reg.waiting].filter(Boolean)
+        .every(worker => worker.scriptURL === location.origin + "/sentinel-sw.js")) return;
+    await navigator.serviceWorker.register("/sentinel-sw.js", { scope: "/", updateViaCache: "none" });
+    const ready = await navigator.serviceWorker.ready;
+    const update = () => {
+      if (!document.hidden) ready.active?.postMessage("sentinel:check");
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", update);
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("pageshow", update);
+    setInterval(update, 10 * 60 * 1000);
+    update();
+  }
+  window.addEventListener("load", () => { connect().catch(() => {}); }, { once: true });
+}
