@@ -1,0 +1,113 @@
+name: Vitrine signée de Sentinel
+
+on:
+  workflow_run:
+    workflows: ["Canal stable de Sentinel", "Contrôles de Sentinel"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinel-vitrine-v1
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: >-
+      github.repository_id == '1309076352' && github.repository_owner_id == '53969379' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.id == 1309076352 &&
+         ((github.event.workflow_run.name == 'Contrôles de Sentinel' &&
+           github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main') ||
+          (github.event.workflow_run.name == 'Canal stable de Sentinel' &&
+           (github.event.workflow_run.event == 'release' || github.event.workflow_run.event == 'workflow_dispatch')))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+      actions: read
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Vérifier la révision de main, le canal stable et la CI
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/site_channel.py check
+      - name: Contrôler les fichiers publics et les deux attestations
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 installer/release_channel.py --attempts 3
+          python3 -m unittest discover -s tools
+          node --test tools/test_site*.mjs
+
+  images:
+    needs: check
+    if: needs.check.outputs.ready == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      SENTINEL_UI_TEST_DIR: ${{ github.workspace }}\screens
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rendus des vues de démonstration, aucun inventaire réel
+        run: |
+          New-Item -ItemType Directory -Path $env:SENTINEL_UI_TEST_DIR | Out-Null
+          cargo test --locked -- --exact tests::all_pages_render_at_minimum_and_normal_sizes monitor::tests::populated_monitor_renders_and_controls_work_in_both_editions --test-threads=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/site_channel.py images screens
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-demo
+          path: |
+            screens/Home-1150*-tiny-skia.png
+            screens/Storage-1150*-tiny-skia.png
+            screens/Profiles-1150*-tiny-skia.png
+            screens/Updates-1150*-tiny-skia.png
+            screens/live-1150*-tiny-skia.png
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: images
+    runs-on: ubuntu-latest
+    environment: sentinel-vitrine-v1
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site-demo
+          path: screens
+      - name: Préparer les seuls contenus autorisés, sans exécuter les rendus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/site_channel.py stage channel --screens screens
+      - name: Signer et valider avec la clé publique du navigateur
+        env:
+          SITE_SIGNING_V1: ${{ secrets.SITE_SIGNING_V1 }}
+        run: node tools/site_sign.mjs channel
+      - name: Publier en avance rapide uniquement sur site-v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/site_channel.py publish channel
+      - name: Relire le lot public sans identifiants
+        run: node tools/site_probe.mjs channel
