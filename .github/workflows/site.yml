@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: sentinel-vitrine-v1
-  cancel-in-progress: false
-
 jobs:
   check:
     if: >-
@@ -85,7 +81,12 @@ jobs:
     needs: images
     runs-on: ubuntu-latest
     environment: sentinel-vitrine-v1
-    timeout-minutes: 8
+    # A skipped pull-request check must not replace a waiting publication.
+    # Recheck main and the release in stage/publish, after acquiring the slot.
+    concurrency:
+      group: sentinel-vitrine-v1
+      cancel-in-progress: false
+    timeout-minutes: 12
     permissions:
       contents: write
       actions: read

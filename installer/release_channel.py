@@ -1,6 +1,7 @@
 """Verify the public Sentinel stable channel; never extract or run release files."""
 import argparse
 import hashlib
+from http.client import IncompleteRead
 import io
 import json
 from pathlib import Path
@@ -45,9 +46,8 @@ class AssetRedirect(HTTPRedirectHandler):
         return Request(newurl)
 
 
-def fetch(path, limit, binary=False):
-    headers = {"Accept": "application/octet-stream" if binary else "application/vnd.github+json",
-               "User-Agent": "Sentinel-release-check"}
+def fetch(path, limit, *, accept="application/vnd.github+json"):
+    headers = {"Accept": accept, "User-Agent": "Sentinel-release-check"}
     request = Request(API + path, headers=headers)
     with build_opener(AssetRedirect).open(request, timeout=30) as response:
         require(response.status == 200, "Réponse GitHub inattendue.")
@@ -110,7 +110,7 @@ def verify_files(tag, data):
 def download(tag, files):
     data = {}
     for name, asset in files.items():
-        raw = fetch(f"/releases/assets/{asset['id']}", asset["size"], binary=True)
+        raw = fetch(f"/releases/assets/{asset['id']}", asset["size"], accept="application/octet-stream")
         require(len(raw) == asset["size"] and "sha256:" + sha(raw) == asset["digest"],
                 f"Taille ou empreinte différente : {name}")
         data[name] = raw
@@ -120,8 +120,11 @@ def download(tag, files):
 
 def verify_provenance(tag, data):
     # Resolve annotated and lightweight tags to the commit, never to the tip of a branch.
-    commit = json.loads(fetch(f"/commits/{tag}", 5_000_000))["sha"]
-    require(re.fullmatch(r"[a-f0-9]{40}", commit), "Commit de la release absent.")
+    # Avoid the full diff: large source changes can interrupt a chunked
+    # response even when the release and both installers are intact.
+    raw = fetch(f"/commits/{tag}", 41, accept="application/vnd.github.sha")
+    require(re.fullmatch(rb"[a-f0-9]{40}\n?", raw), "Commit de la release absent.")
+    commit = raw.decode("ascii").rstrip("\n")
     with tempfile.TemporaryDirectory() as work:
         for name in filenames(tag):
             path = Path(work) / name
@@ -154,7 +157,8 @@ def main():
         try:
             verify_latest(args.expected_tag)
             return
-        except (URLError, TimeoutError, ReleaseError, subprocess.CalledProcessError) as error:
+        except (URLError, TimeoutError, ConnectionError, IncompleteRead, json.JSONDecodeError,
+                UnicodeDecodeError, ReleaseError, subprocess.CalledProcessError) as error:
             if attempt == args.attempts:
                 raise
             print(f"{error} Nouvelle vérification dans 15 secondes.", flush=True)

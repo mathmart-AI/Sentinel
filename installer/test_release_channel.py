@@ -95,9 +95,10 @@ class ChannelTests(unittest.TestCase):
 
     def test_both_attestations_must_match_source(self):
         commit = "ab" * 20
-        with patch.object(channel, "fetch", return_value='{"sha":"' + commit + '"}'), \
+        with patch.object(channel, "fetch", return_value=commit.encode()) as fetch, \
                 patch.object(channel.subprocess, "run") as verify:
             channel.verify_provenance(TAG, fixture())
+            fetch.assert_called_once_with(f"/commits/{TAG}", 41, accept="application/vnd.github.sha")
             self.assertEqual(verify.call_count, 2)
             for call, name in zip(verify.call_args_list, (SETUP, ZIP), strict=True):
                 args = call.args[0]
@@ -106,6 +107,29 @@ class ChannelTests(unittest.TestCase):
                 self.assertIn("refs/heads/main", args)
                 self.assertIn("--deny-self-hosted-runners", args)
                 self.assertTrue(call.kwargs["check"])
+
+
+    def test_incomplete_or_unexpected_tag_cannot_authorize_either_asset(self):
+        for raw in [b"0" * 39, b"a" * 41, b"g" * 40, b"c" * 40 + b" ", b'{"sha":"abc"}']:
+            with self.subTest(raw=raw), patch.object(channel, "fetch", return_value=raw), \
+                    patch.object(channel.subprocess, "run") as verify:
+                with self.assertRaises(channel.ReleaseError):
+                    channel.verify_provenance(TAG, fixture())
+                verify.assert_not_called()
+
+    def test_incomplete_transfer_restarts_the_whole_check_with_a_hard_limit(self):
+        with patch("sys.argv", ["check", "--attempts=2", "--expected-tag=" + TAG]), \
+                patch.object(channel.time, "sleep") as pause, \
+                patch.object(channel, "verify_latest") as verify:
+            verify.side_effect = [channel.IncompleteRead(b"short"), None]
+            channel.main()
+            self.assertEqual(verify.call_count, 2)
+            pause.assert_called_once_with(15)
+            verify.reset_mock()
+            verify.side_effect = channel.IncompleteRead(b"short")
+            with self.assertRaises(channel.IncompleteRead):
+                channel.main()
+            self.assertEqual(verify.call_count, 2)
 
 
 if __name__ == "__main__":

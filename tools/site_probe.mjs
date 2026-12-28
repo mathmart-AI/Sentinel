@@ -6,6 +6,10 @@ import assert from "node:assert/strict";
 import worker from "../site/sentinel-sw.js";
 
 const expected = process.argv[2] ? readFileSync(join(process.argv[2], "site.json"), "utf8") : null;
+// GitHub's raw CDN can legally keep the previous signed pointer for 300 s
+// even on a cache-busted request. Bound the total polling time, not just
+// the number of connection attempts.
+const deadline = Date.now() + 6 * 60 * 1000;
 for (let attempt = 0; ; ++attempt) {
   try {
     const raw = await worker.download(worker.INDEX + "?generation=" + Date.now(), 16000);
@@ -21,7 +25,8 @@ for (let attempt = 0; ; ++attempt) {
     console.log("Lot vérifié depuis GitHub :", m.tag, m.commit, worker.FILES.length, "fichiers");
     break;
   } catch (error) {
-    if (attempt === 5 || !expected) throw error;
+    if (!expected || Date.now() >= deadline || attempt >= 24) throw error;
+    console.warn("Propagation à vérifier, essai", attempt + 1, ":", error.message);
     await delay(15000);
   }
 }
