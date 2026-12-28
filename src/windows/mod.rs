@@ -21,8 +21,12 @@ mod registry;
 pub(crate) use registry::options;
 #[cfg(not(test))]
 pub(crate) use registry::save_options;
+#[cfg(all(not(test), not(feature = "store")))]
+pub(crate) use registry::{save_reminder, save_watch, watch_settings};
 mod relaunch;
 mod release;
+#[cfg(not(feature = "store"))]
+pub(crate) mod tray;
 pub(crate) use relaunch::relaunch;
 #[cfg(not(test))]
 pub(crate) use release::latest as latest_release;

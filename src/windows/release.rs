@@ -8,6 +8,12 @@ use sha2::{Digest, Sha256};
 use std::io::Write;
 
 pub(crate) fn latest() -> Result<Option<Release>, String> {
+    static PROBES: std::sync::LazyLock<release::probes::Probes> =
+        std::sync::LazyLock::new(Default::default);
+    PROBES.read(query_latest)
+}
+
+fn query_latest() -> Result<Option<Release>, String> {
     let mut buffer = Vec::new();
     http::get(
         "api.github.com",
@@ -52,7 +58,7 @@ pub(super) fn fetch(
         return Err("Téléchargez depuis une session normale de Sentinel.".into());
     }
     progress("Vérification de la dernière version de Sentinel".into());
-    let release = latest()?
+    let release = query_latest()?
         .filter(|v| v == expected)
         .ok_or("La version disponible a changé. Actualisez.")?;
     let folder = known_folder(&FOLDERID_Downloads)?;

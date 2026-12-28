@@ -1,4 +1,6 @@
-# Sentinel Maintenance · 6.3.0
+# Sentinel Maintenance · 6.4.0-preview.1
+
+**Branche de développement** · Les liens de téléchargement ci-dessous restent ceux de la stable **6.3.0**. La [préversion 6.4](docs/veille.md) ajoute **Profils → Veille et alertes** : contrôle périodique de la version de Sentinel, alertes d’espace disque et icône facultative près de l’horloge. Elle n’est pas distribuée par le canal stable ni par le Microsoft Store.
 
 Édition complète sur GitHub : suivez la consommation des applications, replacez un incident dans son contexte et retrouvez les sauvegardes de vos réglages. Ce téléchargement pour PC est indépendant du paquet de diagnostic Microsoft Store 6.0.1.
 
@@ -145,7 +147,7 @@ Après votre accord, chaque [mise à jour WinGet](https://learn.microsoft.com/en
 **À partir de la 5.6**, Sentinel utilise l’identifiant permanent du dépôt GitHub pour rechercher la [dernière version stable](https://github.com/mathmart-AI/Sentinel/releases/latest) en arrière-plan à chaque ouverture. Ce contrôle est indépendant du bilan, des pilotes et de WinGet. Il n’installe rien et ne bloque pas la consultation hors ligne.
 
 - **Mettre à jour maintenant** : vérifie à nouveau la publication officielle, télécharge et contrôle le Setup, puis demande son ouverture à Windows. Après autorisation, Sentinel se ferme, la mise à jour s’installe et l’application se rouvre dans la session du Bureau. Aucun redémarrage du PC. En cas de refus avant le lancement du Setup, Sentinel reste ouvert.
-- **Plus tard** : masque l’encart pour cette ouverture. La mise à niveau reste disponible sous **Mises à jour**. Utilisez **Vérifier la version de Sentinel** ou **Actualiser** pour relancer la recherche manuellement. **Télécharger** seul n’ouvre pas le Setup.
+- **Plus tard** : masque l’encart pour cette ouverture en 6.3, pendant 24 h pour la même version en 6.4. La mise à niveau reste disponible sous **Mises à jour**. Utilisez **Vérifier la version de Sentinel** ou **Actualiser** pour relancer la recherche manuellement. **Télécharger** seul n’ouvre pas le Setup.
 - **Versions antérieures à la 5.6** : utilisez le Setup direct. Les anciennes versions n’acceptent pas la [redirection liée au changement de nom](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository). Fermez Sentinel avant de lancer le fichier, puis laissez **Relancer Sentinel** coché et cliquez sur **Terminer**.
 
 La mise à niveau de Sentinel reste distincte de **Tout mettre à jour**. Le Setup peut nécessiter une autorisation Windows distincte. La nouvelle session peut demander ses propres droits de maintenance. Si le Bureau Windows n’est pas disponible pour la relance, ouvrez **Sentinel Maintenance** depuis Démarrer. Une installation silencieuse classique (`/S`) n’ouvre pas l’application.

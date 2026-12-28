@@ -11,6 +11,8 @@ mod startup;
 mod storage;
 #[cfg(not(feature = "store"))]
 mod timeline;
+#[cfg(not(feature = "store"))]
+mod watch;
 use crate::{
     Destination,
     app::{App, Category, Message, Page},
@@ -585,6 +587,7 @@ fn new_version(release: &crate::release::Release) -> View<'_> {
     container(column![
         heading,
         note("Sentinel vérifiera le Setup, se fermera puis se rouvrira après l’installation. Windows peut demander votre autorisation."),
+        note("« Plus tard » masque ce rappel pendant 24 h. La version reste accessible dans Mises à jour."),
         row![go("Mettre à jour maintenant", Message::UpdateSentinel(release.clone())),
             light("Plus tard",Message::RemindLater)].spacing(10)
     ].spacing(13)).width(Fill).padding(18)
@@ -605,6 +608,10 @@ pub fn view(app: &App) -> View<'_> {
     }
     if let Some(release) = app.startup_offer() {
         body = body.push(new_version(release));
+    }
+    #[cfg(not(feature = "store"))]
+    if let Some(alert) = watch::alert(app) {
+        body = body.push(alert);
     }
     if let Some(item) = &app.notice {
         let link = app
@@ -1393,11 +1400,33 @@ fn profiles(app: &App) -> View<'_> {
     .spacing(14);
     #[cfg(not(feature = "store"))]
     {
-        body = body.push(action(
-            "Centre de restauration",
-            app.idle().then_some(Message::Backups),
-            false,
-        ));
+        body = body.push(
+            row![
+                action(
+                    "Centre de restauration",
+                    app.idle().then_some(Message::Backups),
+                    false
+                ),
+                action(
+                    if app.watch.expanded {
+                        "Replier les réglages"
+                    } else {
+                        "Veille et alertes"
+                    },
+                    app.idle()
+                        .then_some(Message::Watch(crate::watch::Event::TogglePanel)),
+                    app.watch.expanded,
+                ),
+            ]
+            .spacing(10),
+        );
+        if app.watch.expanded {
+            body = body.push(watch::settings(app));
+        } else if app.watch.unsaved || app.watch.reminder_unsaved {
+            body = body.push(note(
+                "Veille et alertes : une préférence n’a pas été enregistrée.",
+            ));
+        }
     }
     let readings = app.last.get(&Page::Profiles);
     let mut prefs = column![

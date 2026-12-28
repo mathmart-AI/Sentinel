@@ -18,6 +18,8 @@ Seul le choix du thème est mémorisé par Sentinel dans les paramètres locaux 
 
 ## Édition complète GitHub (Setup et ZIP)
 
+Dans la préversion 6.4, la veille peut vérifier la version stable sur GitHub toutes les six heures en plus de l’ouverture, avec des tentatives espacées en cas d’échec. Ces contrôles ne transmettent ni relevé de disque ni inventaire. Les préférences et, si vous choisissez « Plus tard », la version et l’échéance du rappel sont conservées dans le registre du compte. Les alertes facultatives de capacité des disques n’enregistrent aucun historique. Si l’icône est activée, des notifications Windows peuvent afficher les lettres des lecteurs concernés ou le numéro de la nouvelle version. La veille s’arrête à la fermeture de Sentinel.
+
 Depuis la 6.1, le moniteur consulte les compteurs locaux. Un essai démarré par l’utilisateur continue pendant la durée choisie, même fenêtre réduite. Les courbes et les résultats comparatifs restent en mémoire, sans export automatique. L’onglet Jeux réutilise les noms et tailles du dossier analysé pour classer les bibliothèques, sans ouvrir de compte de jeu ni transmettre cet inventaire. L’estimation des caches examine les métadonnées des fichiers admissibles. Une estimation seule ne supprime aucun fichier.
 
 Dans la 6.2 GitHub, les captures CSV choisies (programme, PID, flux et mesures) sont analysées localement en mémoire. La session temporaire identifie le jeu par son exécutable, son PID et son heure de création. Elle conserve une sauvegarde des réglages du compte pour la reprise, sans inscrire ces identifiants dans le journal du profil. Les copies de parties, leurs métadonnées (noms, tailles, dates et empreintes) et les restaurations séparées ne sont pas chiffrées par Sentinel. Elles restent dans les sous-dossiers Parties et Restaurations de `%LOCALAPPDATA%\SentinelMaintenance` jusqu’à leur suppression manuelle. Sentinel ne synchronise pas ces données.
@@ -69,6 +71,8 @@ Storage analysis is on demand. It reads names, timestamps and sizes. Duplicate d
 The only preference saved by this edition is the theme in the package’s local settings. Results are held for the app session and discarded on exit. This edition does not create maintenance history or support reports, start an external installer, run WinGet or request the Sentinel catalog or GitHub releases. The Microsoft Store manages app updates. Help and privacy links open GitHub in your browser only when clicked. Windows components may maintain their own logs and connections.
 
 ## Full GitHub edition (Setup and ZIP)
+
+In the 6.4 preview, Sentinel can check GitHub for a stable version every six hours in addition to launch, retrying at increasing intervals after a failure. No disk readings or inventory are sent by these checks. Preferences and, if you choose “Later”, the version and reminder expiry are stored in the account’s registry. Optional free space alerts do not record any history. If the tray icon is enabled, Windows notifications may show the affected drive letters or the available release number. Monitoring stops on exit.
 
 Since 6.1 the monitor reads local counters. A user-started trial continues for the selected duration even if the window is minimized. Graphs and comparisons stay in memory and are not exported automatically. The Games tab reuses names and sizes from the scanned folder to classify libraries without accessing a game account or sending the inventory. Cache estimates use eligible file metadata. An estimate alone does not delete files.
 

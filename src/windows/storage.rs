@@ -99,6 +99,40 @@ pub fn available_space(path: &Path) -> Option<u64> {
     Some(free)
 }
 
+/// No directory enumeration or file handles. Free and total reflect the
+/// caller's Windows quota; removable, optical and mapped drives are excluded.
+#[cfg(not(feature = "store"))]
+pub(crate) fn watch_space() -> crate::watch::Snapshot {
+    use crate::watch::{Reading, Snapshot};
+    let mut scan = Snapshot::default();
+    let mask = unsafe { GetLogicalDrives() };
+    if mask == 0 {
+        scan.unavailable += 1;
+    }
+    for letter in b'A'..=b'Z' {
+        if mask & (1 << (letter - b'A')) == 0 {
+            continue;
+        }
+        let root = drive(letter);
+        // SAFETY: drive() owns a NUL-terminated drive root, the capacity
+        // outputs are distinct and live through these synchronous calls.
+        if unsafe { GetDriveTypeW(&root) } != 3 {
+            continue;
+        }
+        let (mut free, mut total) = (0, 0);
+        if unsafe { GetDiskFreeSpaceExW(&root, Some(&mut free), Some(&mut total), None) }.is_ok() {
+            scan.readings.push(Reading {
+                letter: char::from(letter),
+                free,
+                total,
+            });
+        } else {
+            scan.unavailable += 1;
+        }
+    }
+    scan
+}
+
 pub fn volumes() -> Vec<Volume> {
     let mask = unsafe { GetLogicalDrives() };
     (b'A'..=b'Z')
@@ -319,5 +353,17 @@ mod tests {
         ] {
             assert!(normal_name(name.as_ref()), "{name}");
         }
+    }
+}
+
+#[cfg(all(test, not(feature = "store")))]
+#[test]
+#[ignore = "read-only probe on a disposable Windows VM"]
+fn live_fixed_space() {
+    let scan = watch_space();
+    assert!(scan.readings.iter().any(|r| r.letter == 'C'));
+    for r in scan.readings {
+        assert!(r.letter.is_ascii_uppercase() && r.total > 0 && r.free <= r.total);
+        assert_eq!(unsafe { GetDriveTypeW(&drive(r.letter as u8)) }, 3);
     }
 }
