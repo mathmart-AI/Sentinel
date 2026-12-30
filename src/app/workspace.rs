@@ -7,7 +7,7 @@ use iced::{
 };
 use std::time::{Duration, Instant};
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Widget {
@@ -38,6 +38,41 @@ impl Widget {
         }
     }
 }
+/// The editor contains only presentation preferences, never maintenance jobs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Control {
+    Simple,
+    Detailed,
+    Card(Widget),
+    Hints,
+    Reset,
+    Close,
+}
+
+impl Control {
+    fn adjacent(self, simple: bool, back: bool) -> Self {
+        use Control::*;
+        let controls = [Simple, Detailed]
+            .into_iter()
+            .chain(Widget::ALL.iter().copied().filter(|_| !simple).map(Card))
+            .chain([Hints, Reset, Close]);
+        let items: Vec<_> = controls.collect();
+        let n = items.len();
+        let i = items.iter().position(|&c| c == self).unwrap_or_default();
+        items[(i + if back { n - 1 } else { 1 }) % n]
+    }
+
+    fn activate(self, layout: &Workspace) -> Action {
+        match self {
+            Self::Simple => Action::Simple(true),
+            Self::Detailed => Action::Simple(false),
+            Self::Card(widget) => Action::Show(widget, !layout.visible(widget)),
+            Self::Hints => Action::Hints(!layout.hints),
+            Self::Reset => Action::Reset,
+            Self::Close => Action::Escape,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Configure,
@@ -64,7 +99,7 @@ pub const TRACKS: [(Metric, &str); 4] = [
 pub const FADE: Duration = Duration::from_millis(280);
 #[derive(Debug)]
 pub struct Workspace {
-    pub open: bool,
+    pub editor: Option<Control>,
     pub simple: bool,
     pub hints: bool,
     pub hidden: Vec<Widget>,
@@ -76,7 +111,7 @@ pub struct Workspace {
 impl Default for Workspace {
     fn default() -> Self {
         Self {
-            open: false,
+            editor: None,
             simple: false,
             hints: true,
             hidden: vec![],
@@ -101,7 +136,7 @@ impl Workspace {
     }
     pub fn begin(&mut self, animate: bool) {
         self.focus = None;
-        self.open = false;
+        self.editor = None;
         self.slide = animate.then(|| (Instant::now(), 8.));
     }
 }
@@ -126,6 +161,7 @@ pub fn keys() -> Subscription<Message> {
         }
         Some(Message::Workspace(match key {
             Named::F6 => Action::Focus,
+            Named::F7 => Action::Configure,
             Named::Tab => Action::Next(modifiers.shift()),
             Named::Enter => Action::Enter,
             Named::Escape => Action::Escape,
@@ -151,13 +187,36 @@ impl App {
             self.workspace.focus = None;
             return Task::none();
         }
+        let home = self.page == Page::Home
+            && !(self
+                .busy
+                .as_ref()
+                .is_some_and(|job| *job != super::Job::Connect)
+                && self.operation_page() == Page::Home);
         let w = &mut self.workspace;
+        // Keep page navigation available during a job, but never change a
+        // setting behind a progress view or send Enter to another control.
+        if !home {
+            w.editor = None;
+        }
+        let action = match (action, w.editor) {
+            (Enter, Some(control)) => control.activate(w),
+            (Next(back), Some(control)) => {
+                w.editor = Some(control.adjacent(w.simple, back));
+                return super::top();
+            }
+            (ChartKey(..), Some(_)) => return Task::none(),
+            _ => action,
+        };
         match action {
             Escape => {
-                w.open = false;
+                w.editor = None;
                 w.focus = None;
             }
-            Focus => w.focus = Some(crate::ui::nav_index(self.page)),
+            Focus => {
+                w.editor = None;
+                w.focus = Some(crate::ui::nav_index(self.page));
+            }
             Next(back) if w.focus.is_some() || self.page == Page::Home => {
                 let count = crate::ui::nav_count();
                 let next = w
@@ -180,7 +239,7 @@ impl App {
                     return self.handle(Message::Go(page));
                 }
             }
-            _ if self.page != Page::Home => {}
+            _ if !home => {}
             ChartKey(back, time) if w.visible(Widget::Monitor) && w.focus.is_none() => {
                 let adjacent = |n: usize, idx: usize| (idx + if back { n - 1 } else { 1 }) % n;
                 if time {
@@ -192,8 +251,13 @@ impl App {
                 }
             }
             Configure => {
-                w.open = !w.open;
+                w.editor = w.editor.is_none().then_some(if w.simple {
+                    Control::Simple
+                } else {
+                    Control::Detailed
+                });
                 w.focus = None;
+                return super::top();
             }
             Select(metric)
                 if w.visible(Widget::Monitor) && TRACKS.iter().any(|(m, _)| *m == metric) =>
@@ -205,15 +269,26 @@ impl App {
                 w.focus = None;
                 w.span = span;
             }
-            Simple(on) if w.open => w.simple = on,
-            Hints(on) if w.open => w.hints = on,
-            Show(widget, on) if w.open => {
+            Simple(on) if w.editor.is_some() => {
+                w.simple = on;
+                w.editor = Some(if on {
+                    Control::Simple
+                } else {
+                    Control::Detailed
+                });
+            }
+            Hints(on) if w.editor.is_some() => {
+                w.hints = on;
+                w.editor = Some(Control::Hints);
+            }
+            Show(widget, on) if w.editor.is_some() && !w.simple => {
+                w.editor = Some(Control::Card(widget));
                 w.hidden.retain(|v| *v != widget);
                 if !on {
                     w.hidden.push(widget)
                 }
             }
-            Reset if w.open => *w = Workspace::default(),
+            Reset if w.editor.is_some() => *w = Workspace::default(),
             _ => {}
         }
         if matches!(action, Focus | Next(_))

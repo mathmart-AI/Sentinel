@@ -236,7 +236,7 @@ pub(super) fn view(app: &App) -> View<'_> {
             ),
             space::horizontal(),
             light(
-                if app.workspace.open {
+                if app.workspace.editor.is_some() {
                     "Terminé"
                 } else {
                     "Personnaliser"
@@ -251,7 +251,9 @@ pub(super) fn view(app: &App) -> View<'_> {
         ]
         .align_y(Center)
         .spacing(9),
-        app.workspace.open.then(|| widgets::configure(app)),
+        app.workspace
+            .editor
+            .map(|focus| widgets::configure(app, focus)),
         overview(app, history)
     ]
     .spacing(12);
@@ -310,9 +312,9 @@ pub(super) fn view(app: &App) -> View<'_> {
             .workspace
             .visible(crate::app::workspace::Widget::Monitor);
         page = page.push(note(if chart {
-            "F6 puis Tab : navigation · Entrée : ouvrir · Échap : quitter la sélection · Flèches : courbe · Maj + flèches : période"
+            "F6 : navigation · F7 : personnaliser · Tab : parcourir · Entrée : ouvrir · Échap : quitter · Flèches : courbe · Maj + flèches : période"
         } else {
-            "F6 puis Tab : navigation · Entrée : ouvrir · Échap : quitter la sélection"
+            "F6 : navigation · F7 : personnaliser · Tab : parcourir · Entrée : ouvrir · Échap : quitter"
         }));
     }
     if let Some(out) = history {

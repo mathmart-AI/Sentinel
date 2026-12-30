@@ -71,6 +71,59 @@ jobs:
           cargo build --locked --release --features store --bin Sentinel --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -c "import msix; msix.verify_binary(msix.ROOT / 'target' / msix.TARGET / 'release' / 'Sentinel.exe')"
+      - name: Démarrer deux fois le diagnostic de préversion non empaqueté et vérifier la fenêtre
+        if: steps.channel.outputs.preview == 'true'
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable runner required' }
+          $app = (Resolve-Path 'target/x86_64-pc-windows-msvc/release/Sentinel.exe').Path
+          Add-Type -Name DiagnosticWindow -Namespace Validation -MemberDefinition @'
+          [System.Runtime.InteropServices.DllImport("user32.dll")]
+          public static extern bool ShowWindowAsync(System.IntPtr hwnd, int cmd);
+          [System.Runtime.InteropServices.DllImport("user32.dll")]
+          public static extern bool IsIconic(System.IntPtr hwnd);
+          '@
+          foreach ($attempt in 1,2) {
+            $launch = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process -FilePath $app -PassThru
+            try {
+              do {
+                Start-Sleep -Milliseconds 100
+                $p.Refresh()
+                if ($p.HasExited) { throw "Unexpected exit: $($p.ExitCode)" }
+              } until (($p.MainWindowTitle -like 'Sentinel*Diagnostic Windows*' -and $p.Responding) -or $launch.Elapsed.TotalSeconds -gt 30)
+              $hwnd = $p.MainWindowHandle
+              if ($hwnd -eq 0 -or $p.MainWindowTitle -notlike 'Sentinel*Diagnostic Windows*' -or !$p.Responding) { throw 'No diagnostic window' }
+              Write-Host "Diagnostic preview launch $attempt : $($launch.ElapsedMilliseconds) ms to a responsive window (100 ms polling)"
+              foreach ($mode in 'idle','minimized','restored') {
+                if ($mode -ne 'idle') {
+                  $command = if ($mode -eq 'minimized') { 6 } else { 9 }
+                  if (![Validation.DiagnosticWindow]::ShowWindowAsync($hwnd,$command)) { throw 'Window command failed' }
+                  for ($n = 0; $n -lt 50 -and [Validation.DiagnosticWindow]::IsIconic($hwnd) -ne ($command -eq 6); $n++) {
+                    Start-Sleep -Milliseconds 100
+                  }
+                }
+                Start-Sleep -Seconds 2
+                $p.Refresh()
+                $cpu = $p.TotalProcessorTime
+                $timer = [Diagnostics.Stopwatch]::StartNew()
+                Start-Sleep -Seconds 10
+                $p.Refresh()
+                if ($p.HasExited -or !$p.Responding -or $p.MainWindowHandle -ne $hwnd -or
+                    [Validation.DiagnosticWindow]::IsIconic($hwnd) -ne ($mode -eq 'minimized')) {
+                  throw "Unexpected diagnostic window state: $mode"
+                }
+                $usage = [math]::Round(100 * ($p.TotalProcessorTime - $cpu).TotalSeconds / $timer.Elapsed.TotalSeconds, 2)
+                Write-Host "Diagnostic preview $mode : $usage% one core, $($p.WorkingSet64) B working set (10 s VM sample)"
+              }
+              if (!$p.CloseMainWindow() -or !$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Diagnostic did not close normally' }
+              Write-Host "Verified diagnostic preview $attempt : minimize, restore and clean exit without packaging"
+            } finally {
+              if (!$p.HasExited) { $p.Kill(); $p.WaitForExit(10000) | Out-Null }
+              $p.Dispose()
+            }
+          }
       - name: MakePri, MakeAppx et contrôle du contenu x64
         if: steps.channel.outputs.preview == 'false'
         run: python installer/msix.py

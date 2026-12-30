@@ -6,7 +6,7 @@ use crate::{
 };
 use std::path::PathBuf;
 
-fn fixture() -> App {
+pub(crate) fn fixture() -> App {
     let mut app = App {
         appearance: Appearance::Glass,
         ..Default::default()
@@ -23,10 +23,10 @@ fn fixture() -> App {
         )
     }
     result.health = Some(result.assessment.finish());
-    app.last.insert(
-        Page::Home,
-        crate::history::Entry::from_result("Bilan du PC", &result),
-    );
+    let mut entry = crate::history::Entry::from_result("Bilan du PC", &result);
+    // Use the same synthetic local time for repeatable previews on every host.
+    entry.when = time::OffsetDateTime::from_unix_timestamp(1_798_632_360).unwrap();
+    app.last.insert(Page::Home, entry);
     app.storage.volumes.push(crate::storage::Volume {
         root: PathBuf::from("C:\\"),
         total: 1_000_000_000_000,
@@ -47,7 +47,7 @@ fn fixture() -> App {
             )
             .unwrap()
     }
-    let now = Instant::now();
+    let now = Instant::now() - crate::monitor::GAP - Duration::from_secs(1);
     for i in 0..60 {
         let mut f = Frame::new(Stamp {
             at: now - Duration::from_secs(59 - i),
@@ -78,6 +78,8 @@ fn fixture() -> App {
         ));
         app.monitor.record(&f);
     }
+    // A saved capture is not a live session. Anchor it even on slow runners.
+    app.monitor.paused = true;
     app
 }
 
@@ -93,7 +95,7 @@ fn glass_previews() {
         ("Attente", Page::Home),
     ] {
         app.page = page;
-        app.workspace.open = state == "Options";
+        app.workspace.editor = (state == "Options").then_some(Control::Detailed);
         if state == "Attente" {
             app = App {
                 appearance: Appearance::Glass,
@@ -131,6 +133,14 @@ fn glass_previews() {
                 assert!(sim.find("sur 100").is_err());
                 assert!(sim.find("Aucun relevé").is_ok());
             }
+            if state == "Options" {
+                for name in ["Simple", "Détaillé", "Fermer", "Réinitialiser l’accueil"] {
+                    let item = sim.find(name).unwrap();
+                    let visible = item.visible_bounds().unwrap();
+                    assert!(visible.height + 0.1 >= item.bounds().height);
+                    assert!(visible.width + 0.1 >= item.bounds().width);
+                }
+            }
             if crate::store::ENABLED {
                 for name in [
                     "Benchmark",
@@ -148,10 +158,13 @@ fn glass_previews() {
                 } else {
                     "Complet"
                 };
-                sim.snapshot(&app.theme())
-                    .unwrap()
-                    .matches_image(dir.join(format!("{edition}-{state}-{w}")))
-                    .unwrap();
+                assert!(
+                    sim.snapshot(&app.theme())
+                        .unwrap()
+                        .matches_image(dir.join(format!("{edition}-{state}-{w}")))
+                        .unwrap(),
+                    "Aperçu différent : {edition} {state} {w}"
+                );
             }
         }
     }
@@ -250,11 +263,83 @@ fn dashboard_selection_has_no_side_effects_and_resets() {
     assert!(app.workspace.visible(Widget::Volume));
     assert!(!app.workspace.visible(Widget::Monitor));
     send(&mut app, Action::Reset);
-    assert!(app.workspace.hints && !app.workspace.open);
+    assert!(app.workspace.hints && app.workspace.editor.is_none());
     assert!(Widget::ALL.iter().all(|&w| app.workspace.visible(w)));
     assert!(app.monitor.last.is_none() && !app.monitor.running());
     assert!(app.busy.is_none() && !app.programs.running() && !app.storage.running());
     assert!(app.confirmation.is_none() && app.admin.is_none() && app.entries.is_empty());
+}
+
+#[test]
+fn keyboard_editor_cycles_only_shown_controls_and_stays_local() {
+    let mut app = App::default();
+    send(&mut app, Action::Focus);
+    send(&mut app, Action::Configure);
+    assert_eq!(app.workspace.editor, Some(Control::Detailed));
+    assert!(app.workspace.focus.is_none());
+    for &widget in Widget::ALL {
+        send(&mut app, Action::Next(false));
+        assert_eq!(app.workspace.editor, Some(Control::Card(widget)));
+        send(&mut app, Action::Enter);
+        assert!(!app.workspace.visible(widget));
+    }
+    send(&mut app, Action::Next(false));
+    assert_eq!(app.workspace.editor, Some(Control::Hints));
+    send(&mut app, Action::Enter);
+    assert!(!app.workspace.hints);
+    send(&mut app, Action::Next(false));
+    assert_eq!(app.workspace.editor, Some(Control::Reset));
+    send(&mut app, Action::Next(false));
+    assert_eq!(app.workspace.editor, Some(Control::Close));
+    send(&mut app, Action::Next(false));
+    assert_eq!(app.workspace.editor, Some(Control::Simple));
+    send(&mut app, Action::Enter);
+    assert!(app.workspace.simple);
+    send(&mut app, Action::Next(false));
+    send(&mut app, Action::Next(false));
+    assert_eq!(app.workspace.editor, Some(Control::Hints));
+    send(&mut app, Action::Next(true));
+    assert_eq!(app.workspace.editor, Some(Control::Detailed));
+    send(&mut app, Action::Enter);
+    assert!(!app.workspace.simple);
+    for _ in 0..3 {
+        send(&mut app, Action::Next(true));
+    }
+    assert_eq!(app.workspace.editor, Some(Control::Reset));
+    send(&mut app, Action::Enter);
+    assert!(app.workspace.hidden.is_empty() && app.workspace.hints);
+    assert!(app.workspace.editor.is_none());
+    assert!(app.entries.is_empty() && app.busy.is_none() && !app.monitor.running());
+    assert!(app.monitor.last.is_none() && app.admin.is_none() && app.confirmation.is_none());
+    assert_eq!(app.page, Page::Home);
+}
+
+#[test]
+fn hidden_or_blocked_editor_does_not_receive_enter() {
+    let mut app = App::default();
+    send(&mut app, Action::Configure);
+    send(&mut app, Action::Next(false));
+    send(&mut app, Action::ChartKey(false, false));
+    assert_eq!(app.workspace.metric, Metric::Cpu);
+    app.confirmation = Some(Job::Overview);
+    send(&mut app, Action::Enter);
+    assert_eq!(app.confirmation, Some(Job::Overview));
+    assert!(app.workspace.editor.is_none() && app.workspace.hidden.is_empty());
+    app.confirmation = None;
+    app.busy = Some(Job::Overview);
+    send(&mut app, Action::Configure);
+    assert!(app.workspace.editor.is_none());
+    app.busy = None;
+    send(&mut app, Action::Configure);
+    send(&mut app, Action::Focus);
+    assert!(app.workspace.editor.is_none());
+    assert_eq!(app.workspace.focus, Some(0));
+    send(&mut app, Action::Configure);
+    send(&mut app, Action::Escape);
+    assert!(app.workspace.editor.is_none() && app.workspace.focus.is_none());
+    let _ = app.update(Message::Go(Page::Devices));
+    send(&mut app, Action::Configure);
+    assert!(app.workspace.editor.is_none());
 }
 
 #[test]

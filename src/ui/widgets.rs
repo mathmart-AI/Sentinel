@@ -1,7 +1,7 @@
 //! Overview widgets reuse completed measurements. Opening a card, changing
 //! its period or applying a theme must never subscribe to a new provider.
 use super::*;
-use crate::app::workspace::{Action, TRACKS, Widget};
+use crate::app::workspace::{Action, Control, TRACKS, Widget};
 use crate::monitor::Span;
 use iced::widget::column;
 
@@ -9,39 +9,80 @@ fn event(a: Action) -> Message {
     Message::Workspace(a)
 }
 
-pub(super) fn configure(app: &App) -> View<'_> {
+fn editor_item(control: Control, focus: Control, child: impl Into<View<'static>>) -> View<'static> {
+    container(child)
+        .padding(4)
+        .style(move |theme| container::Style {
+            border: edge(
+                if focus == control {
+                    INK.get(theme)
+                } else {
+                    Color::TRANSPARENT
+                },
+                12.,
+            )
+            .width(2.),
+            ..Default::default()
+        })
+        .into()
+}
+
+pub(super) fn configure(app: &App, focus: Control) -> View<'_> {
     let w = &app.workspace;
     let mut body = column![
         row![
             label("Personnaliser l’accueil"),
             space::horizontal(),
-            light("Fermer", event(Action::Configure))
+            editor_item(
+                Control::Close,
+                focus,
+                light("Fermer", event(Action::Escape))
+            )
         ]
         .align_y(Center),
         row![
-            action("Simple", Some(event(Action::Simple(true))), w.simple),
-            action("Détaillé", Some(event(Action::Simple(false))), !w.simple)
+            editor_item(
+                Control::Simple,
+                focus,
+                action("Simple", Some(event(Action::Simple(true))), w.simple)
+            ),
+            editor_item(
+                Control::Detailed,
+                focus,
+                action("Détaillé", Some(event(Action::Simple(false))), !w.simple)
+            )
         ]
         .spacing(8),
         note("Pour cette session. Le mode simple garde le bilan, les alertes et les raccourcis."),
     ]
-    .spacing(10);
+    .spacing(6);
     if !w.simple {
         for &widget in Widget::ALL {
-            body = body.push(
+            body = body.push(editor_item(
+                Control::Card(widget),
+                focus,
                 checkbox(w.visible(widget))
                     .label(widget.title())
                     .on_toggle(move |on| event(Action::Show(widget, on))),
-            );
+            ));
         }
     }
     card(
-        body.push(
+        body.push(editor_item(
+            Control::Hints,
+            focus,
             checkbox(w.hints)
                 .label("Afficher les astuces de navigation")
                 .on_toggle(|on| event(Action::Hints(on))),
-        )
-        .push(light("Réinitialiser l’accueil", event(Action::Reset))),
+        ))
+        .push(editor_item(
+            Control::Reset,
+            focus,
+            light("Réinitialiser l’accueil", event(Action::Reset)),
+        ))
+        .push(note(
+            "Tab ou Maj + Tab : choisir · Entrée : modifier · Échap : fermer",
+        )),
     )
 }
 fn chip(name: &'static str, active: bool, action: Action) -> View<'static> {

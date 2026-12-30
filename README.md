@@ -1,6 +1,6 @@
 # Sentinel Maintenance · 7.0.0-preview.1
 
-**Branche de travail, non publiée.** Essayez le thème **Verre fumé**, personnalisez la vue d’ensemble et parcourez le menu au clavier avec **F6**, **Tab**, **Entrée** et **Échap**. [Guide du prototype et préparation de l’édition diagnostic](docs/preview-7.md). Les téléchargements ci-dessous concernent la **6.5.0 stable sur GitHub**, pas la V7.
+**Branche de travail, non publiée.** Essayez le thème **Verre fumé**, personnalisez la vue d’ensemble avec **F7** et parcourez le menu au clavier avec **F6**, **Tab**, **Entrée** et **Échap**. [Guide du prototype et préparation de l’édition diagnostic](docs/preview-7.md). Les téléchargements ci-dessous concernent la **6.5.0 stable sur GitHub**, pas la V7.
 
 Avec le [benchmark WinSAT](docs/benchmark.md), comparez deux essais sur le même PC, même après un redémarrage. Aucun test de charge ne démarre sans votre accord.
 
@@ -68,7 +68,7 @@ Le moniteur ne demande pas les droits administrateur. Les mesures restent en mé
 
 ## Nouveautés de la 6.0.1
 
-- **Thème**, en bas du menu : Système, Clair ou Sombre. Le choix reste local, indépendant des profils de maintenance. Changer de thème n’interrompt pas un diagnostic. Le site a son propre sélecteur.
+- **Thème**, en bas du menu : Système, Clair ou Sombre depuis la 6.0.1 ; Verre fumé dans cette préversion V7. Le choix reste local, indépendant des profils de maintenance. Changer de thème n’interrompt pas un diagnostic. Le site a son propre sélecteur.
 - Le **Setup et le ZIP GitHub** restent l’édition complète. L’[édition MSIX de diagnostic](docs/microsoft-store.md), distincte, suit son propre calendrier. Elle n’est pas distribuée par la release GitHub.
 - [Confidentialité, en français et en anglais](PRIVACY.md) · [Support](SUPPORT.md) · [Site de présentation](https://mathmart.ch/sentinel/).
 

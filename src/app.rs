@@ -1424,6 +1424,7 @@ impl App {
         if self.confirmation.is_some() {
             self.workspace.focus = None;
             self.workspace.slide = None;
+            self.workspace.editor = None;
         }
         let visibility = self.monitor.show(self.show_monitor());
         let poll = if tick {
