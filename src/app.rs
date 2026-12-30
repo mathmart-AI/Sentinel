@@ -1,5 +1,6 @@
 #[cfg(not(feature = "store"))]
 mod watch;
+pub(crate) mod workspace;
 
 use crate::{
     Destination,
@@ -86,6 +87,7 @@ pub enum Message {
     #[cfg(not(feature = "store"))]
     OpenActivity,
     Appearance(crate::appearance::Appearance),
+    Workspace(workspace::Action),
     SystemDark(bool),
     ReviewUpdates,
     DismissReview,
@@ -156,6 +158,8 @@ pub struct App {
     pub appearance: crate::appearance::Appearance,
     pub system_dark: bool,
     pub appearance_unsaved: bool,
+    pub effects: crate::appearance::Effects,
+    pub workspace: workspace::Workspace,
     pub storage: crate::storage::Panel,
     pub monitor: crate::monitor::Panel,
     #[cfg(not(feature = "store"))]
@@ -242,7 +246,16 @@ pub fn run() -> iced::Result {
             let close = Subscription::batch([
                 window::close_requests().map(|_| Message::Close),
                 appearance_events(),
+                workspace::keys(),
             ]);
+            let close = if app.workspace.slide.is_some() {
+                Subscription::batch([
+                    close,
+                    window::frames().map(|at| Message::Workspace(workspace::Action::Frame(at))),
+                ])
+            } else {
+                close
+            };
             #[cfg(windows)]
             let close = if crate::store::ENABLED {
                 close
@@ -487,6 +500,7 @@ impl App {
         #[cfg(all(windows, not(test)))]
         let app = Self {
             appearance: crate::windows::appearance::load(),
+            effects: crate::windows::appearance::effects(),
             system_dark: crate::windows::appearance::system_dark(),
             ..app
         };
@@ -494,7 +508,27 @@ impl App {
     }
 
     pub fn theme(&self) -> iced::Theme {
-        crate::ui::palette::theme(self.appearance.dark(self.system_dark))
+        crate::ui::palette::resolve(self.appearance, self.system_dark, self.effects)
+    }
+
+    fn refresh_effects(&mut self) {
+        #[cfg(all(windows, not(test)))]
+        {
+            self.effects = crate::windows::appearance::effects();
+        }
+        if !self.effects.animate() {
+            self.workspace.slide = None;
+        }
+    }
+
+    fn choose_appearance(
+        &mut self,
+        next: crate::appearance::Appearance,
+        save: impl FnOnce(crate::appearance::Appearance) -> bool,
+    ) {
+        self.appearance = next;
+        self.appearance_unsaved = !save(next);
+        self.refresh_effects();
     }
 
     fn startup() -> (Self, Task<Message>) {
@@ -1180,6 +1214,9 @@ impl App {
         let Some(job) = self.busy.take() else {
             return;
         };
+        if matches!(job, Job::Apply(_) | Job::Play(_)) {
+            self.refresh_effects();
+        }
         let origin = self.origin.take().unwrap_or(self.page);
         #[cfg(not(feature = "store"))]
         self.benchmark.finish(&job, &mut result);
@@ -1367,8 +1404,28 @@ impl App {
     }
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
+        if matches!(msg, Message::Workspace(workspace::Action::Frame(_))) {
+            return self.handle(msg);
+        }
+        let before = self.page;
+        let navigating = matches!(
+            msg,
+            Message::Go(_) | Message::Workspace(workspace::Action::Enter)
+        );
         let tick = matches!(msg, Message::Tick);
+        if matches!(msg, Message::Go(_)) {
+            self.workspace.focus = None;
+        }
         let task = self.handle(msg);
+        if before != self.page {
+            self.workspace
+                .begin(navigating && self.effects.animate() && self.confirmation.is_none());
+        }
+        if self.confirmation.is_some() {
+            self.workspace.focus = None;
+            self.workspace.slide = None;
+            self.workspace.editor = None;
+        }
         let visibility = self.monitor.show(self.show_monitor());
         let poll = if tick {
             self.monitor.tick()
@@ -1446,17 +1503,20 @@ impl App {
                 let task = self.timeline.update(action);
                 return Task::batch([task, top()]);
             }
+            Workspace(action) => return self.layout_action(action),
             SystemDark(dark) => {
                 self.system_dark = dark;
+                self.refresh_effects();
                 return Task::none();
             }
             Appearance(next) => {
-                self.appearance = next;
                 #[cfg(all(windows, not(test)))]
                 {
-                    self.appearance_unsaved = !crate::windows::appearance::save(next);
+                    self.choose_appearance(next, crate::windows::appearance::save);
                     self.system_dark = crate::windows::appearance::system_dark();
                 }
+                #[cfg(not(all(windows, not(test))))]
+                self.choose_appearance(next, |_| true);
                 return Task::none();
             }
             _ => {}
@@ -2138,10 +2198,11 @@ impl App {
             CatalogStatus(_) => (),
             #[cfg(not(feature = "store"))]
             Timeline(_) | OpenActivity | Watch(_) => (),
-            Appearance(_) | SystemDark(_) | Programs(_) | Storage(_) | Monitor(_)
-            | StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize
-            | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close
-            | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_) | Optional(_) => (),
+            Appearance(_) | SystemDark(_) | Workspace(_) | Programs(_) | Storage(_)
+            | Monitor(_) | StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates
+            | Minimize | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_)
+            | Completed(_) | Close | IncludeApps(_) | Unknown(_) | Pinned(_) | QuickScan(_)
+            | Optional(_) => (),
         }
         Task::none()
     }

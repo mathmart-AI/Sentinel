@@ -115,11 +115,7 @@ fn source(app: &App) -> View<'_> {
             let tone = if used > 0.9 { WARM } else { TEAL };
             let bar = iced::widget::progress_bar(0.0..=1.0, used)
                 .girth(6)
-                .style(move |t| iced::widget::progress_bar::Style {
-                    background: LINE.get(t).into(),
-                    bar: tone.get(t).into(),
-                    border: edge(Color::TRANSPARENT, 3.),
-                });
+                .style(move |t| meter_style(t, tone, edge(Color::TRANSPARENT, 3.)));
             drives = drives.push(
                 button(
                     column![
@@ -493,7 +489,9 @@ fn games<'a>(p: &'a Panel, tree: &'a Tree, available: bool) -> View<'a> {
             ]
             .spacing(8)
             .align_y(Center),
-            iced::widget::progress_bar(0.0..=1., share as f32).girth(4),
+            iced::widget::progress_bar(0.0..=1., share as f32)
+                .girth(4)
+                .style(primary_meter),
             note(
                 format!(
                     "{} logiques · {} · {:.1} % du dossier",
@@ -781,18 +779,11 @@ fn duplicates(p: &Panel, tree: &Tree, available: bool) -> View<'static> {
 struct Tile {
     target: Option<usize>,
     weight: u64,
-    color: Color,
+    color: Tone,
 }
 
 fn tiles(tree: &Tree, folder: usize) -> Vec<Tile> {
-    let palette = [
-        TEAL.0,
-        BLUE.0,
-        color!(0x465484),
-        color!(0x246e84),
-        color!(0x6a517e),
-        color!(0x496b5e),
-    ];
+    let palette = [TEAL, BLUE, VIOLET, WARM, RED, INK];
     let total = tree.nodes[folder].size.bytes;
     let mut other = total;
     let mut tiles = Vec::new();
@@ -816,7 +807,7 @@ fn tiles(tree: &Tree, folder: usize) -> Vec<Tile> {
         tiles.push(Tile {
             target: None,
             weight: other,
-            color: MUTED.0,
+            color: MUTED,
         });
     }
     tiles
@@ -845,11 +836,9 @@ fn partition(tree: &Tree, tiles: &[Tile], w: f32, h: f32) -> View<'static> {
             text(name)
                 .font(MEDIUM)
                 .size(14)
-                .color(Color::WHITE)
                 .wrapping(text::Wrapping::None),
             text(bytes(tile.weight))
                 .size(13)
-                .color(Color::WHITE)
                 .wrapping(text::Wrapping::None)
         ]
         .spacing(3);
@@ -862,12 +851,18 @@ fn partition(tree: &Tree, tiles: &[Tile], w: f32, h: f32) -> View<'static> {
             .style(move |t, status| button::Style {
                 background: Some(
                     if status == button::Status::Hovered {
-                        NAV
+                        if contrast_mode(t) { PAPER } else { HOVER }
                     } else {
                         color
                     }
+                    .get(t)
                     .into(),
                 ),
+                text_color: if contrast_mode(t) && status == button::Status::Hovered {
+                    INK.get(t)
+                } else {
+                    PAPER.get(t)
+                },
                 border: edge(PAPER.get(t), 7.),
                 ..Default::default()
             })

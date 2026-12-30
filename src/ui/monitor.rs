@@ -146,7 +146,9 @@ pub(super) fn trial_progress(panel: &Panel) -> View<'_> {
             light("Arrêter l’essai", Message::Monitor(Event::CancelTrial))
         ]
         .align_y(Center),
-        iced::widget::progress_bar(0.0..=total as f32, elapsed as f32).girth(5),
+        iced::widget::progress_bar(0.0..=total as f32, elapsed as f32)
+            .girth(5)
+            .style(primary_meter),
         note("Mesure du PC en cours, même en arrière-plan. Arrêt automatique à la fin de l’essai."),
     ]
     .spacing(8)
@@ -341,7 +343,7 @@ fn component(chart: &crate::monitor::Chart, now: Instant, span: Span) -> View<'_
     card(column![heading, plots].spacing(9))
 }
 
-fn plot(
+pub(super) fn plot(
     metric: Metric,
     series: &Series,
     capacity: Option<u64>,
@@ -481,7 +483,9 @@ impl canvas::Program<Message> for Curve<'_> {
                 p.line_to(Point::new(x, 3. + height));
             }
         });
-        frame.stroke(&grid, Stroke::default().with_color(LINE.get(theme)));
+        if !contrast_mode(theme) {
+            frame.stroke(&grid, Stroke::default().with_color(LINE.get(theme)));
+        }
         let color = self.tone.get(theme);
         let mut last: Option<Point> = None;
         let mut area = canvas::path::Builder::new();
@@ -518,7 +522,9 @@ impl canvas::Program<Message> for Curve<'_> {
             let wash = canvas::gradient::Linear::new(Point::new(0., 3.), Point::new(0., baseline))
                 .add_stop(0., color.scale_alpha(0.23))
                 .add_stop(1., color.scale_alpha(0.025));
-            frame.fill(&area.build(), wash);
+            if !contrast_mode(theme) && (!graphite(theme) || glass(theme)) {
+                frame.fill(&area.build(), wash);
+            }
             frame.stroke(&trace, Stroke::default().with_width(2.).with_color(color));
             frame.fill(&Path::circle(last, 2.8), color);
         }

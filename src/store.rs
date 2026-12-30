@@ -33,12 +33,28 @@ pub fn job(job: &Job) -> bool {
 }
 
 pub fn permits(action: &Message) -> bool {
+    use crate::app::workspace::Action as Layout;
     use Message::*;
     match action {
         Go(p) => page(*p),
         Request(j) => job(j),
         Minimize
         | Appearance(_)
+        | Workspace(
+            Layout::Configure
+            | Layout::Simple(_)
+            | Layout::Show(..)
+            | Layout::Select(_)
+            | Layout::Period(_)
+            | Layout::Hints(_)
+            | Layout::Reset
+            | Layout::Focus
+            | Layout::Next(_)
+            | Layout::Enter
+            | Layout::Escape
+            | Layout::ChartKey(..)
+            | Layout::Frame(_),
+        )
         | SystemDark(_)
         | Close
         | Tick
@@ -220,6 +236,10 @@ mod tests {
             );
             for label in [
                 "Tout corriger",
+                "Benchmark",
+                "Voir le benchmark",
+                "Dernier WinSAT",
+                "Mesurer A",
                 "Mises à jour",
                 "Activer les droits",
                 "Profils",
@@ -270,17 +290,27 @@ mod tests {
         }
         for (page, appearance, suffix) in [
             (Page::Home, crate::appearance::Appearance::System, ""),
-            (Page::Home, crate::appearance::Appearance::Dark, "-dark"),
+            (Page::Home, crate::appearance::Appearance::Glass, "-glass"),
             (Page::Programs, crate::appearance::Appearance::Light, ""),
         ] {
-            app.appearance = appearance;
-            app.page = page;
+            let mut demo;
+            let view = if appearance == crate::appearance::Appearance::Glass {
+                // Only the synthetic capture, not the hardware of the build host.
+                demo = crate::app::workspace::tests::fixture();
+                demo.programs.loaded = true;
+                demo.programs.data.rows.clone_from(&app.programs.data.rows);
+                &mut demo
+            } else {
+                &mut app
+            };
+            view.appearance = appearance;
+            view.page = page;
             let mut sim = iced_test::Simulator::with_size(
                 iced::Settings::default(),
                 iced::Size::new(1440., 900.),
-                app.view(),
+                view.view(),
             );
-            let image = sim.snapshot(&app.theme()).unwrap();
+            let image = sim.snapshot(&view.theme()).unwrap();
             if let Some(dir) = &target {
                 assert!(
                     image

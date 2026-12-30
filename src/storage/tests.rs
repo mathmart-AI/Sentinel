@@ -348,6 +348,16 @@ fn storage_render_with_real_inventory_at_both_sizes() {
     fs::write(root.join("archive du mois.zip"), vec![2; 1543]).unwrap();
     let mut tree = measure(&root);
     tree.root = PathBuf::from(r"D:\Bibliothèque");
+    // Keep the scanned tree, but do not expose the build clock, elapsed time
+    // or the runner's local time zone in the public example and snapshots.
+    tree.at = time::OffsetDateTime::from_unix_timestamp(1_798_632_360)
+        .unwrap()
+        .replace_offset(crate::dates::local_now().offset())
+        .into();
+    tree.elapsed = Duration::from_millis(1200);
+    for node in &mut tree.nodes {
+        node.modified = tree.at - Duration::from_secs(3600);
+    }
     let mut app = App::default();
     app.page = Page::Storage;
     if !crate::store::ENABLED {
@@ -394,10 +404,12 @@ fn storage_render_with_real_inventory_at_both_sizes() {
             for (dark, suffix) in [(false, ""), (true, "-dark")] {
                 let png = sim.snapshot(&crate::ui::palette::theme(dark)).unwrap();
                 if let Some(dir) = std::env::var_os("SENTINEL_UI_TEST_DIR") {
-                    png.matches_image(
-                        PathBuf::from(dir).join(format!("Storage-{tab:?}-{w}{suffix}")),
-                    )
-                    .unwrap();
+                    assert!(
+                        png.matches_image(
+                            PathBuf::from(dir).join(format!("Storage-{tab:?}-{w}{suffix}")),
+                        )
+                        .unwrap()
+                    );
                 }
             }
         }

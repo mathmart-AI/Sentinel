@@ -34,6 +34,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $images = @(Get-ChildItem $env:SENTINEL_STORE_IMAGES -Filter '*.png')
           if ($images.Count -ne 4) { throw 'Expected four application images' }
+          # Re-render against those same files. matches_image compares the pixels.
+          $again = cargo test --locked --features store -- --exact store::tests::listing_images storage::tests::storage_render_with_real_inventory_at_both_sizes
+          $code = $LASTEXITCODE
+          $again | Write-Output
+          if ($code -ne 0 -or -not ($again -match 'test result: ok\. 2 passed;')) { throw 'Diagnostic examples not reproducible' }
           Add-Type -AssemblyName System.Drawing
           foreach ($image in $images) {
             $png = [Drawing.Image]::FromFile($image.FullName)
@@ -71,6 +76,92 @@ jobs:
           cargo build --locked --release --features store --bin Sentinel --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -c "import msix; msix.verify_binary(msix.ROOT / 'target' / msix.TARGET / 'release' / 'Sentinel.exe')"
+      - name: Démarrer deux fois le diagnostic de préversion non empaqueté et vérifier la fenêtre
+        if: steps.channel.outputs.preview == 'true'
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable runner required' }
+          $app = (Resolve-Path 'target/x86_64-pc-windows-msvc/release/Sentinel.exe').Path
+          Add-Type -Name DiagnosticWindow -Namespace Validation -MemberDefinition @'
+          [System.Runtime.InteropServices.DllImport("user32.dll")]
+          public static extern bool ShowWindowAsync(System.IntPtr hwnd, int cmd);
+          [System.Runtime.InteropServices.DllImport("user32.dll")]
+          public static extern bool IsIconic(System.IntPtr hwnd);
+          [System.Runtime.InteropServices.DllImport("user32.dll")]
+          public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint processId);
+          [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", ExactSpelling=true)]
+          static extern System.IntPtr SendMessageTimeout(System.IntPtr hwnd, uint message, System.UIntPtr wp,
+            System.IntPtr lp, uint flags, uint timeout, out System.UIntPtr result);
+          public static bool Responsive(System.IntPtr hwnd, uint expectedPid) {
+            uint owner;
+            System.UIntPtr result;
+            // Check the exact window (including when minimized) with a bounded WM_NULL.
+            return GetWindowThreadProcessId(hwnd, out owner) != 0 && owner == expectedPid &&
+              SendMessageTimeout(hwnd, 0, System.UIntPtr.Zero, System.IntPtr.Zero, 2, 5000, out result) != System.IntPtr.Zero;
+          }
+          '@
+          function Check-DiagnosticWindow($process, $handle, $mode) {
+            $process.Refresh()
+            if ($process.HasExited) { throw "Exit during $mode (code $($process.ExitCode))" }
+            $iconic = [Validation.DiagnosticWindow]::IsIconic($handle)
+            $responsive = [Validation.DiagnosticWindow]::Responsive($handle,$process.Id)
+            Write-Host "Diagnostic state $mode : minimized=$iconic, responsive=$responsive, same main handle=$($process.MainWindowHandle -eq $handle)"
+            if (!$responsive) { throw "Original diagnostic window not responding during $mode" }
+            if ($iconic -ne ($mode -eq 'minimized')) { throw "Unexpected minimized state during $mode" }
+            if (!$iconic -and ($process.MainWindowHandle -ne $handle -or !$process.Responding)) { throw "Main window changed during $mode" }
+          }
+          foreach ($attempt in 1,2) {
+            $launch = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process -FilePath $app -PassThru
+            try {
+              do {
+                Start-Sleep -Milliseconds 100
+                $p.Refresh()
+                if ($p.HasExited) { throw "Unexpected exit: $($p.ExitCode)" }
+              } until (($p.MainWindowTitle -like 'Sentinel*Diagnostic Windows*' -and $p.Responding) -or $launch.Elapsed.TotalSeconds -gt 30)
+              $hwnd = $p.MainWindowHandle
+              if ($hwnd -eq 0 -or $p.MainWindowTitle -notlike 'Sentinel*Diagnostic Windows*' -or !$p.Responding) { throw 'No diagnostic window' }
+              Write-Host "Diagnostic preview launch $attempt : $($launch.ElapsedMilliseconds) ms to a responsive window (100 ms polling)"
+              foreach ($mode in 'idle','minimized','restored') {
+                if ($mode -ne 'idle') {
+                  $command = if ($mode -eq 'minimized') { 6 } else { 9 }
+                  if (![Validation.DiagnosticWindow]::ShowWindowAsync($hwnd,$command)) { throw 'Window command failed' }
+                  for ($n = 0; $n -lt 50 -and [Validation.DiagnosticWindow]::IsIconic($hwnd) -ne ($command -eq 6); $n++) {
+                    Start-Sleep -Milliseconds 100
+                  }
+                }
+                Check-DiagnosticWindow $p $hwnd $mode
+                Start-Sleep -Seconds 2
+                $p.Refresh()
+                $cpu = $p.TotalProcessorTime
+                $timer = [Diagnostics.Stopwatch]::StartNew()
+                Start-Sleep -Seconds 10
+                $p.Refresh()
+                $timer.Stop()
+                Check-DiagnosticWindow $p $hwnd $mode
+                $usage = [math]::Round(100 * ($p.TotalProcessorTime - $cpu).TotalSeconds / $timer.Elapsed.TotalSeconds, 2)
+                Write-Host "Diagnostic preview $mode : $usage% one core, $($p.WorkingSet64) B working set (10 s VM sample)"
+              }
+              if (!$p.CloseMainWindow() -or !$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Diagnostic did not close normally' }
+              Write-Host "Verified diagnostic preview $attempt : minimize, restore and clean exit without packaging"
+            } finally {
+              if (!$p.HasExited) { $p.Kill(); $p.WaitForExit(10000) | Out-Null }
+              $p.Dispose()
+            }
+          }
+      - name: Conserver uniquement les quatre captures de diagnostic pour la revue
+        if: steps.channel.outputs.preview == 'true' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sentinel-Diagnostic-Apercus
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            dist/store/screenshots/Home-tiny-skia.png
+            dist/store/screenshots/Home-glass-tiny-skia.png
+            dist/store/screenshots/Programs-tiny-skia.png
+            dist/store/screenshots/Storage-tiny-skia.png
       - name: MakePri, MakeAppx et contrôle du contenu x64
         if: steps.channel.outputs.preview == 'false'
         run: python installer/msix.py

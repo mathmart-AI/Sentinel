@@ -1,5 +1,7 @@
 # Sentinel-Maintenance · Microsoft Store · 6.0.1
 
+> Référence de la première fiche. Pour la préversion V7, voir le [dossier de préparation distinct](preview-7.md#dossier-microsoft-à-conserver-en-brouillon). Ne pas utiliser les anciens fichiers ni les anciennes notes comme soumission V7.
+
 **Préparation uniquement.** Aucun téléversement ni envoi automatique à Microsoft. L’édition GitHub complète (Setup/ZIP) et le diagnostic MSIX sont deux programmes distincts : ne pas soumettre le Setup à la place du MSIX, ne pas distribuer le MSIX non signé aux utilisateurs.
 
 ## Branche 6.1 · ne pas modifier la soumission 6.0.1
