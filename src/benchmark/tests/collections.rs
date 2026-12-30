@@ -162,6 +162,69 @@ fn skip_c_explicitly_for_this_pair_only() {
     assert_eq!(b.return_id(), None);
 }
 #[test]
+fn archived_65_pair_survives_upgrade_relaunch_and_csv_export() {
+    // Synthetic only: written by Journal::save in v6.5.0, not the current serializer.
+    let bytes = include_bytes!("fixtures/benchmark-v1.json");
+    let (_temp, dir) = tmp();
+    let legacy = dir.join("benchmark-v1.json");
+    fs::write(&legacy, bytes).unwrap();
+    let old = Journal::load(&dir).unwrap();
+    assert_eq!((old.reference, old.after), (Some(stamp(1)), Some(stamp(3))));
+    assert_eq!(old.changes.len(), 1);
+    assert_eq!(old.runs[1].profile, Some(Profile::Gaming));
+    assert!(old.runs.iter().all(|r| r.settings.is_none()));
+    assert!(!dir.join("benchmark-v2.json").exists());
+
+    let mut upgraded = old.clone();
+    let game = environment().plan(Profile::Gaming).unwrap();
+    let running = after(&game);
+    take(&mut upgraded, 4, 79, &running);
+    upgraded.save(&dir, &old).unwrap();
+    let live = Journal::load(&dir).unwrap();
+    assert_eq!(live, upgraded);
+    assert_eq!(&live.runs[..2], old.runs.as_slice());
+    assert_eq!(live.reference, old.reference);
+    assert_eq!(live.after, Some(stamp(4)));
+    assert_eq!(live.changes, old.changes);
+    let mut selection = series::Selection::default();
+    for action in [
+        Event::View(Choice::Groups),
+        Event::Select(stamp(1), true),
+        Event::Select(stamp(3), true),
+        Event::Preview,
+    ] {
+        selection.update(action, &live, &dir).unwrap();
+    }
+    let preview = &selection.preview.as_ref().unwrap().text;
+    assert!(preview.contains("7,4") && preview.contains("7,8") && !preview.contains("7,9"));
+    let expected = format!("\u{feff}{preview}");
+    let csv = selection.update(Event::Save, &live, &dir).unwrap().unwrap();
+    assert_eq!(fs::read_to_string(csv).unwrap(), expected);
+    assert_eq!(fs::read(legacy).unwrap(), bytes);
+}
+
+#[test]
+fn full_history_retains_the_verified_pair_when_recording_c() {
+    let (mut book, base, restore) = series_fixture();
+    for n in 7..=MAX_RUNS as i64 + 1 {
+        take(&mut book, n, 78, &restore.env);
+    }
+    assert_eq!(book.runs.len(), MAX_RUNS);
+    let last = MAX_RUNS as i64 + 1;
+    assert!(book.restoration(stamp(last + 1), &restore, Some(&base), true));
+    assert!(book.awaiting_c());
+    take(&mut book, last + 2, 74, &base);
+    let (_temp, dir) = tmp();
+    book.save(&dir, &Journal::default()).unwrap();
+    let live = Journal::load(&dir).unwrap();
+    assert_eq!(live.runs.len(), MAX_RUNS);
+    assert_eq!(live.reference, Some(stamp(1)));
+    assert_eq!(live.after, Some(stamp(last)));
+    assert_eq!(live.return_id(), Some(stamp(last + 2)));
+    assert!(live.find(Some(stamp(2))).is_none());
+}
+
+#[test]
 fn migration_accepts_original_65_records_without_guessing_settings() {
     let (mut b, _, _) = series_fixture();
     let (_temp, dir) = tmp();
