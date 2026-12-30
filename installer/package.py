@@ -136,6 +136,8 @@ def package(installer):
         "Benchmark : consultez le dernier bilan WinSAT sans lancer de test. Pour un essai, branchez le PC sur secteur.\r\n"
         "Enregistrez votre travail et fermez les tâches lourdes. Confirmez A, puis B après un changement volontaire.\r\n"
         "Les variations sont en points WinSAT, pas en FPS. Les écarts non comparables sont masqués.\r\n"
+        "Benchmark > Séries et CSV : cochez les essais, comparez, puis vérifiez le contenu avant tout export local.\r\n"
+        "Après une restauration vérifiée des réglages de A, C reste facultatif. Le journal de la 6.5 est conservé à part.\r\n"
         "Applications : inventoriez les logiciels, consultez Détails, puis vérifiez la sélection avant toute action MSI.\r\n"
         "Moniteur > Comparer : lancez A puis B sur un même parcours (1, 5 ou 15 min). Vous pouvez réduire la fenêtre.\r\n"
         "Les mesures concernent le PC entier, pas les FPS du jeu. Elles sont effacées à la fermeture de Sentinel.\r\n"

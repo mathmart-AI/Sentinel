@@ -2,6 +2,8 @@
 
 [Suivi #33](https://github.com/mathmart-AI/Sentinel/issues/33). La version 6.4 et l’édition de diagnostic du Microsoft Store ne proposent pas cet onglet. Le benchmark ne change ni les réglages du PC ni l’indice de santé de Sentinel.
 
+> **6.6 en préparation.** Pour les comparaisons de séries, le contrôle après restauration (C), la reprise du journal et les exports CSV locaux, voir le [guide de la préversion](series.md).
+
 ## Mesurer avant et après
 
 1. Branchez le PC sur secteur, utilisez une session locale, enregistrez vos documents et fermez les applications lourdes. Terminez les mises à jour en attente de redémarrage et toute capture A/B du Moniteur.

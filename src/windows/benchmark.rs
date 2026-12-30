@@ -251,10 +251,14 @@ pub(super) fn formal(out: &mut ResultSet, progress: &Progress) -> Result<(), Str
     Ok(())
 }
 
-pub(super) fn measure(progress: &Progress) -> Result<ResultSet, String> {
+pub(super) fn measure(
+    work: &crate::benchmark::Work,
+    progress: &Progress,
+) -> Result<ResultSet, String> {
     check_pc()?;
     progress("Vérification du profil et de la charge du PC…".into());
     let before = conditions::collect();
+    work.preflight(now()?, &before)?;
     let mut out = super::elevation::run(&AdminTask::Benchmark, progress)?;
     if out.level() < Level::Error && out.winsat.is_some() {
         progress("Vérification des conditions de mesure…".into());

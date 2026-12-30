@@ -13,6 +13,7 @@ pub struct Conditions {
 #[derive(Default)]
 pub struct Panel {
     pub book: Journal,
+    pub selection: series::Selection,
     pub recent: Option<Report>,
     pub blocked: bool,
 }
@@ -35,7 +36,7 @@ impl Panel {
 
     pub fn validate(&self, job: &Job) -> Result<(), String> {
         if self.blocked && !matches!(job, Job::ReadBenchmark) {
-            return Err("Historique inaccessible. Vérifiez le fichier benchmark-v1.json avant de rouvrir Sentinel.".into());
+            return Err("Historique inaccessible. Vérifiez benchmark-v2.json (ou v1 avant migration) avant de rouvrir Sentinel.".into());
         }
         if let Job::EditBenchmark(action) = job {
             self.book.clone().update(*action)?;
@@ -72,17 +73,49 @@ impl Panel {
         }
         if let Some(new) = result.benchmark.take() {
             self.book = *new;
+            self.selection.preview = None;
+            self.selection.summary = false;
+            self.selection
+                .marked
+                .retain(|t| self.book.find(Some(*t)).is_some());
         }
     }
 }
 
 impl Work {
+    /// The journal is never forwarded to the elevated worker. Read it again
+    /// here, off the UI thread, after collecting the live conditions.
+    pub fn preflight(&self, now: Stamp, current: &Conditions) -> Result<(), &'static str> {
+        if Journal::load(&self.dir).as_ref().ok() != Some(&self.before) {
+            return Err("Historique modifié ou inaccessible. Aucun test lancé. Rouvrez Sentinel.");
+        }
+        if self.before.awaiting_c() && !self.before.return_matches(now, current.settings.as_ref()) {
+            return Err(
+                "Retour aux réglages de A non confirmé. Aucun test lancé. Vérifiez les profils ou choisissez « Ignorer C » pour conserver A et B.",
+            );
+        }
+        Ok(())
+    }
+
     pub fn finish(self, job: &Job, result: &mut ResultSet) {
-        if result.level() >= Level::Error {
+        let success = result.level() < Level::Error;
+        if !success && !matches!(job,Job::Apply(p) if p.profile==Profile::Restore) {
             return;
         }
         let mut book = self.before.clone();
         let updated = match job {
+            Job::Apply(plan)
+                if plan.profile == Profile::Restore
+                    && book.restoration(
+                        Stamp::local(crate::dates::local_now()),
+                        plan,
+                        result.environment.as_ref(),
+                        success,
+                    ) =>
+            {
+                Ok("État de la restauration enregistré.")
+            }
+            Job::Apply(_) if !success => return,
             Job::Apply(plan) => {
                 if !book.changed(
                     Stamp::local(crate::dates::local_now()),
@@ -102,6 +135,7 @@ impl Work {
             Job::EditBenchmark(selection) => book.update(*selection).map(|_| match selection {
                 Select::Remove(_) => "Mesure retirée de Sentinel. Le bilan Windows est conservé.",
                 Select::Compare(_) => "Comparaison enregistrée.",
+                Select::SkipReturn(_) => "Essai C ignoré. Mesures A et B conservées.",
                 Select::Pin(_) => "Référence A enregistrée.",
             }),
             _ => return,
@@ -111,7 +145,7 @@ impl Work {
             Ok(_) if book.save(&self.dir, &self.before).is_err() => result.push(
                 Level::Warning,
                 "Historique du benchmark inchangé",
-                "Enregistrement impossible. Vérifiez l’espace disponible et le fichier benchmark-v1.json puis rouvrez Sentinel.",
+                "Enregistrement impossible. Vérifiez l’espace disponible et les fichiers du benchmark puis rouvrez Sentinel.",
             ),
             Ok(text) => {
                 result.benchmark = Some(Box::new(book));

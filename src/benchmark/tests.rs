@@ -1,4 +1,5 @@
 use super::*;
+mod collections;
 
 fn stamp(n: i64) -> Stamp {
     Stamp(1_800_000_000_000 + n * 60_000)
@@ -224,7 +225,7 @@ fn only_verified_permanent_profile_changes_are_attached() {
 fn restart_preserves_pair_without_overwriting_changed_or_damaged_files() {
     use std::fs;
     let (_temp, dir) = tmp();
-    let path = dir.join("benchmark-v1.json");
+    let path = dir.join("benchmark-v2.json");
     let mut book = Journal::load(&dir).unwrap();
     book.record(sample(1, 73), setup(), None).unwrap();
     book.record(sample(2, 75), setup(), None).unwrap();
@@ -447,8 +448,11 @@ fn benchmark_renders_and_exposes_only_explicit_choices() {
             for (dark, suffix) in [(false, ""), (true, "-dark")] {
                 let png = sim.snapshot(&crate::ui::palette::theme(dark)).unwrap();
                 if let Some(dir) = &target {
-                    png.matches_image(dir.join(format!("Benchmark-{state}-{w}{suffix}")))
-                        .unwrap();
+                    assert!(
+                        png.matches_image(dir.join(format!("Benchmark-{state}-{w}{suffix}")))
+                            .unwrap(),
+                        "Rendu différent : {state} {w} {suffix}"
+                    );
                 }
             }
             if state == "Comparaison" {

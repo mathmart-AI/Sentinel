@@ -80,6 +80,8 @@ pub enum Message {
     StartupChecked(Result<Option<Release>, String>),
     #[cfg(not(feature = "store"))]
     Watch(crate::watch::Event),
+    #[cfg(not(feature = "store"))]
+    Series(crate::benchmark::Event),
     UpdateSentinel(Release),
     RemindLater,
     Go(Page),
@@ -346,13 +348,21 @@ fn work(
     optional: bool,
     held: &crate::winget::Holds,
     approved: &crate::vendors::Consent,
+    #[cfg(not(feature = "store"))] journal: Option<&crate::benchmark::Work>,
     progress: &crate::model::Progress,
 ) -> Result<ResultSet, String> {
     #[cfg(not(feature = "store"))]
     if matches!(job, Job::EditBenchmark(_)) {
         return Ok(ResultSet::default());
     }
-    let mut result = crate::windows::execute_with_holds(job, held, approved, progress)?;
+    let mut result = crate::windows::execute_with_holds(
+        job,
+        held,
+        approved,
+        #[cfg(not(feature = "store"))]
+        journal,
+        progress,
+    )?;
     if matches!(job, Job::Admin(AdminTask::Diagnostics)) {
         // HKCU must be read by the interactive account, even when UAC accepted
         // a different administrator's credentials. Never forward its backup.
@@ -450,6 +460,7 @@ fn work(
     _: bool,
     _: &crate::winget::Holds,
     _: &crate::vendors::Consent,
+    #[cfg(not(feature = "store"))] _: Option<&crate::benchmark::Work>,
     _: &crate::model::Progress,
 ) -> Result<ResultSet, String> {
     Err("Cette opération nécessite Windows 10 ou 11.".into())
@@ -1097,15 +1108,24 @@ impl App {
                     archive.map(|dir| history::Trace::start(&dir, job.title())),
                 );
                 let mut result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    work(&job, seen, optional, &held, &approved, &|s| {
-                        let mut log = trace.borrow_mut();
-                        if let Some(Ok(file)) = &mut *log
-                            && let Err(e) = file.step(&s)
-                        {
-                            *log = Some(Err(e));
-                        }
-                        let _ = send.unbounded_send(Message::Progress(s));
-                    })
+                    work(
+                        &job,
+                        seen,
+                        optional,
+                        &held,
+                        &approved,
+                        #[cfg(not(feature = "store"))]
+                        journal.as_ref(),
+                        &|s| {
+                            let mut log = trace.borrow_mut();
+                            if let Some(Ok(file)) = &mut *log
+                                && let Err(e) = file.step(&s)
+                            {
+                                *log = Some(Err(e));
+                            }
+                            let _ = send.unbounded_send(Message::Progress(s));
+                        },
+                    )
                 }))
                 .unwrap_or_else(|_| {
                     Err("Opération interrompue. Vérifiez le dernier état de Windows.".into())
@@ -1388,6 +1408,40 @@ impl App {
             return self.reject(crate::store::READ_ONLY);
         }
         match msg {
+            #[cfg(not(feature = "store"))]
+            Series(action) => {
+                if self.page != Page::Benchmark
+                    || self.confirmation.is_some()
+                    || !self.idle()
+                    || !self.benchmark_available()
+                {
+                    return Task::none();
+                }
+                let Some(dir) = self.archive.as_deref() else {
+                    return Task::none();
+                };
+                match self
+                    .benchmark
+                    .selection
+                    .update(action, &self.benchmark.book, dir)
+                {
+                    Err(e) => return self.reject(e),
+                    Ok(Some(path)) => {
+                        self.completed_page = None;
+                        self.notice = Some(Finding::new(
+                            Level::Ok,
+                            "CSV enregistré sur ce PC",
+                            path.display().to_string(),
+                        ));
+                    }
+                    Ok(None) => self.notice = None,
+                }
+                return if matches!(action, crate::benchmark::Event::Select(..)) {
+                    Task::none()
+                } else {
+                    top()
+                };
+            }
             #[cfg(not(feature = "store"))]
             Monitor(crate::monitor::Event::Begin)
                 if matches!(
@@ -1766,6 +1820,10 @@ impl App {
             }
             Go(page) => {
                 self.completed_page = None;
+                #[cfg(not(feature = "store"))]
+                {
+                    self.benchmark.selection.preview = None;
+                }
                 self.storage.dismiss();
                 self.programs.plan = None;
                 self.support = None;
@@ -2137,7 +2195,7 @@ impl App {
             #[cfg(windows)]
             CatalogStatus(_) => (),
             #[cfg(not(feature = "store"))]
-            Timeline(_) | OpenActivity | Watch(_) => (),
+            Timeline(_) | OpenActivity | Watch(_) | Series(_) => (),
             Appearance(_) | SystemDark(_) | Programs(_) | Storage(_) | Monitor(_)
             | StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize
             | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close
