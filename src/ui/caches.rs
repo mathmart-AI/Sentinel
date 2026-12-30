@@ -92,7 +92,11 @@ pub(super) fn summary(app: &App) -> View<'_> {
         if size.count > 0 {
             let share = size.allocated as f64 / total.allocated.max(1) as f64;
             line = line
-                .push(iced::widget::progress_bar(0.0..=1., share as f32).girth(4))
+                .push(
+                    iced::widget::progress_bar(0.0..=1., share as f32)
+                        .girth(4)
+                        .style(primary_meter),
+                )
                 .push(note(format!(
                     "{} sur le disque · plus ancien : {} j",
                     bytes(size.allocated),

@@ -488,11 +488,13 @@ impl canvas::Program<Message> for TemperatureTrend<'_> {
         let w = (bounds.width - 6.).max(1.);
         let h = (bounds.height - 6.).max(1.);
         let tone = [TEAL, BLUE, WARM][self.series].get(theme);
-        for y in [3., 3. + h / 2., 3. + h] {
-            frame.stroke(
-                &Path::line(Point::new(3., y), Point::new(w + 3., y)),
-                Stroke::default().with_color(LINE.get(theme)),
-            );
+        if !contrast_mode(theme) {
+            for y in [3., 3. + h / 2., 3. + h] {
+                frame.stroke(
+                    &Path::line(Point::new(3., y), Point::new(w + 3., y)),
+                    Stroke::default().with_color(LINE.get(theme)),
+                );
+            }
         }
         let top = self
             .values
@@ -602,11 +604,13 @@ impl canvas::Program<Message> for ActivityGraph<'_> {
         let h = (bounds.height - 4.).max(1.);
         let step = w / self.leaders.len().max(1) as f32;
         let hover = self.under(bounds, cursor);
-        for y in [2., 2. + h * 0.5, 2. + h] {
-            frame.stroke(
-                &Path::line(Point::new(0., y), Point::new(w, y)),
-                Stroke::default().with_color(LINE.get(theme)),
-            );
+        if !contrast_mode(theme) {
+            for y in [2., 2. + h * 0.5, 2. + h] {
+                frame.stroke(
+                    &Path::line(Point::new(0., y), Point::new(w, y)),
+                    Stroke::default().with_color(LINE.get(theme)),
+                );
+            }
         }
         let ceiling = match self.sort {
             Sort::Cpu | Sort::Gpu => 100.,

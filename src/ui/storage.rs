@@ -115,11 +115,7 @@ fn source(app: &App) -> View<'_> {
             let tone = if used > 0.9 { WARM } else { TEAL };
             let bar = iced::widget::progress_bar(0.0..=1.0, used)
                 .girth(6)
-                .style(move |t| iced::widget::progress_bar::Style {
-                    background: LINE.get(t).into(),
-                    bar: tone.get(t).into(),
-                    border: edge(Color::TRANSPARENT, 3.),
-                });
+                .style(move |t| meter_style(t, tone, edge(Color::TRANSPARENT, 3.)));
             drives = drives.push(
                 button(
                     column![
@@ -493,7 +489,9 @@ fn games<'a>(p: &'a Panel, tree: &'a Tree, available: bool) -> View<'a> {
             ]
             .spacing(8)
             .align_y(Center),
-            iced::widget::progress_bar(0.0..=1., share as f32).girth(4),
+            iced::widget::progress_bar(0.0..=1., share as f32)
+                .girth(4)
+                .style(primary_meter),
             note(
                 format!(
                     "{} logiques · {} · {:.1} % du dossier",

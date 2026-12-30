@@ -17,6 +17,37 @@ pub(super) fn graphite(t: &Theme) -> bool {
     matches!(t.name(), GLASS | SOLID)
 }
 
+// In a Windows contrast theme both LINE and the normal status colours
+// resolve to the same foreground. Keep the unfilled area distinct, with
+// a visible outline even when the measurement is zero.
+pub(super) fn meter_style(
+    t: &Theme,
+    tone: Tone,
+    border: iced::Border,
+) -> iced::widget::progress_bar::Style {
+    if contrast_mode(t) {
+        let p = t.palette();
+        return iced::widget::progress_bar::Style {
+            background: p.background.into(),
+            bar: p.text.into(),
+            border: super::edge(p.text, 2.),
+        };
+    }
+    iced::widget::progress_bar::Style {
+        background: LINE.get(t).into(),
+        bar: tone.get(t).into(),
+        border,
+    }
+}
+
+pub(super) fn primary_meter(t: &Theme) -> iced::widget::progress_bar::Style {
+    if contrast_mode(t) {
+        meter_style(t, TEAL, iced::Border::default())
+    } else {
+        iced::widget::progress_bar::primary(t)
+    }
+}
+
 pub(crate) fn resolve(mode: Appearance, dark: bool, effects: Effects) -> Theme {
     if let Some(c) = effects.contrast {
         return Theme::custom(
@@ -176,6 +207,43 @@ mod tests {
             }
             contrast(color!(0x252220), TEAL.2);
             contrast(DIM.2, DISABLED.2);
+        }
+    }
+
+    #[test]
+    fn contrasting_meters_keep_an_empty_track_in_both_polarities() {
+        for (background, text) in [(Color::BLACK, Color::WHITE), (Color::WHITE, Color::BLACK)] {
+            // The selection can be the background colour; neither it nor
+            // the ordinary border colour represents unused capacity.
+            let t = resolve(
+                Appearance::Glass,
+                false,
+                Effects {
+                    contrast: Some(crate::appearance::Contrast {
+                        background,
+                        text,
+                        selection: background,
+                        selected_text: text,
+                    }),
+                    ..Effects::default()
+                },
+            );
+            for style in [TEAL, WARM, RED, BLUE, MUTED]
+                .map(|tone| meter_style(&t, tone, iced::Border::default()))
+                .into_iter()
+                .chain([primary_meter(&t)])
+            {
+                assert_eq!(style.background, iced::Background::Color(background));
+                assert_eq!(style.bar, iced::Background::Color(text));
+                assert_eq!(style.border.color, text);
+                assert!(style.border.width > 0. && style.border.width < 2.);
+            }
+        }
+        for mode in Appearance::ALL {
+            let t = resolve(mode, false, Effects::default());
+            let style = meter_style(&t, BLUE, iced::Border::default());
+            assert_eq!(style.bar, iced::Background::Color(BLUE.get(&t)));
+            assert_eq!(style.background, iced::Background::Color(LINE.get(&t)));
         }
     }
 

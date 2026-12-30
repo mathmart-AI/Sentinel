@@ -146,7 +146,9 @@ pub(super) fn trial_progress(panel: &Panel) -> View<'_> {
             light("Arrêter l’essai", Message::Monitor(Event::CancelTrial))
         ]
         .align_y(Center),
-        iced::widget::progress_bar(0.0..=total as f32, elapsed as f32).girth(5),
+        iced::widget::progress_bar(0.0..=total as f32, elapsed as f32)
+            .girth(5)
+            .style(primary_meter),
         note("Mesure du PC en cours, même en arrière-plan. Arrêt automatique à la fin de l’essai."),
     ]
     .spacing(8)
@@ -481,7 +483,9 @@ impl canvas::Program<Message> for Curve<'_> {
                 p.line_to(Point::new(x, 3. + height));
             }
         });
-        frame.stroke(&grid, Stroke::default().with_color(LINE.get(theme)));
+        if !contrast_mode(theme) {
+            frame.stroke(&grid, Stroke::default().with_color(LINE.get(theme)));
+        }
         let color = self.tone.get(theme);
         let mut last: Option<Point> = None;
         let mut area = canvas::path::Builder::new();

@@ -624,11 +624,7 @@ fn report(entry: &Entry) -> View<'_> {
 fn meter(value: f32, tone: Tone) -> View<'static> {
     iced::widget::progress_bar(0.0..=100.0, value)
         .girth(5)
-        .style(move |t| iced::widget::progress_bar::Style {
-            background: LINE.get(t).into(),
-            bar: tone.get(t).into(),
-            border: Border::default().rounded(4),
-        })
+        .style(move |t| meter_style(t, tone, Border::default().rounded(4)))
         .into()
 }
 

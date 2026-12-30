@@ -84,6 +84,140 @@ pub(crate) fn fixture() -> App {
 }
 
 #[test]
+fn accessible_dashboard_across_breakpoints() {
+    use crate::appearance::{Contrast, Effects};
+    use iced::Color;
+    let target = std::env::var_os("SENTINEL_UX_CHECK").map(PathBuf::from);
+    let mut app = fixture();
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Layout {
+        Detailed,
+        Simple,
+        Personalize,
+        NoChart,
+    }
+    use Layout::*;
+    // Keep the narrow window, both sides of the 735 px content / 750 px
+    // sidebar thresholds, and common desktop sizes in logical pixels.
+    let widths = [
+        (880, 580),
+        (960, 640),
+        (997, 749),
+        (1002, 750),
+        (1003, 750),
+        (1004, 751),
+        (1014, 749),
+        (1024, 768),
+        (1280, 720),
+        (1366, 768),
+        (1536, 864),
+        (1920, 1080),
+    ];
+    for (mode, transparent, motion, contrast) in [
+        ("Graphite", false, false, false),
+        ("Minimal", true, false, false),
+        ("Contraste", true, true, true),
+    ] {
+        app.effects = Effects {
+            transparency: transparent,
+            motion,
+            contrast: contrast.then_some(Contrast {
+                background: Color::BLACK,
+                text: Color::WHITE,
+                selection: iced::color!(0xfffd39),
+                selected_text: Color::BLACK,
+            }),
+        };
+        assert!(!app.effects.animate());
+        for (width, height) in widths {
+            for state in [Detailed, Simple, Personalize, NoChart] {
+                app.workspace = Workspace {
+                    simple: state == Simple,
+                    editor: (state == Personalize).then_some(Control::Detailed),
+                    ..Workspace::default()
+                };
+                if state == NoChart {
+                    app.workspace.hidden = vec![Widget::Monitor];
+                }
+                let mut sim = iced_test::Simulator::with_size(
+                    iced::Settings::default(),
+                    iced::Size::new(width as f32, height as f32),
+                    app.view(),
+                );
+                let checks: &[&str] = match state {
+                    Personalize => &[
+                        "Terminé",
+                        "Simple",
+                        "Détaillé",
+                        "Réinitialiser l’accueil",
+                        "Fermer",
+                    ],
+                    Detailed => &[
+                        "Personnaliser",
+                        "Actualiser le bilan",
+                        "sur 100",
+                        "CPU",
+                        "RAM",
+                        "GPU",
+                        "Disque",
+                        "1 min",
+                        "5 min",
+                        "15 min",
+                    ],
+                    NoChart | Simple => &["Personnaliser", "Actualiser le bilan", "sur 100"],
+                };
+                for &name in checks {
+                    let w = sim
+                        .find(name)
+                        .unwrap_or_else(|_| panic!("missing {mode} {width} {state:?} {name}"));
+                    let visible = w
+                        .visible_bounds()
+                        .unwrap_or_else(|| panic!("hidden {mode} {width} {state:?} {name}"));
+                    assert!(
+                        visible.height + 0.1 >= w.bounds().height
+                            && visible.width + 0.1 >= w.bounds().width,
+                        "clipped {mode} {width} {state:?} {name} {visible:?} {:?}",
+                        w.bounds()
+                    );
+                }
+                if matches!(state, NoChart | Simple) {
+                    assert!(sim.find("Ouvrir le Moniteur").is_err());
+                }
+                if crate::store::ENABLED {
+                    for name in [
+                        "Benchmark",
+                        "Activer les droits",
+                        "Tout corriger",
+                        "Profils",
+                        "Dernier WinSAT",
+                    ] {
+                        assert!(sim.find(name).is_err())
+                    }
+                }
+                if let Some(target) = &target
+                    && matches!(
+                        (width, state),
+                        (1003, Detailed) | (880, Personalize) | (1280, Simple)
+                    )
+                {
+                    let edition = if crate::store::ENABLED {
+                        "Diagnostic"
+                    } else {
+                        "Complet"
+                    };
+                    assert!(
+                        sim.snapshot(&app.theme())
+                            .unwrap()
+                            .matches_image(target.join(format!("{edition}-{mode}-{width}")))
+                            .unwrap()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn glass_previews() {
     let mut app = fixture();
     let out = std::env::var_os("SENTINEL_UI_TEST_DIR").map(PathBuf::from);
