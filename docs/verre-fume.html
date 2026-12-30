@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Sentinel v7 · Maquette du thème Verre fumé</title>
+<style>
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;align-items:center;background:#171615;color:#fffaf2}
+main{width:min(100%,1150px);min-width:0;margin:auto}
+button{cursor:pointer}
+button:focus-visible{outline:2px solid #fff;outline-offset:3px;box-shadow:0 0 0 4px #272521!important}
+#sentinel-verre .sv-demo{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;color:#d1cbc3;font-size:13px}
+#sentinel-verre .sv-demo button{height:44px;padding:0 8px}
+#sentinel-verre .sv-demo button:hover{color:#fffaf2}
+#sentinel-verre{container:sentinel / inline-size;color-scheme:dark;font:400 14px/1.35 "DM Sans","Segoe UI Variable","Segoe UI",system-ui,sans-serif;--ivory:#f6eed9;--soot:#252220;--fg:#fffaf2;--mist:#d1cbc3;--line:#ffffff27;--tile:linear-gradient(123deg,#ffffff10,transparent 58%),radial-gradient(ellipse at 92% 10%,#ffffff0d,transparent 60%),#3d3936;--shade:0 6px 14px #13110e17,inset 0 1px 0 #ffffff0f;--ease:cubic-bezier(.19,.8,.25,1);color:var(--fg);isolation:isolate;width:100%;text-align:left;letter-spacing:-.012em;font-variant-numeric:lining-nums}
+#sentinel-verre *{box-sizing:border-box}
+#sentinel-verre [hidden]{display:none!important}
+#sentinel-verre .sv-stage{position:relative;overflow:hidden;border-radius:20px;isolation:isolate;display:flex;align-items:center;gap:2.1%;padding:5.7% 5.2% 5.7% 3.5%;background:#272523}
+#sentinel-verre .sv-light{position:absolute;inset:-22px;z-index:-3;background:linear-gradient(145deg,#16141200 31%,#372f2629 50%,#16161500 62%),linear-gradient(90deg,#171615 0 14%,#38332e 14% 20%,#817467 21% 49%,#564f47 50% 62%,#8b857e 72%,#c7c3bd 83%,#ebecef 99%);filter:blur(8px)}
+#sentinel-verre .sv-light:before,#sentinel-verre .sv-light:after{content:"";position:absolute;inset:0}
+#sentinel-verre .sv-light:before{background:linear-gradient(140deg,transparent 47%,#fcf1d21c 47% 54%,transparent 54%),linear-gradient(30deg,#4f4741,#cabfb1 71%,#e1dbd4 87%);clip-path:polygon(0 0,100% 0,63% 31%,24% 24%,17% 8%,0 8%)}
+#sentinel-verre .sv-light:after{background:linear-gradient(143deg,transparent 51%,#130f0a29 52% 55%,transparent 56%),linear-gradient(12deg,transparent 14%,#28211acc 14.5% 16%,transparent 16.4%),linear-gradient(0deg,#1d1b19b8,#28241f40 15%,transparent 43%),linear-gradient(90deg,#161410 0%,#30291a00 60%,#24221c99 87.6% 88.4%,transparent 88.9% 92.4%,#302d26aa 93% 93.6%,transparent 94% 98.4%,#413b35 98.6% 99.3%,transparent 100%);clip-path:polygon(0 8%,36% 49%,90% 0,100% 0,100% 100%,0 100%)}
+#sentinel-verre .sv-stage:before{content:"";position:absolute;inset:auto -12% -11% -8%;height:28%;z-index:-2;filter:blur(12px);background:linear-gradient(114deg,#171513 0 31%,#615d55 32% 36%,#2e2a26 38% 55%,#89837b 60% 70%,#2c2823 70.5% 74%,#b5aea5 76% 93%,#504940 93%);transform:perspective(380px) rotateX(47deg)}
+#sentinel-verre .sv-stage:after{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at left 79%,#0b090888,transparent 42%),radial-gradient(ellipse at 86% 28%,#fff5de33,transparent 49%)}
+#sentinel-verre .sv-shell{position:relative;flex:1;min-width:0;padding:14px clamp(16px,2.2cqw,26px) 20px;overflow:hidden;isolation:isolate;border-radius:28px;border:1px solid transparent;background:radial-gradient(ellipse at 102% 12%,#f7f5eb27,transparent 50%),radial-gradient(ellipse at 57% 47%,#92826f24,transparent 43%),linear-gradient(146deg,#474440 4%,#302e2c 47%,#23211f 93%) padding-box,linear-gradient(147deg,#ffffff83,#ffffff32 42%,#ffffff10 86%) border-box;box-shadow:0 22px 40px -10px #0e0a07ab,0 6px 16px #0b09081c,inset 1px 1px 1px #ffffff0e}
+#sentinel-verre .sv-shell:before{content:"";position:absolute;inset:-19px;z-index:-1;opacity:.46;filter:blur(20px);background:linear-gradient(99deg,transparent 64%,#1d171280 71%,#fff1c332 77%,#1d171260 83%,#fff8e23d 95%,transparent),linear-gradient(24deg,#0f0d0a60,transparent 29% 56%,#1513114a 62%,transparent 68%)}
+#sentinel-verre .sv-rail{display:flex;flex-direction:column;gap:6px;align-items:center;padding:6px;border-radius:32px;background:linear-gradient(180deg,#383633ee,#262421ec);border:1px solid #ffffff24;box-shadow:0 12px 30px #08050155,inset 0 1px #ffffff12}
+#sentinel-verre button{font:inherit;letter-spacing:inherit;background:transparent;color:inherit;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:0;margin:0;padding:0;border:0;border-radius:50px;transition:background .22s,color .22s,transform .28s var(--ease),box-shadow .3s;-webkit-tap-highlight-color:transparent}
+#sentinel-verre button:active{transform:scale(.96)}
+#sentinel-verre .lucide{width:17px;height:17px;flex-shrink:0;stroke-width:1.75;display:inline-block;vertical-align:middle}
+#sentinel-verre .sv-rail button,#sentinel-verre .sv-round,#sentinel-verre .sv-icon{width:34px;height:34px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#ffffff08;border:1px solid #ffffff38}
+#sentinel-verre .sv-rail button{border:0;background:transparent;color:#e8e2d9}
+#sentinel-verre .sv-rail button:last-child{margin-top:7px;position:relative}
+#sentinel-verre .sv-rail button:last-child:before{content:"";position:absolute;top:-7px;left:8px;right:8px;border-top:1px solid var(--line)}
+#sentinel-verre .sv-rail button[aria-expanded=true],#sentinel-verre .sv-icon,#sentinel-verre .sv-bright,#sentinel-verre .sv-pills button[aria-pressed=true],#sentinel-verre .sv-topnav button[aria-pressed=true]{color:var(--soot);background:var(--ivory);border-color:transparent;box-shadow:0 2px 6px #00000014}
+#sentinel-verre .sv-row,#sentinel-verre .sv-space,#sentinel-verre .sv-head,#sentinel-verre .sv-topnav,#sentinel-verre .sv-pills,#sentinel-verre .sv-time{display:flex;align-items:center;gap:10px;min-width:0}
+#sentinel-verre .sv-space{justify-content:space-between}
+#sentinel-verre .sv-head{justify-content:space-between;gap:8px}
+#sentinel-verre .sv-brand,#sentinel-verre .sv-user{flex:1;display:flex;align-items:center;gap:7px}
+#sentinel-verre .sv-brand{font-size:19px;font-weight:600;letter-spacing:-.045em}
+#sentinel-verre .sv-brand .lucide{width:25px;height:25px;stroke-width:1.65;color:var(--ivory)}
+#sentinel-verre .sv-user{justify-content:flex-end}
+#sentinel-verre .sv-profile{display:flex;align-items:center;gap:8px;background:linear-gradient(110deg,#00000024,#00000047);border:1px solid #ffffff36;border-radius:30px;padding:3px 14px 3px 3px;font-size:12px;line-height:1.16;font-weight:500;white-space:nowrap}
+#sentinel-verre .sv-avatar{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;font-size:11px;font-weight:600;letter-spacing:-.03em;color:#3d3730;background:linear-gradient(135deg,#f9f0d7,#b6aa95)}
+#sentinel-verre .sv-topnav,#sentinel-verre .sv-time{background:linear-gradient(125deg,#2c29279c,#211d1a66);border:1px solid #ffffff45;border-radius:40px;padding:3px;gap:1px}
+#sentinel-verre .sv-topnav button,#sentinel-verre .sv-pills button,#sentinel-verre .sv-time button{padding:0 clamp(12px,1.52cqw,20px);font-size:12px;font-weight:500;line-height:1.15;height:30px;color:#e8e2da;white-space:nowrap}
+#sentinel-verre .sv-topnav button{height:31px}
+#sentinel-verre .sv-pills{gap:6px;flex-wrap:wrap}
+#sentinel-verre .sv-pills button{border:1px solid #ffffff40;background:#ffffff03;padding:0 15px}
+#sentinel-verre .sv-time{padding:3px;border-color:#ffffff20}
+#sentinel-verre .sv-time button{padding:0 10px;height:24px;color:var(--mist);font-size:11px}
+#sentinel-verre .sv-time button[aria-pressed=true]{background:#ffffff29;color:#fff}
+#sentinel-verre .sv-small,#sentinel-verre .sv-muted{font-size:12px;font-weight:400;line-height:1.32;color:var(--mist);letter-spacing:0}
+#sentinel-verre .sv-small{font-size:11px}
+#sentinel-verre .sv-hero{display:flex;justify-content:space-between;align-items:center;gap:14px;margin:17px 0 20px;min-height:91px}
+#sentinel-verre .sv-title{font:400 clamp(27px,3.54cqw,37px)/1.01 "DM Sans","Segoe UI Variable","Segoe UI",system-ui,sans-serif;letter-spacing:-.053em;margin:0;color:inherit}
+#sentinel-verre .sv-scores{display:flex;align-items:center;justify-content:space-around;flex:1;gap:6px;min-width:0}
+#sentinel-verre .sv-stat{display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+#sentinel-verre .sv-stat>.sv-muted{font-size:12px}
+#sentinel-verre .sv-value{display:flex;align-items:flex-start;gap:3px;font-size:clamp(29px,3.7cqw,39px);line-height:1;font-weight:400;letter-spacing:-.055em;font-variant-numeric:tabular-nums}
+#sentinel-verre .sv-unit{font-size:.46em;line-height:1.25;letter-spacing:-.025em;margin-top:3px}
+#sentinel-verre .sv-gauge{width:86px;height:86px;position:relative;flex:none;flex-direction:column;gap:0}
+#sentinel-verre .sv-arc{width:100%;height:100%;position:absolute;inset:0;color:var(--ivory);transform:rotate(126deg);overflow:visible}
+#sentinel-verre .sv-gauge strong{font-size:26px;font-weight:500;letter-spacing:-.055em;line-height:1.1;margin-top:4px}
+#sentinel-verre .sv-tools{min-height:32px;margin:0 0 13px;flex-wrap:wrap}
+#sentinel-verre .sv-shortcut{font-size:12px;gap:8px;font-weight:500}
+#sentinel-verre .sv-shortcut .sv-round{height:28px;width:28px;color:var(--soot);background:var(--ivory)}
+#sentinel-verre .sv-shortcut .lucide{width:15px;height:15px}
+#sentinel-verre .sv-grid{display:grid;grid-template-columns:minmax(0,1.98fr) minmax(0,1fr);gap:12px}
+#sentinel-verre .sv-side{display:grid;grid-template-rows:1fr 1fr;gap:12px}
+#sentinel-verre .sv-tile{background:var(--tile);border:1px solid #ffffff17;border-top-color:#ffffff26;box-shadow:var(--shade);border-radius:20px;min-width:0;padding:17px;display:flex;flex-direction:column;justify-content:space-between;gap:13px}
+#sentinel-verre .sv-tile.sv-ivory{background:linear-gradient(123deg,#faf2dd,#f3ebd6);border-color:#f8eed5;color:var(--soot);--mist:#635c50;--line:#2e261d26}
+#sentinel-verre .sv-ivory .sv-icon,#sentinel-verre .sv-ivory .sv-dark-action{background:var(--soot);color:var(--ivory);border:0}
+#sentinel-verre .sv-ivory .sv-round{background:transparent;border-color:#28231c66}
+#sentinel-verre .sv-dark-action{font-weight:500;font-size:13px;padding:11px 18px;gap:12px}
+#sentinel-verre .sv-ivory .sv-dark-action .lucide{width:15px}
+#sentinel-verre .sv-label{font-size:15px;font-weight:550;letter-spacing:-.026em;line-height:1.25;margin:0 0 2px;color:inherit}
+#sentinel-verre .sv-aside{min-height:145px;background:radial-gradient(ellipse at 95% -20%,#ffffff14,transparent 64%),linear-gradient(100deg,#453f3b,#4e4945 55%,#3f3c3a)}
+#sentinel-verre .sv-aside .sv-value{font-size:clamp(29px,3.4cqw,36px)}
+#sentinel-verre .sv-gain{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:500;background:#4f402a13;border-radius:25px;padding:5px 9px;white-space:nowrap}
+#sentinel-verre .sv-gain .lucide{width:15px;height:15px}
+#sentinel-verre .sv-storage{display:flex;gap:3px;align-items:center;height:17px}
+#sentinel-verre .sv-storage span{height:100%;border-radius:3px;flex:1;background:#ffffff25}
+#sentinel-verre .sv-storage span.sv-full{background:var(--ivory)}
+#sentinel-verre .sv-diskline{display:flex;align-items:baseline;gap:5px;margin-bottom:10px}
+#sentinel-verre .sv-diskline b{font-size:26px;font-weight:400;letter-spacing:-.04em;line-height:1}
+#sentinel-verre .sv-monitor{position:relative;isolation:isolate;padding:18px 20px;background:linear-gradient(107deg,#3b3835,#4c4743 46%,#3a3734 90%);min-height:316px;gap:12px}
+#sentinel-verre .sv-monitor:before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:radial-gradient(ellipse at 34% -20%,#fff4d516,transparent 65%),linear-gradient(18deg,#0c08061f,transparent 40%)}
+#sentinel-verre .sv-monhead{flex-wrap:wrap;row-gap:8px}
+#sentinel-verre .sv-plot{height:144px;position:relative;margin:0 1px 0 0}
+#sentinel-verre .sv-wave{overflow:visible;display:block;width:100%;height:100%;color:var(--ivory)}
+#sentinel-verre .sv-foot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);padding-top:13px;gap:8px}
+#sentinel-verre .sv-foot .sv-value{font-size:clamp(22px,2.62cqw,30px)}
+#sentinel-verre .sv-foot .sv-unit{font-size:13px;margin-top:2px}
+#sentinel-verre .sv-sheet{position:absolute;z-index:5;inset:0;display:grid;align-items:center;justify-items:start;background:#100c0966;backdrop-filter:blur(6px);padding:16px}
+#sentinel-verre .sv-box{width:min(360px,100%);background:linear-gradient(157deg,#534e48,#292623 85%);box-shadow:0 12px 32px #0004;border:1px solid #ffffff32;border-radius:21px;padding:20px;display:grid;gap:16px;animation:sv-pop .35s var(--ease)}
+#sentinel-verre .sv-box .sv-label{font-size:20px}
+#sentinel-verre .sv-detail{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 0;border-top:1px solid var(--line);font-size:13px}
+#sentinel-verre .sv-detail>span:last-child{text-align:right;font-weight:500}
+#sentinel-verre .sv-detail:last-child{padding-bottom:0}
+#sentinel-verre .sv-box .sv-detail>span:first-child{color:var(--mist)}
+#sentinel-verre .sv-drawer-option{display:grid;grid-template-columns:1fr 1fr}
+#sentinel-verre .sv-page{animation:sv-pop .41s var(--ease)}
+#sentinel-verre .sv-page .sv-grid,#sentinel-verre .sv-page .sv-profiles,#sentinel-verre .sv-page .sv-log{animation:sv-pop .45s .055s var(--ease) backwards}
+#sentinel-verre .sv-page .sv-side>*:last-child{animation:sv-pop .48s .11s var(--ease) backwards}
+@keyframes sv-pop{from{transform:translateY(9px);opacity:0}to{transform:translateY(0);opacity:1}}
+#sentinel-verre .sv-plain{background:#242321}
+#sentinel-verre .sv-plain:after,#sentinel-verre .sv-plain:before,#sentinel-verre .sv-plain .sv-light,#sentinel-verre .sv-plain .sv-shell:before,#sentinel-verre .sv-plain .sv-monitor:before{display:none}
+#sentinel-verre .sv-plain .sv-shell{background:#222120;border-color:#605d58}
+#sentinel-verre .sv-plain .sv-tile:not(.sv-ivory){background:#353432;border-color:#66625f}
+#sentinel-verre .sv-plain .sv-sheet{backdrop-filter:none;background:#171615ee}
+#sentinel-verre .sv-kicker{display:flex;flex-direction:column;gap:8px}
+#sentinel-verre .sv-bench{justify-content:flex-start;gap:15px;padding:20px}
+#sentinel-verre .sv-matrix{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(51px,16%));gap:7px;align-items:center;font-size:14px;font-variant-numeric:tabular-nums;letter-spacing:-.02em;border-bottom:1px solid var(--line);padding:12px 0}
+#sentinel-verre .sv-matrix:last-child{border-bottom:0;padding-bottom:0}
+#sentinel-verre .sv-matrix:first-child{font-size:11px;font-weight:400;color:var(--mist);padding:4px 0 10px}
+#sentinel-verre .sv-matrix>span:not(:first-child){text-align:right}
+#sentinel-verre .sv-matrix>span:last-child{color:var(--ivory)}
+#sentinel-verre .sv-matrix:not(:first-child)>span:nth-child(3){font-weight:600}
+#sentinel-verre .sv-last{display:flex;flex-direction:column;gap:4px}
+#sentinel-verre .sv-profiles{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.6fr);gap:12px}
+#sentinel-verre .sv-profiles .sv-ivory{padding:21px}
+#sentinel-verre .sv-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#sentinel-verre .sv-preset{text-align:left;align-items:stretch;min-height:146px}
+#sentinel-verre button.sv-preset{border-radius:20px;justify-content:space-between;align-items:stretch}
+#sentinel-verre .sv-preset[aria-pressed=true]{border-color:var(--ivory);background:linear-gradient(145deg,#6e6459,#514942)}
+#sentinel-verre .sv-check{color:var(--soot);background:var(--ivory);border-radius:20px;display:grid;place-items:center;width:22px;height:22px}
+#sentinel-verre .sv-check .lucide{height:14px;width:14px}
+#sentinel-verre .sv-preset .sv-label{font-size:19px;font-weight:450;margin-bottom:4px}
+#sentinel-verre .sv-preset .sv-icon{background:transparent;color:var(--ivory);box-shadow:none;border:1px solid var(--line)}
+#sentinel-verre .sv-profile-name{font-size:29px;letter-spacing:-.045em;line-height:1.1}
+#sentinel-verre .sv-log{gap:0;padding:8px 20px;justify-content:flex-start}
+#sentinel-verre .sv-logrow{border-bottom:1px solid var(--line);gap:14px;min-height:72px;padding:11px 0}
+#sentinel-verre .sv-logrow:last-child{border:0}
+#sentinel-verre .sv-logrow .sv-icon{width:30px;height:30px}
+#sentinel-verre .sv-logtext{flex:1;min-width:0}
+#sentinel-verre .sv-logtime{width:86px;flex:none;font-size:12px;color:var(--mist)}
+#sentinel-verre .sv-logvalue{font-size:17px;font-weight:450;letter-spacing:-.03em;white-space:nowrap}
+#sentinel-verre .sv-logrow .sv-label{font-size:14px}
+#sentinel-verre .sv-logrow .sv-round{width:30px;height:30px}
+@media(hover:hover){
+#sentinel-verre button:hover:not([aria-pressed=true]):not(.sv-preset):not(.sv-dark-action):not(.sv-gauge){background-color:#ffffff20;color:var(--fg)}
+#sentinel-verre .sv-ivory button.sv-round:hover{background:#28231c17;color:var(--soot)}
+#sentinel-verre button.sv-gauge:hover,#sentinel-verre button.sv-preset:hover{transform:translateY(-2px);border-color:#d6cab7}
+#sentinel-verre .sv-dark-action:hover{background:#443e39}
+}
+@media(pointer:coarse){
+#sentinel-verre .sv-rail button,#sentinel-verre button.sv-round,#sentinel-verre .sv-logrow button.sv-round{width:44px;height:44px}
+#sentinel-verre .sv-pills button,#sentinel-verre .sv-time button,#sentinel-verre .sv-topnav button,#sentinel-verre .sv-shortcut,#sentinel-verre .sv-dark-action{min-height:44px;min-width:44px}
+}
+@media(prefers-reduced-motion:reduce){#sentinel-verre *,#sentinel-verre *:before,#sentinel-verre *:after{animation:none!important;transition:none!important;transform:none!important}#sentinel-verre .sv-arc{transform:rotate(126deg)!important}}
+@container sentinel (max-width:880px){
+#sentinel-verre .sv-stage{padding:5% 3% 5% 2.4%;gap:1.6%}
+#sentinel-verre .sv-shell{padding:13px 15px 15px;border-radius:24px}
+#sentinel-verre .sv-tile{padding:14px;gap:11px}
+#sentinel-verre .sv-grid{grid-template-columns:minmax(0,1.72fr) minmax(0,1fr);gap:10px}
+#sentinel-verre .sv-side,#sentinel-verre .sv-presets,#sentinel-verre .sv-profiles{gap:10px}
+#sentinel-verre .sv-gauge{width:72px;height:72px}
+#sentinel-verre .sv-gauge strong{font-size:23px}
+#sentinel-verre .sv-hero{margin:12px 0 16px;min-height:82px}
+#sentinel-verre .sv-topnav button{padding:0 11px}
+#sentinel-verre .sv-time button{padding:0 8px}
+#sentinel-verre .sv-pills button{padding:0 12px}
+#sentinel-verre .sv-monitor .sv-label{font-size:14px}
+#sentinel-verre .sv-log{gap:0}
+#sentinel-verre .sv-rail{padding:4px}
+#sentinel-verre .sv-matrix{font-size:13px}
+#sentinel-verre .sv-profiles .sv-ivory{padding:15px}
+}
+@container sentinel (max-width:750px){
+#sentinel-verre .sv-stage{padding:4% 2.6%;flex-direction:column-reverse;gap:12px}
+#sentinel-verre .sv-shell{width:100%}
+#sentinel-verre .sv-rail{flex-direction:row;gap:12px;padding:4px 8px}
+#sentinel-verre .sv-rail button:last-child{margin:0 0 0 7px}
+#sentinel-verre .sv-rail button:last-child:before{top:8px;bottom:8px;left:-10px;border-left:1px solid var(--line);border-top:0}
+#sentinel-verre .sv-profile{padding:3px}
+#sentinel-verre .sv-usercopy{display:none}
+#sentinel-verre .sv-user{flex:0}
+#sentinel-verre .sv-brand{flex:0}
+#sentinel-verre .sv-hero{gap:10px}
+#sentinel-verre .sv-storage{gap:2px}
+#sentinel-verre .sv-aside .sv-row{gap:6px}
+#sentinel-verre .sv-grid{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+#sentinel-verre .sv-foot .sv-unit{font-size:11px}
+#sentinel-verre .sv-monitor{min-height:302px}
+}
+@container sentinel (max-width:630px){
+#sentinel-verre .sv-stage{padding:4.7% 2.5% 3%;gap:10px;border-radius:17px}
+#sentinel-verre .sv-shell{border-radius:22px;padding:14px}
+#sentinel-verre .sv-head{flex-wrap:wrap;gap:11px}
+#sentinel-verre .sv-topnav{width:100%;order:3;justify-content:space-between}
+#sentinel-verre .sv-topnav button{flex:1;padding:0 6px}
+#sentinel-verre .sv-usercopy{display:block}
+#sentinel-verre .sv-profile{padding-right:13px}
+#sentinel-verre .sv-hero{flex-wrap:wrap;margin:15px 1px 17px;gap:14px;min-height:unset}
+#sentinel-verre .sv-title{font-size:28px}
+#sentinel-verre .sv-title br{display:none}
+#sentinel-verre .sv-gauge{width:67px;height:67px}
+#sentinel-verre .sv-gauge strong{font-size:21px}
+#sentinel-verre .sv-scores{flex:1 0 100%;justify-content:space-between;padding-right:6%}
+#sentinel-verre .sv-stat{gap:4px}
+#sentinel-verre .sv-stat>.sv-muted{font-size:11px}
+#sentinel-verre .sv-stat .sv-value{font-size:29px}
+#sentinel-verre .sv-foot .sv-value{font-size:23px}
+#sentinel-verre .sv-grid,#sentinel-verre .sv-profiles{grid-template-columns:minmax(0,1fr)}
+#sentinel-verre .sv-side{grid-template-rows:auto;grid-template-columns:repeat(2,minmax(0,1fr))}
+#sentinel-verre .sv-aside{min-height:134px;padding:13px}
+#sentinel-verre .sv-pills{gap:5px}
+#sentinel-verre .sv-pills button{padding:0 10px}
+#sentinel-verre .sv-tools{gap:7px;margin-bottom:10px}
+#sentinel-verre .sv-tools>.sv-shortcut>span:first-child{display:none}
+#sentinel-verre .sv-sheet{align-items:start;padding:12px}
+#sentinel-verre .sv-sheet.sv-from-bottom{align-items:end}
+#sentinel-verre .sv-box{width:100%}
+#sentinel-verre .sv-log{gap:0;padding:5px 14px}
+#sentinel-verre .sv-logrow{display:grid;grid-template-columns:auto 1fr auto auto;gap:4px 9px}
+#sentinel-verre .sv-logtime{grid-column:2/5;grid-row:1;width:auto}
+#sentinel-verre .sv-logrow .sv-icon{grid-row:1/3;grid-column:1}
+#sentinel-verre .sv-logvalue{font-size:14px}
+#sentinel-verre .sv-logtext{grid-column:2}
+#sentinel-verre .sv-logrow button{grid-row:1/3;grid-column:4}
+#sentinel-verre .sv-topnav button:nth-child(2){flex:1.25}
+#sentinel-verre .sv-rail{gap:8px}
+}
+@container sentinel (max-width:480px){
+#sentinel-verre .sv-stage{padding:14px 7px 10px}
+#sentinel-verre .sv-shell{padding:12px 10px;border-radius:19px}
+#sentinel-verre .sv-head{padding:0 2px}
+#sentinel-verre .sv-brand{font-size:18px}
+#sentinel-verre .sv-topnav button,#sentinel-verre .sv-pills button{font-size:11.5px;padding:0 6px}
+#sentinel-verre .sv-topnav button:nth-child(4){flex:1.12}
+#sentinel-verre .sv-gauge{width:64px;height:64px}
+#sentinel-verre .sv-hero{gap:8px;margin:11px 5px 15px}
+#sentinel-verre .sv-hero .sv-title{font-size:26px}
+#sentinel-verre .sv-pills{flex-grow:1;flex-wrap:nowrap}
+#sentinel-verre .sv-pills button{flex:auto}
+#sentinel-verre .sv-tools>.sv-shortcut{display:none}
+#sentinel-verre .sv-monitor{padding:13px;min-height:0}
+#sentinel-verre .sv-plot{height:125px}
+#sentinel-verre .sv-side{grid-template-columns:minmax(0,1fr)}
+#sentinel-verre .sv-aside{min-height:0;gap:13px;padding:14px}
+#sentinel-verre .sv-aside .sv-row{gap:10px}
+#sentinel-verre .sv-storage{height:14px;gap:3px}
+#sentinel-verre .sv-monhead .sv-icon{display:none}
+#sentinel-verre .sv-monhead{gap:7px}
+#sentinel-verre .sv-time button{padding:0 6px}
+#sentinel-verre .sv-foot .sv-value{font-size:21px}
+#sentinel-verre .sv-matrix{grid-template-columns:minmax(0,1fr) repeat(3,43px);gap:5px}
+#sentinel-verre .sv-rail{gap:7px}
+#sentinel-verre .sv-logrow .sv-icon{display:none}
+#sentinel-verre .sv-logrow{grid-template-columns:0 1fr auto auto;gap:4px 6px}
+#sentinel-verre .sv-logtext .sv-label{font-size:13px}
+#sentinel-verre .sv-preset{min-height:134px;padding:12px}
+#sentinel-verre .sv-preset .sv-label{font-size:16px}
+#sentinel-verre .sv-box{padding:15px}
+}
+@container sentinel (max-width:360px){
+#sentinel-verre .sv-topnav button,#sentinel-verre .sv-pills button{font-size:11px;padding:0 4px}
+#sentinel-verre .sv-head{padding:0}
+#sentinel-verre .sv-hero .sv-title{font-size:24px}
+#sentinel-verre .sv-time{margin-left:auto}
+#sentinel-verre .sv-pills{gap:3px}
+#sentinel-verre .sv-monhead .sv-icon{display:inline-flex}
+#sentinel-verre .sv-monhead .sv-row{width:100%}
+#sentinel-verre .sv-foot .sv-value{font-size:19px}
+#sentinel-verre .sv-log{padding:5px}
+}
+#sentinel-verre .sv-sheet.sv-settings{background:#100c091f;backdrop-filter:none}
+#sentinel-verre .sv-box{max-width:100%;min-width:0}
+#sentinel-verre .sv-gauge:hover .sv-arc{filter:drop-shadow(0 0 5px #ffecc451)}
+#sentinel-verre .sv-aside .sv-row>div{min-width:0}
+#sentinel-verre .sv-head .sv-profile{background-color:#373331}
+#sentinel-verre .sv-home .sv-rail button:first-child{background-color:#f6eed9;color:#252220}
+#sentinel-verre .sv-rail:has([aria-expanded=true]) button:first-child[aria-expanded=false]{background-color:transparent;color:#e8e2d9}
+#sentinel-verre .sv-rail button:first-child:hover{background-color:#fff8e9;color:#252220}
+@container sentinel (max-width:480px){
+#sentinel-verre .sv-stage{background-color:#33302c}
+#sentinel-verre .sv-profiles .sv-profile-name{font-size:26px}
+#sentinel-verre .sv-logtime{grid-column:2/4}
+#sentinel-verre .sv-aside .sv-space{gap:6px}
+}
+</style>
+</head>
+<body>
+<main>
+<noscript>Activer JavaScript pour essayer cette maquette locale. Aucun réglage du PC ne sera modifié.</noscript>
+<!-- Lucide v1.8.0, pictogrammes inclus pour la consultation hors ligne.
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0"><defs>
+<g id="sv-i-heart-pulse"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></g>
+<g id="sv-i-cpu"><path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/></g>
+<g id="sv-i-hard-drive"><path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/></g>
+<g id="sv-i-shield-check"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></g>
+<g id="sv-i-sliders-horizontal"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></g>
+<g id="sv-i-memory-stick"><path d="M12 12v-2"/><path d="M12 18v-2"/><path d="M16 12v-2"/><path d="M16 18v-2"/><path d="M2 11h1.5"/><path d="M20 18v-2"/><path d="M20.5 11H22"/><path d="M4 18v-2"/><path d="M8 12v-2"/><path d="M8 18v-2"/><rect x="2" y="6" width="20" height="10" rx="2"/></g>
+<g id="sv-i-monitor"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></g>
+<g id="sv-i-arrow-up-right"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></g>
+<g id="sv-i-gauge"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></g>
+<g id="sv-i-trending-up"><path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/></g>
+<g id="sv-i-chart-no-axes-column"><path d="M5 21v-6"/><path d="M12 21V3"/><path d="M19 21V9"/></g>
+<g id="sv-i-calendar-days"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></g>
+<g id="sv-i-history"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></g>
+<g id="sv-i-scale"><path d="M12 3v18"/><path d="m19 8 3 8a5 5 0 0 1-6 0zV7"/><path d="M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1"/><path d="m5 8 3 8a5 5 0 0 1-6 0zV7"/><path d="M7 21h10"/></g>
+<g id="sv-i-gamepad-2"><line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></g>
+<g id="sv-i-leaf"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></g>
+<g id="sv-i-moon"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></g>
+<g id="sv-i-check"><path d="M20 6 9 17l-5-5"/></g>
+<g id="sv-i-play"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></g>
+<g id="sv-i-layout-dashboard"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></g>
+<g id="sv-i-chevron-right"><path d="m9 18 6-6-6-6"/></g>
+<g id="sv-i-x"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></g>
+</defs></svg>
+<div id="sentinel-verre" lang="fr">
+
+<div class="sv-stage">
+  <div class="sv-light" aria-hidden="true"></div>
+  <nav class="sv-rail" aria-label="Raccourcis de Sentinel">
+    <button type="button" data-open="health" aria-label="Santé du PC" aria-expanded="false" title="Santé du PC"><svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#sv-i-heart-pulse"/></svg></button>
+    <button type="button" data-open="hardware" aria-label="Matériel" aria-expanded="false" title="Matériel"><svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#sv-i-cpu"/></svg></button>
+    <button type="button" data-open="drive" aria-label="Stockage" aria-expanded="false" title="Stockage"><svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#sv-i-hard-drive"/></svg></button>
+    <button type="button" data-open="security" aria-label="Sécurité" aria-expanded="false" title="Sécurité"><svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#sv-i-shield-check"/></svg></button>
+    <button type="button" data-open="settings" aria-label="Apparence" aria-expanded="false" title="Apparence"><svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#sv-i-sliders-horizontal"/></svg></button>
+  </nav>
+  <div class="sv-shell">
+    <div class="sv-main">
+      <header class="sv-head">
+        <div class="sv-brand"><svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#sv-i-shield-check"/></svg>Sentinel</div>
+        <nav class="sv-topnav" aria-label="Navigation principale">
+          <button type="button" data-view="home" aria-pressed="true">Accueil</button>
+          <button type="button" data-view="bench" aria-pressed="false">Benchmark</button>
+          <button type="button" data-view="profiles" aria-pressed="false">Profils</button>
+          <button type="button" data-view="history" aria-pressed="false">Historique</button>
+        </nav>
+        <div class="sv-user"><div class="sv-profile"><span class="sv-avatar">PC</span><div class="sv-usercopy">PC démo<div class="sv-small">Windows 11</div></div></div></div>
+      </header>
+      <div class="sv-content" aria-live="polite"></div>
+    </div>
+    <div class="sv-sheet" hidden><div class="sv-box" role="dialog" aria-labelledby="sv-boxhead" aria-modal="true"></div></div>
+  </div>
+</div>
+<footer class="sv-demo"><span>Sentinel v7 · Maquette avec données fictives</span><button type="button" data-open="settings" aria-label="Apparence de la maquette"><svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#sv-i-sliders-horizontal"/></svg><span class="sv-description">Verre fumé</span></button></footer>
+<script>
+(()=>{
+// Toutes les données restent en mémoire et sont réinitialisées à la fermeture.
+const root=document.getElementById("sentinel-verre");
+const one=s=>root.querySelector(s), all=s=>Array.from(root.querySelectorAll(s));
+const target=one(".sv-content"), sheet=one(".sv-sheet"), box=one(".sv-box");
+const icon = name => '<svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#sv-i-'+name+'"/></svg>';
+const data=[
+  {tag:"Processeur",name:"Processeur de démo",sub:"Charge du processeur",ic:"cpu",v:18,low:6,high:75,foot:[["Fréquence","4,82","GHz"],["Cœurs","8",""],["Threads","16",""]]},
+  {tag:"Mémoire",name:"Mémoire DDR5",sub:"Mémoire physique",ic:"memory-stick",v:42,low:32,high:51,foot:[["Utilisée","13,4","Go"],["Disponible","18,6","Go"],["Total","32","Go"]]},
+  {tag:"GPU",name:"Carte graphique",sub:"Charge du GPU",ic:"monitor",v:12,low:3,high:61,foot:[["VRAM","2,1","Go"],["Capacité","12","Go"],["Charge","12","%"]]},
+  {tag:"Disque",name:"SSD NVMe · C:",sub:"Temps d’activité",ic:"hard-drive",v:6,low:1,high:85,foot:[["Lecture","8,2","Mo/s"],["Écriture","1,4","Mo/s"],["Libre","642","Go"]]}
+];
+let view="home",metric=0,period=0,pair=0,preset=0,applied=0,filter=0,plain=false,origin=null;
+const heading=(ic,name,sub)=>'<div class="sv-row"><span class="sv-icon">'+icon(ic)+'</span><div><div class="sv-label">'+name+'</div><div class="sv-small">'+sub+'</div></div></div>';
+const round=(kind,key,label,ic="arrow-up-right")=>'<button type="button" class="sv-round" data-'+kind+'="'+key+'" aria-label="'+label+'">'+icon(ic)+'</button>';
+const number=(n,u)=>'<span class="sv-value">'+n+(u?'<span class="sv-unit">'+u+'</span>':'')+'</span>';
+const stat=(label,n,u)=>'<div class="sv-stat"><span class="sv-muted">'+label+'</span>'+number(n,u)+'</div>';
+const choices=(key,values,selected,name,style="sv-pills")=>'<div class="'+style+'" role="group" aria-label="'+name+'">'+values.map((v,i)=>'<button type="button" data-'+key+'="'+i+'" aria-pressed="'+(selected===i)+'">'+v+'</button>').join("")+'</div>';
+const shortcut=(v,name,ic)=>'<button type="button" data-view="'+v+'" class="sv-shortcut" aria-label="'+name+'"><span>'+name+'</span><span class="sv-round">'+icon(ic)+'</span></button>';
+const details=items=>'<div>'+items.map(([a,b])=>'<div class="sv-detail"><span>'+a+'</span><span>'+b+'</span></div>').join("")+'</div>';
+const gauge='<button type="button" data-open="health" class="sv-gauge" aria-label="Indice de santé, 94 sur 100. Voir le détail"><svg class="sv-arc" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" pathLength="100" fill="none" stroke="#ffffff22" stroke-width="8" stroke-dasharray="80 20" stroke-linecap="round"/><circle cx="50" cy="50" r="44" pathLength="100" fill="none" stroke="currentColor" stroke-width="8" stroke-dasharray="75.2 24.8" stroke-linecap="round"/></svg><strong>94</strong><span class="sv-small">Santé</span></button>';
+function monitor(){
+  const d=data[metric];
+  return '<div class="sv-space sv-monhead">'+heading(d.ic,d.sub,d.name)+choices("period",["1 min","5 min","15 min"],period,"Période","sv-time")+'</div><div class="sv-plot"></div><div class="sv-foot">'+d.foot.map(a=>stat(...a)).join("")+'</div>';
+}
+function home(){
+  return '<div class="sv-hero"><h2 class="sv-title">Vue <br>d’ensemble</h2>'+gauge+'<div class="sv-scores">'+stat("Processeur","18","%")+stat("Mémoire","42","%")+stat("GPU","12","%")+'</div></div>'+
+  '<div class="sv-space sv-tools">'+choices("metric",data.map(d=>d.tag),metric,"Ressource surveillée")+shortcut("profiles","Profil "+presets[applied].name.toLowerCase(),"sliders-horizontal")+'</div>'+
+  '<div class="sv-grid"><section class="sv-tile sv-monitor">'+monitor()+'</section><div class="sv-side">'+
+    '<section class="sv-tile sv-aside"><div class="sv-space">'+heading("hard-drive","Stockage","SSD NVMe · C:")+round("open","drive","Détails du stockage")+'</div><div><div class="sv-diskline"><b>642</b><span>Go</span><span class="sv-muted">libres sur 1 To</span></div><div role="img" aria-label="36 % utilisés" class="sv-storage">'+Array.from({length:28},(_,i)=>'<span class="'+(i<10?'sv-full':'')+'"></span>').join("")+'</div></div></section>'+
+    '<section class="sv-tile sv-aside sv-ivory"><div class="sv-space">'+heading("gauge","Benchmark","WinSAT formal")+round("view","bench","Voir les scores WinSAT")+'</div><div class="sv-space">'+number("8,4","/ 9,9")+'<span class="sv-gain">'+icon("trending-up")+'+0,3 pt</span></div></section>'+
+  '</div></div>';
+}
+const pairs=[
+  {day:"30 déc.",hour:"16:42",old:"8,1",now:"8,4",diff:"+0,3",rows:[["Processeur","9,5","9,5","0,0"],["Mémoire","9,2","9,3","+0,1"],["Graphiques","8,9","8,9","0,0"],["Disque","8,1","8,4","+0,3"]]},
+  {day:"22 déc.",hour:"18:05",old:"8,0",now:"8,1",diff:"+0,1",rows:[["Processeur","9,5","9,5","0,0"],["Mémoire","9,2","9,2","0,0"],["Graphiques","8,9","8,9","0,0"],["Disque","8,0","8,1","+0,1"]]}
+];
+function bench(){
+  const p=pairs[pair];
+  return '<div class="sv-hero"><div class="sv-kicker"><h2 class="sv-title">Benchmark</h2><span class="sv-muted">WinSAT formal</span></div><div class="sv-scores">'+stat("Avant",p.old,"")+stat("Après",p.now,"")+stat("Écart",p.diff,"pt")+'</div></div>'+
+  '<div class="sv-space sv-tools">'+choices("pair",pairs.map(p=>p.day),pair,"Session avant et après optimisation")+shortcut("history","Historique","history")+'</div>'+
+  '<div class="sv-grid"><section class="sv-tile sv-bench">'+heading("chart-no-axes-column","Avant et après optimisation","Indices par composant · sur 9,9")+'<div role="table" aria-label="Comparaison des indices WinSAT">'+[["Composant","Avant","Après","Écart"],...p.rows].map((r,i)=>'<div role="row" class="sv-matrix">'+r.map((v,j)=>'<span role="'+(i===0?"columnheader":j?"cell":"rowheader")+'">'+v+'</span>').join("")+'</div>').join("")+'</div></section>'+
+  '<div class="sv-side"><section class="sv-tile sv-aside">'+heading("calendar-days","Session du "+p.day,"Mesures sur le même PC")+'<div class="sv-last"><div class="sv-label">Windows 11</div><div class="sv-muted">Sur secteur · '+p.hour+'</div></div></section>'+
+  '<section class="sv-tile sv-aside sv-ivory"><div class="sv-space">'+heading("gauge","Indice global","Après optimisation")+round("open","score","Détail de l’indice global")+'</div><div class="sv-space">'+number(p.now,"/ 9,9")+'<span class="sv-gain">'+icon("trending-up")+p.diff+' pt</span></div></section></div></div>';
+}
+const presets=[
+  {name:"Équilibré",ic:"scale",desc:"Usage quotidien",rows:[["Alimentation","Équilibrée"],["Interface","D’origine"],["Capture Xbox","D’origine"]]},
+  {name:"Jeu",ic:"gamepad-2",desc:"Priorité au jeu",rows:[["Alimentation","Si compatible"],["Mode Jeu","Activé"],["Capture Xbox","Désactivée"]]},
+  {name:"Autonomie",ic:"leaf",desc:"Consommation réduite",rows:[["Alimentation","Économie"],["Transparence","Désactivée"],["Capture Xbox","Désactivée"]]},
+  {name:"Bureau léger",ic:"moon",desc:"Moins d’effets visuels",rows:[["Alimentation","Équilibrée"],["Transparence","Désactivée"],["Capture manuelle","D’origine"]]}
+];
+function profiles(){
+  const p=presets[preset];
+  return '<div class="sv-hero"><div class="sv-kicker"><h2 class="sv-title">Profils</h2><span class="sv-muted">Réglages de session</span></div><div class="sv-scores">'+stat("Profil actif",presets[applied].name,"")+stat("Profils","4","")+'</div></div>'+
+  '<div class="sv-space sv-tools"><span class="sv-muted">Configuration du PC</span>'+shortcut("bench","Benchmark","gauge")+'</div>'+
+  '<div class="sv-profiles"><section class="sv-tile sv-ivory"><div class="sv-space"><span class="sv-icon">'+icon(p.ic)+'</span><span class="sv-small">'+(applied===preset?"Profil actif":"Aperçu")+'</span></div><div class="sv-profile-name">'+p.name+'</div>'+details(p.rows)+
+  (applied===preset?'<button type="button" class="sv-dark-action" data-view="home">'+icon("layout-dashboard")+'Voir l’accueil</button>':'<button type="button" class="sv-dark-action" data-apply="yes">'+icon("play")+'Simuler ce profil</button>')+
+  '</section><div class="sv-presets">'+presets.map((x,i)=>'<button type="button" class="sv-tile sv-preset" data-preset="'+i+'" aria-pressed="'+(preset===i)+'"><span class="sv-space"><span class="sv-icon">'+icon(x.ic)+'</span>'+(i===applied?'<span class="sv-check" aria-label="Actif">'+icon("check")+'</span>':'')+'</span><span><span class="sv-label" style="display:block">'+x.name+'</span><span class="sv-small">'+x.desc+'</span></span></button>').join("")+'</div></div>';
+}
+const logitems=[
+  [1,"30 déc. · 16:42","gauge","WinSAT formal","Après optimisation","8,4","pair","0"],
+  [1,"30 déc. · 16:18","gauge","WinSAT formal","Avant optimisation","8,1","pair","0"],
+  [2,"30 déc. · 16:10","heart-pulse","Bilan de santé","Quatre catégories vérifiées","94 / 100","open","health"],
+  [1,"22 déc. · 18:05","gauge","WinSAT formal","Après optimisation","8,1","pair","1"],
+  [1,"22 déc. · 17:32","gauge","WinSAT formal","Avant optimisation","8,0","pair","1"]
+];
+function historyPage(){
+  return '<div class="sv-hero"><div class="sv-kicker"><h2 class="sv-title">Historique</h2><span class="sv-muted">Décembre 2026</span></div><div class="sv-scores">'+stat("Mesures WinSAT","4","")+stat("Comparaisons","2","")+stat("Bilan","1","")+'</div></div>'+
+  '<div class="sv-space sv-tools">'+choices("filter",["Tout","Benchmark","Santé"],filter,"Filtrer l’historique")+'</div><section class="sv-tile sv-log">'+logitems.filter(r=>!filter||filter===r[0]).map(r=>'<div class="sv-row sv-logrow"><span class="sv-icon">'+icon(r[2])+'</span><span class="sv-logtime">'+r[1]+'</span><div class="sv-logtext"><div class="sv-label">'+r[3]+'</div><div class="sv-small">'+r[4]+'</div></div><span class="sv-logvalue">'+r[5]+'</span>'+round(r[6],r[7],"Ouvrir "+r[3]+" du "+r[1],"chevron-right")+'</div>').join("")+'</section>';
+}
+let lastWave=null,animation,resize;
+// Courbe de démonstration déterministe, sans collecte sur le poste.
+function graph(animate=false){
+  const plot=one(".sv-plot"); if(!plot)return;
+  const d=data[metric],duration=[60,300,900][period],w=plot.clientWidth,h=plot.clientHeight;
+  if(!w||!h)return;
+  const l=2,r=w-6,top=11,b=h-23,steps=62;
+  const samples=Array.from({length:steps+1},(_,i)=>{
+    const t=i/steps,u=t*(1+.11*period)+metric*.08+period*.12;
+    const hill=(m,s)=>Math.exp(-((u-m)**2)/(2*s*s));
+    const ripple=.055*Math.sin(u*48)+.043*Math.sin(u*106)+.055*Math.cos(u*28)+.027*Math.cos(u*185);
+    const wave=.13+hill(.17,.032)*.27+hill(.327,.028)*.47+hill(.56,.036)*.72+hill(.62,.013)*.38+hill(.79,.023)*.39+hill(1.02,.054)*.19+hill(1.33,.034)*.5+ripple;
+    const value=d.low+(d.high-d.low)*Math.min(.99,Math.max(0,wave));
+    return t<=.94?value:value+(d.v-value)*(t-.94)/.06;
+  });
+  const x=i=>l+(r-l)*i/steps,y=n=>b-(b-top)*n/100;
+  const tick=s=>s===0?"Maintenant":"−"+(s%60===0?s/60+" min":s>60?Math.floor(s/60)+" min "+s%60+" s":s+" s");
+  const ticks=w<350?[0,.5,1]:[0,.25,.5,.75,1];
+  plot.innerHTML='<svg class="sv-wave" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+d.sub+' sur '+duration/60+' min. Dernière valeur '+d.v+' %. Pic '+Math.round(Math.max(...samples))+' %."><defs><linearGradient id="sv-fade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f8eaca" stop-opacity=".32"/><stop offset="1" stop-color="#e6d7b6" stop-opacity=".015"/></linearGradient></defs>'+
+  [100,50,0].map(n=>'<line x1="'+l+'" x2="'+r+'" y1="'+y(n)+'" y2="'+y(n)+'" stroke="#ffffff21" stroke-width="1"/>').join("")+
+  '<path class="sv-fill" fill="url(#sv-fade)"/><path class="sv-line" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'+
+  '<g class="sv-end"><circle r="7" fill="#f3eacc33"/><circle r="3.3" fill="currentColor"/></g>'+
+  '<g font-size="11" fill="#d2ccc4"><text x="1" y="9">100 %</text>'+ticks.map(t=>'<text x="'+x(t*steps)+'" y="'+(h-2)+'" text-anchor="'+(t===0?"start":t===1?"end":"middle")+'">'+tick((1-t)*duration)+'</text>').join("")+'</g></svg>';
+  const fill=one(".sv-fill"),line=one(".sv-line"),end=one(".sv-end");
+  const draw=values=>{
+    let path="M"+l+" "+y(values[0]);
+    for(let i=1;i<values.length;i++){
+      const prev=y(values[i-1]),here=y(values[i]),c=(x(i-1)+x(i))/2;
+      path+=" C"+c+" "+prev+" "+c+" "+here+" "+x(i)+" "+here;
+    }
+    line.setAttribute("d",path);
+    fill.setAttribute("d",path+" V"+b+" H"+l+" Z");
+    end.setAttribute("transform","translate("+r+" "+y(values[steps])+")");
+    lastWave=values;
+  };
+  cancelAnimationFrame(animation);
+  if(animate&&lastWave&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+    const from=lastWave,start=performance.now();
+    const step=time=>{
+      const t=1-(1-Math.max(0,Math.min(1,(time-start)/340)))**3;
+      draw(samples.map((v,i)=>from[i]+t*(v-from[i])));
+      if(t<1)animation=requestAnimationFrame(step);
+    };
+    animation=requestAnimationFrame(step);
+  }else draw(samples);
+}
+function focusItem(selector){const el=one(selector);if(el)el.focus()}
+function render(animate=true){
+  cancelAnimationFrame(animation);
+  one(".sv-stage").classList.toggle("sv-home",view==="home");
+  if(resize)resize.disconnect();
+  all(".sv-topnav button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.view===view));
+  target.innerHTML='<div class="'+(animate?'sv-page':'sv-same')+'">'+({home,bench,profiles,history:historyPage}[view])()+'</div>';
+
+  if(view==="home"){
+    const plot=one(".sv-plot");graph();
+    let w=plot.clientWidth,h=plot.clientHeight;
+    resize=new ResizeObserver(()=>{if(w!==plot.clientWidth||h!==plot.clientHeight){w=plot.clientWidth;h=plot.clientHeight;graph()}});
+    resize.observe(plot);
+  }
+}
+function changeGraph(){
+  all("[data-metric]").forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.metric)===metric));
+  all("[data-period]").forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.period)===period));
+  const d=data[metric];one(".sv-monhead .sv-row").outerHTML=heading(d.ic,d.sub,d.name);
+  one(".sv-foot").innerHTML=d.foot.map(a=>stat(...a)).join("");graph(true);
+}
+function reflectAppearance(){
+  const reduced = applied === 2 || applied === 3;
+  one(".sv-stage").classList.toggle("sv-plain",plain || reduced);
+  one(".sv-description").textContent = reduced ? "Mode opaque du profil simulé" : plain ? "Mode opaque" : "Verre fumé";
+}
+function showPanel(key,trigger){
+  const panels={
+    health:["Santé du PC",[["Indice Sentinel","94 / 100"],["Sécurité","100 / 100"],["Fiabilité","92 / 100"],["Stockage","90 / 100"],["Performances","90 / 100"]]],
+    hardware:["Matériel",[["Processeur","Processeur de démo"],["Cœurs / threads","8 / 16"],["Mémoire","32 Go DDR5"],["Mémoire vidéo","12 Go"],["Stockage","SSD NVMe · 1 To"]]],
+    drive:["Stockage",[["Volume Windows","C:"],["Capacité","1 To"],["Espace utilisé","358 Go"],["Espace libre","642 Go"]]],
+    security:["Sécurité",[["Antivirus","Actif"],["Pare-feu","Actif"],["Protection en temps réel","Active"],["Dernier bilan","30 déc. · 16:10"]]],
+    score:["Indice WinSAT",[["Avant",pairs[pair].old+" / 9,9"],["Après",pairs[pair].now+" / 9,9"],["Indice le plus bas","Disque"],["Écart",pairs[pair].diff+" pt"]]],
+    settings:["Apparence",[]]
+  };
+  const p=panels[key];if(!p)return;
+  origin=trigger;
+  sheet.classList.toggle("sv-from-bottom",Boolean(trigger.closest(".sv-rail,.sv-side,.sv-log,.sv-demo")));
+  sheet.classList.toggle("sv-settings",key==="settings");
+  all(".sv-rail button").forEach(b=>b.setAttribute("aria-expanded",b.dataset.open===key));
+  box.innerHTML='<div class="sv-space"><div class="sv-label" id="sv-boxhead">'+p[0]+'</div>'+round("close","yes","Fermer","x")+'</div>'+(key==="settings"?choices("look",["Verre fumé","Opaque"],+plain,"Apparence","sv-pills sv-drawer-option")+(applied>1?'<div class="sv-muted">Le profil simulé impose un fond opaque. Revenir au profil Équilibré pour retrouver le rendu choisi.</div>':""):details(p[1]));
+  sheet.hidden=false;one(".sv-demo").inert=true;one(".sv-main").inert=true;one(".sv-rail").inert=true;focusItem("[data-close]");
+}
+function closePanel(){
+  sheet.hidden=true;one(".sv-demo").inert=false;one(".sv-main").inert=false;one(".sv-rail").inert=false;
+  all(".sv-rail button").forEach(b=>b.setAttribute("aria-expanded","false"));
+  if(origin&&origin.isConnected)origin.focus();
+}
+root.addEventListener("keydown",event=>{if(event.key==="Escape"&&!sheet.hidden)closePanel()});
+root.addEventListener("click",event=>{
+  if(event.target===sheet){closePanel();return}
+  const b=event.target.closest("button");if(!b)return;
+  const d=b.dataset;
+  if(d.close){closePanel();return}
+  if(d.open){showPanel(d.open,b);return}
+  if(d.look!==undefined){plain=Boolean(+d.look);reflectAppearance();closePanel();return}
+  if(d.view){if(d.view==="bench"&&view==="home")pair=0;if(d.view==="history")filter=0;view=d.view;render();focusItem('.sv-topnav [data-view="'+view+'"]');return}
+  if(d.metric!==undefined){metric=+d.metric;changeGraph();return}
+  if(d.period!==undefined){period=+d.period;changeGraph();return}
+  if(d.pair!==undefined){const moving=view!=="bench";view="bench";pair=+d.pair;render(moving);focusItem('[data-pair="'+pair+'"]');return}
+  if(d.preset!==undefined){preset=+d.preset;render(false);focusItem('[data-preset="'+preset+'"]');return}
+  if(d.apply){applied=preset;reflectAppearance();render(false);focusItem('[data-preset="'+preset+'"]');return}
+  if(d.filter!==undefined){filter=+d.filter;render(false);focusItem('[data-filter="'+filter+'"]')}
+});
+render();
+})();
+</script>
+</div>
+</main>
+</body>
+</html>

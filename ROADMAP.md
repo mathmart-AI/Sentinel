@@ -6,6 +6,8 @@
 
 **Guides des versions 5.8 à 6.2** · [Stockage](docs/stockage.md) · [Nettoyage](docs/nettoyage.md) · [Applications](docs/applications.md) · [Moniteur](docs/moniteur.md) · [Jeux](docs/session-jeu.md) · [Vérifications sur PC](docs/validation-windows.md)
 
+**À venir en v7** · [Thème Verre fumé](#v7--thème-verre-fumé) · [Maquette et intégration dans Iced](docs/verre-fume.md)
+
 ## Calendrier initial
 
 Les dates sont des fenêtres de travail indicatives, en heure suisse. Elles comprennent conception, développement et validation. Une version n’est publiée qu’après validation. Les correctifs urgents de la stable passent avant ce calendrier.
@@ -121,6 +123,20 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 - **Lecture des scores.** Garder l’indice de santé de Sentinel séparé. Sur Windows 10 et 11, exclure des comparaisons [le score 3D de WinSAT](https://learn.microsoft.com/fr-fr/windows/win32/winsat/win32-winsat), qui ne mesure plus les performances en jeu. Pour les FPS et les temps d’image, renvoyer au [comparatif PresentMon](docs/temps-image.md).
 
 **Recette sur Windows 10 et 11 x64.** Vérifier la reprise après redémarrage, une hausse, une baisse et un changement de disque. Si WinSAT manque, si l’élévation est refusée ou si Windows renvoie un ancien bilan, conserver A sans créer de faux résultat B.
+
+## v7 · Thème Verre fumé
+
+**[Ticket de suivi #35](https://github.com/mathmart-AI/Sentinel/issues/35) · Cible v7, date à définir.** Proposer un quatrième choix dans **Apparence**. L’utilisateur peut passer du thème actuel à Verre fumé pendant un diagnostic, retrouver sa sélection à la relance et revenir à Système, Clair ou Sombre à tout moment.
+
+![Maquette de l’accueil Verre fumé avec indice de santé, courbe du processeur, stockage et indice WinSAT fictifs](docs/images/7.0/verre-fume.svg)
+
+[Télécharger la maquette interactive](https://github.com/mathmart-AI/Sentinel/raw/refs/heads/main/docs/verre-fume.html) · [Source HTML](docs/verre-fume.html) · [Plan d’intégration et recette Windows](docs/verre-fume.md)
+
+- **Interface.** Reprendre les surfaces graphite, les accents ivoire, les raccourcis et les cartes adaptatives. Garder les libellés, les alertes et les confirmations lisibles dans les deux éditions.
+- **Intégration.** Simuler le verre avec les composants Rust et Iced. Prévoir un fond opaque et des transitions réduites selon les préférences Windows. Conserver les réglages système et les opérations en cours.
+- **Recette.** Vérifier au clavier la fenêtre minimale, la mise à l’échelle, les contrastes et la consommation au repos sur Windows 10 et 11 x64. Tester aussi la migration des préférences et le retour aux trois thèmes actuels.
+
+La maquette fonctionne hors ligne avec des données fictives. Son écran [Benchmark](https://github.com/mathmart-AI/Sentinel/issues/33) illustre la comparaison avant et après optimisation. Ce chantier garde son calendrier propre.
 
 ## Règles communes de livraison
 

@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1150" height="732" viewBox="0 0 1150 732" role="img" aria-labelledby="titre info">
+<title id="titre">Sentinel v7 · Verre fumé</title>
+<desc id="info">Maquette de l’accueil sur fond graphite. Indice de santé à 94 sur 100, charge du processeur, stockage et comparaison WinSAT. Toutes les valeurs sont fictives.</desc>
+<!-- Pictogrammes Lucide v1.8.0
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<defs>
+<linearGradient id="room" x2="100%" y2="4%"><stop offset="0%" stop-color="#171614"/><stop offset="20%" stop-color="#1e1b19"/><stop offset="40%" stop-color="#8e8072"/><stop offset="60%" stop-color="#605a52"/><stop offset="80%" stop-color="#cdc8c0"/><stop offset="100%" stop-color="#eeeae1"/></linearGradient>
+<linearGradient id="ceiling" x2="100%" y2="40%"><stop offset="0%" stop-color="#393430"/><stop offset="50%" stop-color="#92877c"/><stop offset="100%" stop-color="#dcd7d0"/></linearGradient>
+<linearGradient id="shell" x2="93%" y2="67%"><stop offset="0%" stop-color="#474440"/><stop offset="25%" stop-color="#34312f"/><stop offset="50%" stop-color="#292623"/><stop offset="75%" stop-color="#494540"/><stop offset="100%" stop-color="#262421"/></linearGradient>
+<linearGradient id="pane" x2="95%" y2="20%"><stop offset="0%" stop-color="#403d39"/><stop offset="33.333333333333336%" stop-color="#4b4641"/><stop offset="66.66666666666667%" stop-color="#3b3835"/><stop offset="100%" stop-color="#403d39"/></linearGradient>
+<linearGradient id="disk" x2="100%" y2="40%"><stop offset="0%" stop-color="#48433f"/><stop offset="50%" stop-color="#57524c"/><stop offset="100%" stop-color="#433f3c"/></linearGradient>
+<linearGradient id="cream" x2="100%" y2="40%"><stop offset="0%" stop-color="#faf2dd"/><stop offset="100%" stop-color="#f3ebd6"/></linearGradient>
+<linearGradient id="waveFill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f8eaca" stop-opacity=".37"/><stop offset="1" stop-color="#e6d7b6" stop-opacity=".015"/></linearGradient>
+<filter id="blur" x="-20%" y="-30%" width="140%" height="160%"><feGaussianBlur stdDeviation="9"/></filter>
+<filter id="shadow" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="18"/></filter>
+<clipPath id="window"><rect width="1150" height="732" rx="26"/></clipPath>
+</defs>
+<g clip-path="url(#window)" font-family="DM Sans, Segoe UI, Arial, sans-serif">
+<rect x="0" y="0" width="1150" height="732" rx="0" fill="url(#room)" stroke="none" stroke-opacity="0.25"/>
+<g filter="url(#blur)">
+<path fill="url(#ceiling)" d="M-25 -25 H1135 L720 235 L264 187 L123 31 L-25 23Z"/>
+<path fill="#ffffff" opacity=".17" d="M685 0 H822 L645 230H500Z"/>
+<path fill="#171513" opacity=".8" d="M1088 5L855 170L851 154L1074 0Z M1099 8H1113V621H1099Z M1063 514L1180 562V596L1063 548Z M-20 441H360V682H-20Z"/>
+<path fill="#252220" d="M-20 610L980 495L1180 580V780H-20Z"/>
+<path fill="#a69e96" opacity=".8" d="M265 752L518 581H833L645 755Z M707 751L933 563L972 598L858 754Z M954 734L1014 598L1180 650V756Z"/>
+</g>
+<g filter="url(#shadow)" opacity=".74"><rect x="107" y="80" width="993" height="599" rx="33" fill="#0a0908" stroke="none" stroke-opacity="0.25"/></g>
+<rect x="105" y="65" width="988" height="595" rx="31" fill="url(#shell)" stroke="#fffaf2" stroke-opacity="0.44"/>
+<rect x="35" y="244" width="51" height="242" rx="25" fill="#2b2826" stroke="#fffaf2" stroke-opacity="0.18"/>
+<circle cx="60.5" cy="271" r="19" fill="#f6eed9" stroke="none" stroke-opacity="0.3"/>
+<g transform="translate(51 261.5) scale(0.7917)" stroke="#252220" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></g>
+<g transform="translate(51 306.5) scale(0.7917)" stroke="#fffaf2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/></g>
+<g transform="translate(51 351.5) scale(0.7917)" stroke="#fffaf2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/></g>
+<g transform="translate(51 396.5) scale(0.7917)" stroke="#fffaf2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></g>
+<g transform="translate(51 449.5) scale(0.7917)" stroke="#fffaf2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></g>
+<path d="M48 432h25" stroke="#fff" opacity=".23"/>
+<g transform="translate(132 90) scale(1.1667)" stroke="#f6eed9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></g>
+<text x="166" y="112" font-size="23" fill="#fffaf2" font-weight="600" text-anchor="start" letter-spacing="-0.8">Sentinel</text>
+<rect x="398" y="83" width="404" height="43" rx="22" fill="#302e2c" stroke="#fffaf2" stroke-opacity="0.34"/>
+<rect x="402" y="87" width="87" height="35" rx="17.5" fill="#f6eed9" stroke="none" stroke-opacity="0.25"/><text x="445.5" y="109.05" font-size="13" fill="#252220" font-weight="500" text-anchor="middle" letter-spacing="0">Accueil</text>
+<rect x="489" y="87" width="116" height="35" rx="17.5" fill="none" stroke="none" stroke-opacity="0.25"/><text x="547" y="109.05" font-size="13" fill="#fffaf2" font-weight="500" text-anchor="middle" letter-spacing="0">Benchmark</text>
+<rect x="605" y="87" width="83" height="35" rx="17.5" fill="none" stroke="none" stroke-opacity="0.25"/><text x="646.5" y="109.05" font-size="13" fill="#fffaf2" font-weight="500" text-anchor="middle" letter-spacing="0">Profils</text>
+<rect x="688" y="87" width="108" height="35" rx="17.5" fill="none" stroke="none" stroke-opacity="0.25"/><text x="742" y="109.05" font-size="13" fill="#fffaf2" font-weight="500" text-anchor="middle" letter-spacing="0">Historique</text>
+<rect x="942" y="83" width="124" height="43" rx="22" fill="#383430" stroke="#fffaf2" stroke-opacity="0.25"/>
+<circle cx="963.5" cy="104.5" r="17" fill="#d4c7b1" stroke="none" stroke-opacity="0.3"/>
+<text x="963.5" y="109" font-size="12" fill="#252220" font-weight="600" text-anchor="middle" letter-spacing="0">PC</text>
+<text x="989" y="102" font-size="13" fill="#fffaf2" font-weight="500" text-anchor="start" letter-spacing="0">PC démo</text>
+<text x="989" y="117" font-size="11.5" fill="#d6d0c8" font-weight="400" text-anchor="start" letter-spacing="0">Windows 11</text>
+<text x="131" y="187" font-size="42" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="-1.8">Vue</text>
+<text x="131" y="229" font-size="42" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="-1.8">d’ensemble</text>
+<circle cx="424" cy="197" r="44" transform="rotate(126 424 197)" stroke="#fffaf2" stroke-width="8" opacity="0.18" fill="none" stroke-dasharray="221.17 500" stroke-linecap="round"/>
+<circle cx="424" cy="197" r="44" transform="rotate(126 424 197)" stroke="#f6eed9" stroke-width="8" opacity="1" fill="none" stroke-dasharray="207.90 500" stroke-linecap="round"/>
+<text x="424" y="202" font-size="29" fill="#fffaf2" font-weight="500" text-anchor="middle" letter-spacing="-1.1">94</text>
+<text x="424" y="219" font-size="12" fill="#d6d0c8" font-weight="400" text-anchor="middle" letter-spacing="0">Santé</text>
+<text x="555" y="181" font-size="14" fill="#d6d0c8" font-weight="400" text-anchor="start" letter-spacing="0">Processeur</text><text x="555" y="230" font-size="45" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="-1.7">18</text><text x="600" y="210" font-size="20" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="0">%</text>
+<text x="743" y="181" font-size="14" fill="#d6d0c8" font-weight="400" text-anchor="start" letter-spacing="0">Mémoire</text><text x="743" y="230" font-size="45" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="-1.7">42</text><text x="795" y="210" font-size="20" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="0">%</text>
+<text x="941" y="181" font-size="14" fill="#d6d0c8" font-weight="400" text-anchor="start" letter-spacing="0">GPU</text><text x="941" y="230" font-size="45" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="-1.7">12</text><text x="984" y="210" font-size="20" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="0">%</text>
+<rect x="131" y="266" width="111" height="35" rx="17.5" fill="#f6eed9" stroke="none" stroke-opacity="0.25"/><text x="186.5" y="288.05" font-size="13" fill="#252220" font-weight="500" text-anchor="middle" letter-spacing="0">Processeur</text>
+<rect x="249" y="266" width="96" height="35" rx="17.5" fill="none" stroke="#fffaf2" stroke-opacity="0.25"/><text x="297" y="288.05" font-size="13" fill="#fffaf2" font-weight="500" text-anchor="middle" letter-spacing="0">Mémoire</text>
+<rect x="352" y="266" width="67" height="35" rx="17.5" fill="none" stroke="#fffaf2" stroke-opacity="0.25"/><text x="385.5" y="288.05" font-size="13" fill="#fffaf2" font-weight="500" text-anchor="middle" letter-spacing="0">GPU</text>
+<rect x="426" y="266" width="81" height="35" rx="17.5" fill="none" stroke="#fffaf2" stroke-opacity="0.25"/><text x="466.5" y="288.05" font-size="13" fill="#fffaf2" font-weight="500" text-anchor="middle" letter-spacing="0">Disque</text>
+<text x="1023" y="289" font-size="14" fill="#fffaf2" font-weight="500" text-anchor="end" letter-spacing="0">Profil équilibré</text>
+<circle cx="1050" cy="283.5" r="16" fill="#f6eed9" stroke="none" stroke-opacity="0.3"/>
+<g transform="translate(1041.5 275) scale(0.7083)" stroke="#252220" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></g>
+<rect x="131" y="318" width="613" height="318" rx="23" fill="url(#pane)" stroke="#fffaf2" stroke-opacity="0.14"/>
+<rect x="758" y="318" width="309" height="152" rx="23" fill="url(#disk)" stroke="#fffaf2" stroke-opacity="0.16"/>
+<rect x="758" y="484" width="309" height="152" rx="23" fill="url(#cream)" stroke="none" stroke-opacity="0.25"/>
+<circle cx="172" cy="358" r="19" fill="#f6eed9" stroke="none" stroke-opacity="0.3"/><g transform="translate(162.5 348.5) scale(0.7917)" stroke="#252220" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/></g><text x="203" y="355" font-size="17" fill="#fffaf2" font-weight="600" text-anchor="start" letter-spacing="-0.4">Charge du processeur</text><text x="203" y="373" font-size="13" fill="#d6d0c8" font-weight="400" text-anchor="start" letter-spacing="0">Processeur de démo</text>
+<rect x="548" y="340" width="175" height="35" rx="18" fill="#34302e" stroke="#fffaf2" stroke-opacity="0.21"/>
+<rect x="551" y="343" width="53" height="29" rx="14.5" fill="#575350" stroke="none" stroke-opacity="0.25"/><text x="577.5" y="361.7" font-size="12" fill="#fffaf2" font-weight="500" text-anchor="middle" letter-spacing="0">1 min</text>
+<rect x="605" y="343" width="56" height="29" rx="14.5" fill="none" stroke="none" stroke-opacity="0.25"/><text x="633" y="361.7" font-size="12" fill="#fffaf2" font-weight="500" text-anchor="middle" letter-spacing="0">5 min</text>
+<rect x="662" y="343" width="55" height="29" rx="14.5" fill="none" stroke="none" stroke-opacity="0.25"/><text x="689.5" y="361.7" font-size="12" fill="#fffaf2" font-weight="500" text-anchor="middle" letter-spacing="0">15 min</text>
+<path d="M155 406H717M155 461H717M155 516H717M153 556H723" stroke="#fff" opacity=".15"/>
+<text x="155" y="401" font-size="12" fill="#d6d0c8" font-weight="400" text-anchor="start" letter-spacing="0">100 %</text>
+<path d="M155 493.3 C159.5 493.3 159.5 491.6 164.1 491.6 C168.6 491.6 168.6 491.7 173.1 491.7 C177.7 491.7 177.7 500.4 182.2 500.4 C186.7 500.4 186.7 496.9 191.3 496.9 C195.8 496.9 195.8 503.5 200.3 503.5 C204.9 503.5 204.9 507.2 209.4 507.2 C213.9 507.2 213.9 505.5 218.5 505.5 C223.0 505.5 223.0 491.0 227.5 491.0 C232.0 491.0 232.0 483.5 236.6 483.5 C241.1 483.5 241.1 479.7 245.6 479.7 C250.2 479.7 250.2 475.0 254.7 475.0 C259.2 475.0 259.2 478.0 263.8 478.0 C268.3 478.0 268.3 488.5 272.8 488.5 C277.4 488.5 277.4 499.2 281.9 499.2 C286.4 499.2 286.4 494.2 291.0 494.2 C295.5 494.2 295.5 494.7 300.0 494.7 C304.6 494.7 304.6 490.8 309.1 490.8 C313.6 490.8 313.6 485.3 318.2 485.3 C322.7 485.3 322.7 466.7 327.2 466.7 C331.8 466.7 331.8 468.1 336.3 468.1 C340.8 468.1 340.8 474.4 345.4 474.4 C349.9 474.4 349.9 487.7 354.4 487.7 C359.0 487.7 359.0 490.1 363.5 490.1 C368.0 490.1 368.0 500.0 372.5 500.0 C377.1 500.0 377.1 497.1 381.6 497.1 C386.1 497.1 386.1 492.2 390.7 492.2 C395.2 492.2 395.2 488.2 399.7 488.2 C404.3 488.2 404.3 496.3 408.8 496.3 C413.3 496.3 413.3 497.5 417.9 497.5 C422.4 497.5 422.4 492.5 426.9 492.5 C431.5 492.5 431.5 488.2 436.0 488.2 C440.5 488.2 440.5 478.8 445.1 478.8 C449.6 478.8 449.6 461.5 454.1 461.5 C458.7 461.5 458.7 443.2 463.2 443.2 C467.7 443.2 467.7 447.6 472.3 447.6 C476.8 447.6 476.8 456.2 481.3 456.2 C485.9 456.2 485.9 465.5 490.4 465.5 C494.9 465.5 494.9 455.7 499.5 455.7 C504.0 455.7 504.0 474.9 508.5 474.9 C513.0 474.9 513.0 490.8 517.6 490.8 C522.1 490.8 522.1 492.3 526.6 492.3 C531.2 492.3 531.2 488.0 535.7 488.0 C540.2 488.0 540.2 496.9 544.8 496.9 C549.3 496.9 549.3 494.2 553.8 494.2 C558.4 494.2 558.4 497.8 562.9 497.8 C567.4 497.8 567.4 500.5 572.0 500.5 C576.5 500.5 576.5 499.3 581.0 499.3 C585.6 499.3 585.6 480.5 590.1 480.5 C594.6 480.5 594.6 470.5 599.2 470.5 C603.7 470.5 603.7 478.6 608.2 478.6 C612.8 478.6 612.8 488.6 617.3 488.6 C621.8 488.6 621.8 492.4 626.4 492.4 C630.9 492.4 630.9 495.6 635.4 495.6 C640.0 495.6 640.0 503.8 644.5 503.8 C649.0 503.8 649.0 498.1 653.5 498.1 C658.1 498.1 658.1 494.9 662.6 494.9 C667.1 494.9 667.1 491.3 671.7 491.3 C676.2 491.3 676.2 495.1 680.7 495.1 C685.3 495.1 685.3 487.6 689.8 487.6 C694.3 487.6 694.3 492.1 698.9 492.1 C703.4 492.1 703.4 494.9 707.9 494.9 C712.5 494.9 712.5 496.2 717.0 496.2V516H155Z" fill="url(#waveFill)"/>
+<path d="M155 493.3 C159.5 493.3 159.5 491.6 164.1 491.6 C168.6 491.6 168.6 491.7 173.1 491.7 C177.7 491.7 177.7 500.4 182.2 500.4 C186.7 500.4 186.7 496.9 191.3 496.9 C195.8 496.9 195.8 503.5 200.3 503.5 C204.9 503.5 204.9 507.2 209.4 507.2 C213.9 507.2 213.9 505.5 218.5 505.5 C223.0 505.5 223.0 491.0 227.5 491.0 C232.0 491.0 232.0 483.5 236.6 483.5 C241.1 483.5 241.1 479.7 245.6 479.7 C250.2 479.7 250.2 475.0 254.7 475.0 C259.2 475.0 259.2 478.0 263.8 478.0 C268.3 478.0 268.3 488.5 272.8 488.5 C277.4 488.5 277.4 499.2 281.9 499.2 C286.4 499.2 286.4 494.2 291.0 494.2 C295.5 494.2 295.5 494.7 300.0 494.7 C304.6 494.7 304.6 490.8 309.1 490.8 C313.6 490.8 313.6 485.3 318.2 485.3 C322.7 485.3 322.7 466.7 327.2 466.7 C331.8 466.7 331.8 468.1 336.3 468.1 C340.8 468.1 340.8 474.4 345.4 474.4 C349.9 474.4 349.9 487.7 354.4 487.7 C359.0 487.7 359.0 490.1 363.5 490.1 C368.0 490.1 368.0 500.0 372.5 500.0 C377.1 500.0 377.1 497.1 381.6 497.1 C386.1 497.1 386.1 492.2 390.7 492.2 C395.2 492.2 395.2 488.2 399.7 488.2 C404.3 488.2 404.3 496.3 408.8 496.3 C413.3 496.3 413.3 497.5 417.9 497.5 C422.4 497.5 422.4 492.5 426.9 492.5 C431.5 492.5 431.5 488.2 436.0 488.2 C440.5 488.2 440.5 478.8 445.1 478.8 C449.6 478.8 449.6 461.5 454.1 461.5 C458.7 461.5 458.7 443.2 463.2 443.2 C467.7 443.2 467.7 447.6 472.3 447.6 C476.8 447.6 476.8 456.2 481.3 456.2 C485.9 456.2 485.9 465.5 490.4 465.5 C494.9 465.5 494.9 455.7 499.5 455.7 C504.0 455.7 504.0 474.9 508.5 474.9 C513.0 474.9 513.0 490.8 517.6 490.8 C522.1 490.8 522.1 492.3 526.6 492.3 C531.2 492.3 531.2 488.0 535.7 488.0 C540.2 488.0 540.2 496.9 544.8 496.9 C549.3 496.9 549.3 494.2 553.8 494.2 C558.4 494.2 558.4 497.8 562.9 497.8 C567.4 497.8 567.4 500.5 572.0 500.5 C576.5 500.5 576.5 499.3 581.0 499.3 C585.6 499.3 585.6 480.5 590.1 480.5 C594.6 480.5 594.6 470.5 599.2 470.5 C603.7 470.5 603.7 478.6 608.2 478.6 C612.8 478.6 612.8 488.6 617.3 488.6 C621.8 488.6 621.8 492.4 626.4 492.4 C630.9 492.4 630.9 495.6 635.4 495.6 C640.0 495.6 640.0 503.8 644.5 503.8 C649.0 503.8 649.0 498.1 653.5 498.1 C658.1 498.1 658.1 494.9 662.6 494.9 C667.1 494.9 667.1 491.3 671.7 491.3 C676.2 491.3 676.2 495.1 680.7 495.1 C685.3 495.1 685.3 487.6 689.8 487.6 C694.3 487.6 694.3 492.1 698.9 492.1 C703.4 492.1 703.4 494.9 707.9 494.9 C712.5 494.9 712.5 496.2 717.0 496.2" stroke="#f6eed9" stroke-width="2.4" fill="none"/>
+<circle cx="717" cy="496.2" r="7" opacity=".23" fill="#f6eed9" stroke="none" stroke-opacity="0.3"/>
+<circle cx="717" cy="496.2" r="3.7" fill="#f6eed9" stroke="none" stroke-opacity="0.3"/>
+<text x="155" y="538" font-size="12" fill="#d6d0c8" font-weight="400" text-anchor="start" letter-spacing="0">−1 min</text>
+<text x="295.5" y="538" font-size="12" fill="#d6d0c8" font-weight="400" text-anchor="middle" letter-spacing="0">−45 s</text>
+<text x="436" y="538" font-size="12" fill="#d6d0c8" font-weight="400" text-anchor="middle" letter-spacing="0">−30 s</text>
+<text x="576.5" y="538" font-size="12" fill="#d6d0c8" font-weight="400" text-anchor="middle" letter-spacing="0">−15 s</text>
+<text x="717" y="538" font-size="12" fill="#d6d0c8" font-weight="400" text-anchor="end" letter-spacing="0">Maintenant</text>
+<text x="154" y="582" font-size="13" fill="#d6d0c8" font-weight="400" text-anchor="start" letter-spacing="0">Fréquence</text>
+<text x="154" y="615" font-size="30" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="-1.2">4,82</text>
+<text x="349" y="582" font-size="13" fill="#d6d0c8" font-weight="400" text-anchor="start" letter-spacing="0">Cœurs</text>
+<text x="349" y="615" font-size="30" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="-1.2">8</text>
+<text x="544" y="582" font-size="13" fill="#d6d0c8" font-weight="400" text-anchor="start" letter-spacing="0">Threads</text>
+<text x="544" y="615" font-size="30" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="-1.2">16</text>
+<text x="216" y="604" font-size="14" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="0">GHz</text>
+<circle cx="796" cy="356" r="19" fill="#f6eed9" stroke="none" stroke-opacity="0.3"/><g transform="translate(786.5 346.5) scale(0.7917)" stroke="#252220" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/></g><text x="827" y="353" font-size="17" fill="#fffaf2" font-weight="600" text-anchor="start" letter-spacing="-0.4">Stockage</text><text x="827" y="371" font-size="13" fill="#d6d0c8" font-weight="400" text-anchor="start" letter-spacing="0">SSD NVMe · C:</text>
+<circle cx="1029" cy="356" r="18" fill="none" stroke="#fffaf2" stroke-opacity="0.3"/>
+<g transform="translate(1020 347) scale(0.7500)" stroke="#fffaf2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></g>
+<text x="778" y="421" font-size="30" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="-0.8">642</text>
+<text x="834" y="421" font-size="16" fill="#fffaf2" font-weight="400" text-anchor="start" letter-spacing="0">Go</text>
+<text x="859" y="421" font-size="14" fill="#d6d0c8" font-weight="400" text-anchor="start" letter-spacing="0">libres sur 1 To</text>
+<rect x="778.0" y="433" width="6.6" height="18" rx="3" fill="#f6eed9" stroke="none" stroke-opacity="0.25"/>
+<rect x="787.7" y="433" width="6.6" height="18" rx="3" fill="#f6eed9" stroke="none" stroke-opacity="0.25"/>
+<rect x="797.4" y="433" width="6.6" height="18" rx="3" fill="#f6eed9" stroke="none" stroke-opacity="0.25"/>
+<rect x="807.1" y="433" width="6.6" height="18" rx="3" fill="#f6eed9" stroke="none" stroke-opacity="0.25"/>
+<rect x="816.8" y="433" width="6.6" height="18" rx="3" fill="#f6eed9" stroke="none" stroke-opacity="0.25"/>
+<rect x="826.5" y="433" width="6.6" height="18" rx="3" fill="#f6eed9" stroke="none" stroke-opacity="0.25"/>
+<rect x="836.2" y="433" width="6.6" height="18" rx="3" fill="#f6eed9" stroke="none" stroke-opacity="0.25"/>
+<rect x="845.9" y="433" width="6.6" height="18" rx="3" fill="#f6eed9" stroke="none" stroke-opacity="0.25"/>
+<rect x="855.6" y="433" width="6.6" height="18" rx="3" fill="#f6eed9" stroke="none" stroke-opacity="0.25"/>
+<rect x="865.3" y="433" width="6.6" height="18" rx="3" fill="#f6eed9" stroke="none" stroke-opacity="0.25"/>
+<rect x="875.0" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="884.7" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="894.4" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="904.1" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="913.8" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="923.5" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="933.2" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="942.9" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="952.6" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="962.3" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="972.0" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="981.7" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="991.4" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="1001.1" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="1010.8" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="1020.5" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="1030.2" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<rect x="1039.9" y="433" width="6.6" height="18" rx="3" fill="#716c66" stroke="none" stroke-opacity="0.25"/>
+<circle cx="796" cy="522" r="19" fill="#252220" stroke="none" stroke-opacity="0.3"/><g transform="translate(786.5 512.5) scale(0.7917)" stroke="#f6eed9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></g><text x="827" y="519" font-size="17" fill="#252220" font-weight="600" text-anchor="start" letter-spacing="-0.4">Benchmark</text><text x="827" y="537" font-size="13" fill="#655e50" font-weight="400" text-anchor="start" letter-spacing="0">WinSAT formal</text>
+<circle cx="1029" cy="522" r="18" fill="none" stroke="#252220" stroke-opacity="0.42"/>
+<g transform="translate(1020 513) scale(0.7500)" stroke="#252220" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></g>
+<text x="777" y="614" font-size="42" fill="#252220" font-weight="400" text-anchor="start" letter-spacing="-1.7">8,4</text>
+<text x="841" y="594" font-size="18" fill="#252220" font-weight="400" text-anchor="start" letter-spacing="0">/ 9,9</text>
+<rect x="953" y="579" width="94" height="34" rx="17" fill="#e8dfcb" stroke="none" stroke-opacity="0.25"/>
+<g transform="translate(961.5 587.5) scale(0.7083)" stroke="#252220" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/></g>
+<text x="984" y="601" font-size="14" fill="#252220" font-weight="500" text-anchor="start" letter-spacing="0">+0,3 pt</text>
+</g></svg>
