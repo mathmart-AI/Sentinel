@@ -8,7 +8,41 @@
 
 **À venir en v7** · [Thème Verre fumé](#v7--thème-verre-fumé) · [Maquette et intégration dans Iced](docs/verre-fume.md)
 
+## Calendrier 6.4 à 7.0
+
+**En cours : 6.5 · Benchmark** pour l’édition complète GitHub. L’[édition de diagnostic Microsoft Store](https://apps.microsoft.com/detail/9ndd7xbrxpg6) suit son propre calendrier. À partir de la 6.5, les dates sont des cibles en heure suisse, pas des annonces de publication.
+
+| Version | Début | Fin incluse | Résultat visé |
+| --- | --- | --- | --- |
+| [6.4 · Veille et alertes](https://github.com/mathmart-AI/Sentinel/issues/29) | 28/12/2026 | 28/12/2026 | [Livrée le 28 décembre](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.4.0) : alertes d’espace disque et veille facultative. |
+| [6.5 · Benchmark WinSAT et historique avant/après](https://github.com/mathmart-AI/Sentinel/issues/33) | 30/12/2026 | 29/01/2027 | Épingler une mesure de référence et comparer les scores après un changement, même après redémarrage. |
+| [6.6 · Séries de mesures et export CSV](https://github.com/mathmart-AI/Sentinel/issues/37) | 01/02/2027 | 26/02/2027 | Distinguer une variation normale d’un changement répété et vérifier le retour après restauration. |
+| [6.7 · Démarrage et impact des applications](https://github.com/mathmart-AI/Sentinel/issues/38) | 01/03/2027 | 26/03/2027 | Suivre les démarrages comparables et identifier les applications qui retardent la disponibilité du PC. |
+| [6.8 · Fichiers cloud et entretien planifié](https://github.com/mathmart-AI/Sentinel/issues/39) | 29/03/2027 | 30/04/2027 | Libérer uniquement la copie locale des fichiers synchronisés et programmer un entretien sur demande. |
+| [6.9 · Stabilité et préparation de la v7](https://github.com/mathmart-AI/Sentinel/issues/40) | 03/05/2027 | 28/05/2027 | Mesurer les ressources au repos, fiabiliser les historiques et préparer la migration de l’interface. |
+| [7.0 · Nouvelle interface et thème Verre fumé](https://github.com/mathmart-AI/Sentinel/issues/35) | 31/05/2027 | 23/07/2027 | Personnaliser la vue d’ensemble et la navigation, avec un quatrième thème facultatif et accessible. |
+
+```mermaid
+gantt
+    title Sentinel · deuxième cycle · fenêtres indicatives
+    dateFormat YYYY-MM-DD
+    axisFormat %d/%m
+    section Suivi
+    6.4 Veille et alertes   :done, v64, 2026-12-28, 2026-12-29
+    section Performances
+    6.5 Benchmark           :active, v65, 2026-12-30, 2027-01-30
+    6.6 Séries et CSV       :v66, 2027-02-01, 2027-02-27
+    6.7 Démarrage           :v67, 2027-03-01, 2027-03-27
+    section Entretien
+    6.8 Cloud et entretien  :v68, 2027-03-29, 2027-05-01
+    section Interface
+    6.9 Stabilisation       :v69, 2027-05-03, 2027-05-29
+    7.0 Nouvelle interface  :v70, 2027-05-31, 2027-07-24
+```
+
 ## Calendrier initial
+
+Les six lots suivants ont été livrés en avance. Leurs fenêtres d’origine sont archivées pour référence ; elles ne s’ajoutent pas au planning actif.
 
 Les dates sont des fenêtres de travail indicatives, en heure suisse. Elles comprennent conception, développement et validation. Une version n’est publiée qu’après validation. Les correctifs urgents de la stable passent avant ce calendrier.
 
@@ -113,9 +147,9 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 - Sur activation, signaler un manque d’espace sur les disques fixes et proposer une icône près de l’horloge, sans installer, nettoyer ni démarrer de service.
 - Tester la mise à niveau depuis la 6.3.0 et le retour à l’application réduite, sans perdre les opérations en cours.
 
-### [Benchmark · WinSAT et historique avant et après optimisation](https://github.com/mathmart-AI/Sentinel/issues/33)
+### [6.5 · Benchmark WinSAT et historique avant/après](https://github.com/mathmart-AI/Sentinel/issues/33)
 
-**Deuxième cycle · version et date à définir.** Dans l’édition complète, conserver une mesure de référence et vérifier ce qui change après une optimisation, même si le PC a redémarré.
+**En développement · ticket #33.** Dans l’édition complète, conserver une mesure de référence et vérifier ce qui change après une optimisation, même si le PC a redémarré.
 
 - **Avant.** Dans l’onglet **Benchmark**, consulter le dernier bilan disponible ou lancer `winsat formal` après confirmation. Indiquer la charge et les droits requis. Épingler un résultat valide comme référence A.
 - **Après.** Retrouver A et les réglages effectivement modifiés. Lancer un second essai B sur demande, puis afficher les deux scores et l’écart en points pour l’indice WinSAT, le processeur, la mémoire, le disque principal et le graphisme du bureau.
@@ -124,9 +158,29 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 
 **Recette sur Windows 10 et 11 x64.** Vérifier la reprise après redémarrage, une hausse, une baisse et un changement de disque. Si WinSAT manque, si l’élévation est refusée ou si Windows renvoie un ancien bilan, conserver A sans créer de faux résultat B.
 
+### 6.6 · Séries de mesures et export CSV
+
+Comparer plusieurs passages par profil (médiane et dispersion), puis effectuer un troisième relevé après une restauration confirmée. Montrer les réglages effectivement rétablis. Prévisualiser et exporter les essais choisis sans nom de compte, identifiant du PC ni chemin personnel. [Recette #37](https://github.com/mathmart-AI/Sentinel/issues/37).
+
+### 6.7 · Démarrage et impact des applications
+
+Suivre la durée de démarrages comparables avant et après un changement confirmé. Séparer démarrage complet, démarrage rapide et sortie de veille. Ne pas attribuer une durée globale à une application sans mesure spécifique. Garder la restauration accessible. [Recette #38](https://github.com/mathmart-AI/Sentinel/issues/38).
+
+### 6.8 · Fichiers cloud et entretien planifié
+
+Distinguer copie locale et fichier en ligne. Passer par le fournisseur compatible après vérification et accord, sans supprimer le fichier distant. L’entretien planifié est désactivé par défaut ; montrer son périmètre et permettre de le suspendre ou de le retirer. [Recette #39](https://github.com/mathmart-AI/Sentinel/issues/39).
+
+### 6.9 · Stabilité et préparation de la v7
+
+Mesurer démarrage, mémoire, réactivité et charge au repos avant la refonte. Contrôler reprise des préférences, historiques, sauvegardes et parcours accessibles au clavier dans les deux éditions. [Recette #40](https://github.com/mathmart-AI/Sentinel/issues/40).
+
+## 7.0 · Nouvelle interface
+
+Revoir l’accueil avec des widgets personnalisables, la navigation latérale et les graphiques. Proposer des parcours simple et expert, des notifications réglables et des transitions discrètes. Préserver les confirmations, les états en cours et les différences entre éditions. Le nouveau thème reste un choix indépendant de cette refonte.
+
 ## v7 · Thème Verre fumé
 
-**[Ticket de suivi #35](https://github.com/mathmart-AI/Sentinel/issues/35) · Cible v7, date à définir.** Proposer un quatrième choix dans **Apparence**. L’utilisateur peut passer du thème actuel à Verre fumé pendant un diagnostic, retrouver sa sélection à la relance et revenir à Système, Clair ou Sombre à tout moment.
+**[Ticket de suivi #35](https://github.com/mathmart-AI/Sentinel/issues/35) · Quatrième thème facultatif de la 7.0.** Proposer un quatrième choix dans **Apparence**. L’utilisateur peut passer du thème actuel à Verre fumé pendant un diagnostic, retrouver sa sélection à la relance et revenir à Système, Clair ou Sombre à tout moment.
 
 ![Maquette de l’accueil Verre fumé avec indice de santé, courbe du processeur, stockage et indice WinSAT fictifs](docs/images/7.0/verre-fume.svg)
 
@@ -143,22 +197,15 @@ La maquette fonctionne hors ligne avec des données fictives. Son écran [Benchm
 - Navigation et réduction possibles pendant une analyse. Pas de maintenance ni de téléchargement d’un installateur au démarrage sans accord.
 - Une mesure absente est inconnue, pas nulle. Conserver les protections Windows et ne jamais contourner une demande d’autorisation.
 - Prévisualiser les effets d’une action, confirmer les changements, mesurer le résultat et conserver une voie de restauration quand elle existe. Une mise à la corbeille n’est pas un gain immédiat d’espace libre.
-- Pour les versions 5.8 à 6.4 : CI, tests natifs, installation, mise à niveau depuis la stable précédente, relance et provenance sur Windows Server 2025 x64 avant publication. La recette complémentaire sur PC Windows 10 et 11 est réalisée par le propriétaire après publication. Une VM Windows Server ne remplace pas ces essais. Voir [la recette](docs/validation-windows.md).
+- Pour l’édition complète : CI, tests natifs, installation, mise à niveau depuis la stable précédente, relance et provenance sur Windows Server 2025 x64 avant publication. La recette complémentaire sur PC Windows 10 et 11 est réalisée par le propriétaire après publication. Une VM Windows Server ne remplace pas ces essais. Voir [la recette](docs/validation-windows.md).
 - Pour une stable : Setup x64, ZIP contenant le même Setup, empreintes, provenance, essai depuis la version précédente et contrôle du canal GitHub. [Mode opératoire](docs/publication.md).
-
-## À arbitrer après la 6.4
-
-- **Répétabilité des scores.** Comparer la médiane et la dispersion de plusieurs essais par profil. Proposer une troisième mesure après restauration confirmée et vérifier les réglages réellement rétablis.
-- **Rapport avant/après.** Prévisualiser et exporter en CSV les mesures choisies et leurs écarts, sans nom de compte, identifiant du PC ni chemin personnel.
-- **Temps de démarrage.** Suivre la durée des derniers démarrages avant et après une modification des applications lancées à la connexion. Séparer démarrage complet, démarrage rapide et sortie de veille lorsque Windows permet de les distinguer.
-- Libération locale des fichiers cloud par le fournisseur et entretien planifié uniquement sur demande.
 - Pas de nettoyage général du registre, d’arrêt automatique de services ni de promesse de gain en FPS.
 
 ## Maintenir le calendrier
 
 Les tickets portent le détail d’avancement ; les [releases](https://github.com/mathmart-AI/Sentinel/releases) font foi pour ce qui a été livré. Pour décaler un lot, modifier le tableau et le diagramme (fin exclusive pour la frise, donc le lendemain de la fin incluse), puis les jalons, les textes des tickets et le wiki.
 
-Pour le premier cycle, [l’outil de synchronisation](tools/roadmap.py) reprend les dates du tableau pour les six tickets déjà liés au projet de l’équipe. Sans option, il reste entièrement local. Les deux autres modes nécessitent GitHub CLI récent avec accès au projet : lecture pour `--check`, écriture pour `--apply`. Aucune clé à stocker dans ce dépôt.
+[L’outil de synchronisation](tools/roadmap.py) reprend les dates des deux tableaux pour les treize tickets déjà liés au projet de l’équipe. Sans option, il reste entièrement local. Les deux autres modes nécessitent GitHub CLI récent avec accès au projet : lecture pour `--check`, écriture pour `--apply`. Aucune clé à stocker dans ce dépôt.
 
 ```sh
 python3 tools/roadmap.py
@@ -167,4 +214,4 @@ python3 tools/roadmap.py --check
 python3 tools/roadmap.py --apply
 ```
 
-`--check` renvoie un code non nul si des écarts subsistent ou si la lecture échoue. `--apply` écrit uniquement les champs **Début** et **Fin prévue** différents sur les six tickets et nomme le projet s’il porte encore le titre par défaut. Il ne change ni visibilité, ni rôle, ni statut, ni contenu des tickets. Dans la vue **Calendrier 2027**, choisir ces deux champs comme début et fin et enregistrer les réglages de la vue si nécessaire.
+`--check` renvoie un code non nul si des écarts subsistent ou si la lecture échoue. `--apply` écrit uniquement les champs **Début** et **Fin prévue** différents sur les treize tickets et nomme le projet s’il porte encore le titre par défaut. Il ne change ni visibilité, ni rôle, ni statut, ni contenu des tickets. Dans la vue **Calendrier 2027**, choisir ces deux champs comme début et fin et enregistrer les réglages de la vue si nécessaire.

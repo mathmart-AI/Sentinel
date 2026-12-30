@@ -112,6 +112,11 @@ em { color: var(--accent); font-style: normal; }
 .fine, .issue, figcaption { color: var(--muted); font-size: .84rem; }
 .fine { gap: .55em; flex-wrap: wrap; }
 .fine svg { width: 15px; height: 15px; }
+.store { display: inline-flex; text-align: left; align-items: center; gap: 12px; margin-top: 21px; padding: 6px 0; text-decoration: none; line-height: 1.35; }
+.store small { display: block; color: var(--text); margin-top: 2px; }
+.store .icon:first-child { width: 26px; height: 26px; }
+.store .icon:last-child { width: 16px; height: 16px; }
+.store:hover strong, .store:focus-visible strong { color: var(--accent); text-decoration: underline; }
 .issue { margin-bottom: .6em; }
 .issue button { text-decoration: underline; font-weight: 650; }
 .shot { display: block; position: relative; cursor: zoom-in; border-radius: 14px; box-shadow: 0 10px 24px -11px var(--shadow), 0 28px 50px -18px var(--shadow), 0 0 0 1px var(--line); }

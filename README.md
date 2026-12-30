@@ -2,7 +2,7 @@
 
 [Veille et alertes](docs/veille.md) : gardez Sentinel réduit, vérifiez les nouvelles versions et soyez prévenu si un disque manque d’espace. Les alertes et l’icône près de l’horloge s’activent dans **Profils**.
 
-Édition complète sur GitHub : suivez la consommation des applications, replacez un incident dans son contexte et retrouvez les sauvegardes de vos réglages. Ce téléchargement pour PC est indépendant du paquet de diagnostic Microsoft Store 6.0.1.
+Édition complète sur GitHub : suivez la consommation des applications, replacez un incident dans son contexte et retrouvez les sauvegardes de vos réglages. Pour un diagnostic en lecture seule, choisissez [Sentinel-Maintenance sur le Microsoft Store](https://apps.microsoft.com/detail/9ndd7xbrxpg6). Les deux éditions sont mises à jour séparément.
 
 [Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Feuille de route et calendrier](ROADMAP.md) · [Jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Assistance](SUPPORT.md) · [Sécurité](SECURITY.md) · [Contribuer](CONTRIBUTING.md)
 

@@ -18,12 +18,22 @@ class RoadmapTests(unittest.TestCase):
                         "items": {"nodes": self.items}}
 
     def test_calendar_and_table_match(self):
-        self.assertEqual(len(self.rows), 6)
+        self.assertEqual(len(self.rows), 13)
         start = self.rows["1"][1]
         with self.assertRaises(ValueError):
             roadmap.plan(self.md.replace(start, "2099-12-31"))
         with self.assertRaises(ValueError):
             roadmap.plan(self.md.replace("/issues/3)", "/issues/4)"))
+
+    def test_active_cycle_rejects_unplanned_targets_and_duplicate_bars(self):
+        for bad_plan in (
+            self.md.replace("/issues/33)", "/issues/888)"),
+            self.md.replace("[6.5 ·", "[7.0 ·"),
+            self.md.replace("v70, ", "v71, "),
+            self.md + "\n    Duplicate :done, v65, 2027-01-01, 2027-01-02\n",
+        ):
+            with self.assertRaises(ValueError):
+                roadmap.plan(bad_plan)
 
     def test_completed_flags_preserve_dates_and_validate_the_same_ids(self):
         pending = self.md.replace(":done, v", ":v")
@@ -37,15 +47,16 @@ class RoadmapTests(unittest.TestCase):
 
     def test_only_changed_dates_in_this_project(self):
         self.assertEqual(roadmap.changes(self.project, self.rows), [])
-        self.items[0]["start"] = None
-        self.items[-1]["end"] = None
+        items = dict(zip(self.rows, self.items, strict=True))
+        items["33"]["start"] = None
+        items["35"]["end"] = None
         commands = roadmap.changes(self.project, self.rows)
         self.assertEqual(len(commands), 2)
-        for command, item in zip(commands, [self.items[0], self.items[-1]], strict=True):
+        for command, item in zip(commands, [items["33"], items["35"]], strict=True):
             self.assertEqual(command[:5], ["project", "item-edit", "2", "--owner", "mathmart-AI"])
             self.assertEqual(command[5:7], ["--url", item["content"]["url"]])
-        self.assertEqual(commands[0][-3:], ["Début", "--date", self.rows["1"][1]])
-        self.assertEqual(commands[1][-3:], ["Fin prévue", "--date", self.rows["6"][2]])
+        self.assertEqual(commands[0][-3:], ["Début", "--date", self.rows["33"][1]])
+        self.assertEqual(commands[1][-3:], ["Fin prévue", "--date", self.rows["35"][2]])
 
     def test_wrong_project_or_items_rejected_before_writing(self):
         for state in ({"closed": True}, {"title": "Another project"}, {"a": None},

@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 LATEST = "https://github.com/mathmart-AI/Sentinel/releases/latest"
+STORE = "https://apps.microsoft.com/detail/9ndd7xbrxpg6"
 CHANNEL = "https://api.github.com/repositories/1309076352/releases/latest"
 SCREENS = ("moniteur", "bilan", "disque", "mises-a-jour", "profils")
 
@@ -55,7 +56,7 @@ def render(screens=None):
         context = {
             "BODY": body, "ROOT": root, "PATH": path, "REV": revision,
             "CONNECT": f"connect-src {CHANNEL};" if not path else "",
-            "LATEST": LATEST,
+            "LATEST": LATEST, "STORE": STORE,
             "TITLE": html.escape(title), "DESCRIPTION": html.escape(description),
             "LANG": "en" if english else "fr",
             "SKIP": "Skip to content" if english else "Aller au contenu",
