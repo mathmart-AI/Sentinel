@@ -132,3 +132,31 @@ pub fn load() -> Appearance {
 pub fn save(value: Appearance) -> bool {
     settings(Some(value)).is_ok_and(|saved| value == saved)
 }
+
+// Only the disposable release VM calls this test, between the 6.5 upgrade
+// and a second real launch. The workflow owns and removes its fixture.
+#[cfg(all(test, not(feature = "store")))]
+#[test]
+#[ignore = "Disposable Windows CI preference fixture required"]
+fn live_theme_upgrade() {
+    for (name, expected) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("SENTINEL_THEME_FIXTURE", "upgrade-from-6.5.0"),
+    ] {
+        assert_eq!(std::env::var(name).as_deref(), Ok(expected));
+    }
+    let previous = load();
+    assert_eq!(previous, Appearance::Dark);
+    let system = system_dark();
+    let options = effects();
+    if options.contrast.is_none() {
+        assert!(previous.dark(system));
+    }
+    assert!(save(Appearance::Glass));
+    assert_eq!(load(), Appearance::Glass);
+    if !options.transparency || options.contrast.is_some() {
+        assert!(!options.animate());
+    }
+    println!("Verified theme preference: Dark from 6.5, then Glass (code 3)");
+}

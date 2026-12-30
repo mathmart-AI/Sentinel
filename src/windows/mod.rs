@@ -1,5 +1,5 @@
 //! Windows APIs live here. Each operation runs on a dedicated worker thread.
-#[cfg(not(test))]
+#[cfg(any(not(test), not(feature = "store")))]
 pub(crate) mod appearance;
 pub(crate) mod apps;
 #[cfg(not(feature = "store"))]

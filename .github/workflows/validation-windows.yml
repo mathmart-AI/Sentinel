@@ -204,7 +204,7 @@ jobs:
           if (@(InstalledProcesses).Count -ne 0) { throw 'Silent setup opened the desktop' }
           $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
-      - name: Mise à jour intégrée depuis les versions 5.7 à 6.4.0, relance, réduction et icône
+      - name: Mise à jour intégrée depuis les versions 5.7 à 6.5.0, relance, réduction et icône
         timeout-minutes: 12
         run: |
           $ErrorActionPreference = 'Stop'
@@ -227,6 +227,7 @@ jobs:
             @{ version = '6.2.0'; asset = '948547247'; hash = '7d6fa273def81e214bdaf52647ec77f30f17e04ce82331e5318e5b7523b20676' }
             @{ version = '6.3.0'; asset = '954444559'; hash = '86b12449663a8ccd9e66b16e0fe5bfaed331f16cef54ae1f46e6cb7ff0b6fe3f' }
             @{ version = '6.4.0'; asset = '960437204'; hash = '5c1c953b5b197d0285e9fed61a55148ceb4f71355d962e10183c1b783390497a' }
+            @{ version = '6.5.0'; asset = '973578790'; hash = '6146d9f48c220bfb4d1b1a8737595ffb1dea4637aa51158068cf05f8331328a6' }
           )
           foreach ($previous in $versions) {
             $version = $previous.version
@@ -258,8 +259,18 @@ jobs:
             function InstalledProcesses {
               Get-Process -Name Sentinel -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }
             }
-            $p = Start-Process $app -PassThru
+            $p = $null
+            $themeKey = $null
+            $created = $false
             try {
+              if ($version -eq '6.5.0') {
+                if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable runner required' }
+                $themeKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\SentinelMaintenance')
+                if ($themeKey.GetValueNames() -contains 'AppearanceV1') { throw 'Existing theme preference' }
+                $themeKey.SetValue('AppearanceV1', 2, [Microsoft.Win32.RegistryValueKind]::DWord)
+                $created = $true
+              }
+              $p = Start-Process $app -PassThru
               for ($n = 0; $n -lt 60 -and -not $p.HasExited; $n++) {
                 $p.Refresh()
                 if ($p.MainWindowTitle -like 'Sentinel*Maintenance Windows*') { break }
@@ -324,12 +335,26 @@ jobs:
               if (-not $p.Responding) { throw 'Unresponsive after restore' }
               Write-Host "Verified minimize and restore: $expected"
               if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Updated window did not close' }
-              if ($version -in '6.3.0','6.4.0') {
+              if ($created) {
+                if ($themeKey.GetValue('AppearanceV1') -ne 2) { throw 'Previous dark theme lost' }
+                $env:SENTINEL_THEME_FIXTURE = 'upgrade-from-6.5.0'
+                $result = cargo test --locked windows::appearance::live_theme_upgrade -- --exact --ignored --nocapture
+                $code = $LASTEXITCODE
+                $result | Write-Output
+                if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) { throw 'Theme test missing or failed' }
+              }
+              if ($version -in '6.3.0','6.4.0','6.5.0') {
                 python installer/watch_window.py
                 if ($LASTEXITCODE -ne 0) { throw 'Installed notification window test failed' }
               }
+              if ($created) {
+                if ($themeKey.GetValue('AppearanceV1') -ne 3) { throw 'Glass preference lost on restart' }
+                Write-Host 'Verified: Glass preference retained after notification window test'
+              }
             } finally {
-              if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
+              if ($created) { $themeKey.DeleteValue('AppearanceV1', $false) }
+              if ($null -ne $themeKey) { $themeKey.Dispose() }
+              if ($null -ne $p -and -not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
               $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
               if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
             }
