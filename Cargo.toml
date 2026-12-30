@@ -29,7 +29,7 @@ time = { version = "0.3", features = ["formatting", "parsing", "macros", "local-
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62.2"
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Management_Deployment", "ApplicationModel", "System", "Foundation_Collections", "Storage",
     "Win32_System_ApplicationInstallationAndServicing", "Win32_System_RestartManager",
     "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_System_Com", "Win32_System_Ole",
