@@ -17,6 +17,11 @@
       </div>
       <p class="issue" id="release-status" role="status" hidden>Version non vérifiée. <button id="retry" type="button">Réessayer</button></p>
       <p class="fine"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/></svg>Windows 10 et 11 x64 <span>·</span> En français <span>·</span> Sans compte</p>
+      <a class="store" href="@@STORE@@">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l1 14H3L4 7Zm4 1V6a4 4 0 1 1 8 0v2M12 11v6m-3-3h6"/></svg>
+        <span><strong>Microsoft Store</strong><small>Diagnostic en lecture seule</small></span>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>
+      </a>
     </div>
     <figure class="monitor">
       <a class="shot" data-zoom href="@@ROOT@@media/moniteur-dark.png?v=@@REV@@">
@@ -67,7 +72,7 @@
     <div>
       <p class="eyebrow">Installation</p>
       <h2>Avant de vous lancer.</h2>
-      <p>Les deux téléchargements contiennent le même installateur pour Windows x64, distribué sur GitHub.</p>
+      <p>Le Setup et le ZIP contiennent le même installateur de l’édition complète pour Windows x64, distribué sur GitHub.</p>
       <a class="more" id="hashes" href="@@LATEST@@"><span id="hashes-label">Fichiers et empreintes sur GitHub</span> ↗</a>
     </div>
     <div class="answers">
@@ -78,7 +83,7 @@
       </details>
       <details>
         <summary>Sentinel est déjà installé ?</summary>
-        <p>Depuis la version 5.6, ouvrez <strong>Mises à jour</strong> dans l’application pour rechercher une version plus récente. Sinon, récupérez le dernier Setup sur <a href="@@LATEST@@">GitHub</a>.</p>
+        <p>Dans l’édition complète depuis la 5.6, ouvrez <strong>Mises à jour</strong> pour rechercher une version plus récente ou récupérez le dernier Setup sur <a href="@@LATEST@@">GitHub</a>. Pour l’édition de diagnostic, passez par la bibliothèque du Microsoft Store.</p>
       </details>
       <details>
         <summary>Comment activer la veille et les alertes ?</summary>
@@ -93,6 +98,7 @@
       <details>
         <summary>Quelle différence avec le Microsoft Store ?</summary>
         <p>L’édition de diagnostic MSIX est en lecture seule. La version complète proposée ici peut installer des mises à jour et modifier des réglages avec votre accord. Certaines opérations nécessitent les droits administrateur.</p>
+        <a href="@@STORE@@">Voir Sentinel-Maintenance sur le Microsoft Store ↗</a>
       </details>
     </div>
   </div>

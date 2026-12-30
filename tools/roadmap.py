@@ -13,8 +13,15 @@ REPO = f"{OWNER}/Sentinel"
 PROJECT = "2"
 PROJECT_NAME = "Sentinel · Feuille de route 2027"
 DATES = ("Début", "Fin prévue")
+# Pin the version/issue pairs: an extra link in Markdown must never expand
+# the set of issue fields that --apply is allowed to edit.
+ISSUES = {
+    "5.8": "1", "5.9": "2", "6.0": "3", "6.1": "4", "6.2": "5", "6.3": "6",
+    "6.4": "29", "6.5": "33", "6.6": "37", "6.7": "38", "6.8": "39",
+    "6.9": "40", "7.0": "35",
+}
 ROW = re.compile(
-    r"^\| \[([56]\.\d · [^\]]+)\]\(https://github\.com/mathmart-AI/Sentinel/issues/([1-6])\)"
+    r"^\| \[(\d+\.\d+ · [^\]\n]+)\]\(https://github\.com/mathmart-AI/Sentinel/issues/(\d+)\)"
     r" \| (\d{2}/\d{2}/\d{4}) \| (\d{2}/\d{2}/\d{4}) \|", re.MULTILINE
 )
 
@@ -23,17 +30,18 @@ def plan(markdown):
     rows = {}
     for title, issue, first, last in ROW.findall(markdown):
         start, end = [datetime.strptime(s, "%d/%m/%Y").date() for s in (first, last)]
-        if start > end or issue in rows:
+        version = title.split()[0]
+        if start > end or issue in rows or ISSUES.get(version) != issue:
             raise ValueError(f"Vérifier la ligne #{issue}.")
         # Mermaid end dates are exclusive; the table and project dates are inclusive.
-        key = "v" + title.split()[0].replace(".", "")
-        # A completed milestone has a Mermaid "done" flag before the same ID.
+        key = "v" + version.replace(".", "")
         suffix = f"{key}, {start}, {end + timedelta(days=1)}"
-        if not re.search(r":(?:done, )?" + re.escape(suffix) + r"$", markdown, re.MULTILINE):
+        matches = re.findall(r":(?:(?:active|done), )?(" + key + r", [^\n]*)$", markdown, re.MULTILINE)
+        if matches != [suffix]:
             raise ValueError(f"Dates du diagramme et du tableau différentes pour #{issue}.")
         rows[issue] = (title, start.isoformat(), end.isoformat())
-    if set(rows) != set("123456"):
-        raise ValueError("Le premier cycle doit comporter les six tickets de Sentinel.")
+    if set(rows) != set(ISSUES.values()):
+        raise ValueError("Le calendrier doit comporter les tickets des deux cycles de Sentinel.")
     return rows
 
 

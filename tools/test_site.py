@@ -89,6 +89,21 @@ class SiteTests(unittest.TestCase):
                 self.assertNotIn(site.VERSION.encode(), files[name])
         self.assertIn(site.CHANNEL.encode(), files["sentinel/release.js"])
 
+    def test_store_is_distinct_from_github_and_works_without_release_script(self):
+        files = site.render()
+        store = "https://apps.microsoft.com/detail/9ndd7xbrxpg6"
+        for name in ("index.html", "sentinel/index.html", "sentinel/support/index.html"):
+            page = files[name].decode()
+            links = [url for tag, url in Links(files[name]).links
+                     if tag == "a" and urlsplit(url).netloc == "apps.microsoft.com"]
+            home = name != "sentinel/support/index.html"
+            self.assertEqual(links, [store] * (2 if home else 1))
+            self.assertIn("lecture seule", page)
+            if home:
+                self.assertIn(f'class="store" href="{store}"', page.split('</section>', 1)[0])
+                for link_id in ("setup", "zip", "notes", "hashes"):
+                    self.assertIn(f'id="{link_id}" href="{site.LATEST}"', page)
+
     def test_preview_cannot_generate_an_archive(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(site, "VERSION", "6.3.0-preview.1"):
             with self.assertRaisesRegex(ValueError, "A stable release is required"):
