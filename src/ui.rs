@@ -1,5 +1,7 @@
 #[cfg(not(feature = "store"))]
 mod activity;
+#[cfg(not(feature = "store"))]
+mod benchmark;
 mod caches;
 mod frames;
 mod home;
@@ -200,6 +202,8 @@ fn launch<'a>(app: &App, s: impl text::IntoFragment<'a>, job: Job, primary: bool
 enum Icon {
     Home,
     Monitor,
+    #[cfg(not(feature = "store"))]
+    Gauge,
     Storage,
     Programs,
     Startup,
@@ -224,6 +228,8 @@ fn icon<'a>(kind: Icon, tone: impl Into<Tone>, size: u16) -> View<'a> {
             "M6 4h12l4 10v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5z M2 14h20 M6 17h1 M10 17h1"
         }
         Icon::Pulse => "M2 12h5l3-8 4 16 3-8h5",
+        #[cfg(not(feature = "store"))]
+        Icon::Gauge => "M3 18a10 10 0 1 1 18 0H3z M12 14l5-5 M6 12H4 M12 7V5 M7 8 6 7 M18 12h2",
         Icon::Startup => "M12 2v10 M6.2 5.5a9 9 0 1 0 11.6 0",
         Icon::Home => "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
         Icon::Chip => {
@@ -254,11 +260,13 @@ fn icon<'a>(kind: Icon, tone: impl Into<Tone>, size: u16) -> View<'a> {
         .into()
 }
 
-const NAVIGATION: [(Page, Icon); 12] = [
+const NAVIGATION: &[(Page, Icon)] = &[
     (Page::Home, Icon::Home),
     (Page::Diagnostics, Icon::Pulse),
     (Page::Devices, Icon::Chip),
     (Page::Monitor, Icon::Monitor),
+    #[cfg(not(feature = "store"))]
+    (Page::Benchmark, Icon::Gauge),
     (Page::Updates, Icon::Download),
     (Page::Programs, Icon::Programs),
     (Page::Protection, Icon::Shield),
@@ -282,7 +290,7 @@ fn sidebar(app: &App, compact: bool) -> View<'_> {
     .spacing(10)
     .align_y(Center);
     let mut list = column![].spacing(if compact { 1 } else { 3 });
-    for (page, symbol) in NAVIGATION {
+    for &(page, symbol) in NAVIGATION {
         if crate::store::ENABLED && !crate::store::page(page) {
             continue;
         }
@@ -345,7 +353,10 @@ fn sidebar(app: &App, compact: bool) -> View<'_> {
         }
         let nav = button(link)
             .width(Fill)
-            .padding([if compact { 4 } else { 7 }, 12])
+            .padding([
+                if compact { 3 } else { 6 } + u16::from(crate::store::ENABLED),
+                12,
+            ])
             .style(move |_, status| button::Style {
                 background: Some(
                     if active {
@@ -705,6 +716,8 @@ pub fn view(app: &App) -> View<'_> {
             Page::Home => home::view(app),
             Page::Devices => devices(app),
             Page::Monitor => monitor::view(&app.monitor),
+            #[cfg(not(feature = "store"))]
+            Page::Benchmark => benchmark::view(app),
             Page::Updates => updates(app),
             Page::Protection => protection(app),
             Page::Startup => startup::view(app),
@@ -1942,6 +1955,12 @@ fn confirm<'a>(app: &'a App, job: &'a Job) -> View<'a> {
     let mut agreement = None;
     let mut details = column![].spacing(12);
     match job {
+        #[cfg(not(feature = "store"))]
+        Job::EditBenchmark(crate::benchmark::Select::Remove(id)) => {
+            details=details.push(badge("Historique local",WARM))
+                .push(label(format!("Mesure du {}",id.display())))
+                .push(note("Cette mesure sera retirée de Sentinel et des comparaisons qui l’utilisent. Le bilan Windows et les autres mesures seront conservés."));
+        }
         Job::ChangeStartup(change) => {
             details = details
                 .push(badge("Mon compte · ouverture de session", BLUE))

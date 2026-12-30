@@ -140,6 +140,7 @@ mod tests {
 
     #[test]
     fn mutation_and_external_update_commands_are_unreachable() {
+        assert!(serde_json::from_str::<AdminTask>(r#""Benchmark""#).is_err());
         let mut app = App::default();
         for msg in [
             Message::Go(Page::Updates),

@@ -76,6 +76,8 @@ pub enum Scan {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum AdminTask {
+    #[cfg(not(feature = "store"))]
+    Benchmark,
     Product(crate::apps::Request),
     Install(Vec<String>),
     InstallAll(Vec<String>),
@@ -120,6 +122,8 @@ impl AdminTask {
     }
     pub fn title(&self) -> &'static str {
         match self {
+            #[cfg(not(feature = "store"))]
+            Self::Benchmark => "Lancer le benchmark WinSAT",
             Self::Product(req) => req.action.label(),
             Self::Install(_) | Self::InstallAll(_) => "Installation des mises à jour",
             Self::Applications { .. } => "Mise à jour des applications",
@@ -141,6 +145,10 @@ impl AdminTask {
     }
     pub fn explanation(&self) -> &'static str {
         match self {
+            #[cfg(not(feature = "store"))]
+            Self::Benchmark => {
+                "Windows va solliciter fortement le processeur, la mémoire, le disque et le graphisme pendant plusieurs minutes. Branchez le PC, enregistrez votre travail et fermez les tâches lourdes. Windows enregistrera un bilan formel et Sentinel gardera jusqu’à 30 mesures locales. Aucun profil, redémarrage ou envoi automatique."
+            }
             Self::Product(req) => req.action.effect(),
             Self::Applications { .. } => "Applications vérifiées dans la source Microsoft WinGet.",
             Self::Install(_) | Self::InstallAll(_) => {
@@ -191,6 +199,10 @@ impl AdminTask {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Job {
+    #[cfg(not(feature = "store"))]
+    ReadBenchmark,
+    #[cfg(not(feature = "store"))]
+    EditBenchmark(crate::benchmark::Select),
     Connect,
     Overview,
     Inventory,
@@ -274,6 +286,14 @@ impl Job {
     pub fn title(&self) -> &'static str {
         match self {
             Self::Connect => "Autorisation pour cette session",
+            #[cfg(not(feature = "store"))]
+            Self::ReadBenchmark => "Dernier bilan WinSAT",
+            #[cfg(not(feature = "store"))]
+            Self::EditBenchmark(crate::benchmark::Select::Remove(_)) => {
+                "Supprimer la mesure locale"
+            }
+            #[cfg(not(feature = "store"))]
+            Self::EditBenchmark(_) => "Comparaison WinSAT",
             Self::Overview => "Bilan du PC",
             Self::Inventory => "Inventaire des périphériques",
             Self::Search => "Recherche des mises à jour",
@@ -308,7 +328,13 @@ impl Job {
 
     pub fn transient(&self) -> bool {
         #[cfg(not(feature = "store"))]
-        if matches!(self, Self::ReadBackups) {
+        if matches!(
+            self,
+            Self::ReadBackups
+                | Self::ReadBenchmark
+                | Self::EditBenchmark(_)
+                | Self::Admin(AdminTask::Benchmark)
+        ) {
             return true;
         }
         matches!(
@@ -318,6 +344,13 @@ impl Job {
     }
 
     pub fn confirm(&self) -> bool {
+        #[cfg(not(feature = "store"))]
+        if matches!(
+            self,
+            Self::EditBenchmark(crate::benchmark::Select::Remove(_))
+        ) {
+            return true;
+        }
         matches!(
             self,
             Self::Admin(_)
@@ -376,6 +409,15 @@ impl Advice {
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 pub struct ResultSet {
+    #[cfg(not(feature = "store"))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub winsat: Option<crate::benchmark::Report>,
+    #[cfg(not(feature = "store"))]
+    #[serde(skip)]
+    pub benchmark: Option<Box<crate::benchmark::Journal>>,
+    #[cfg(not(feature = "store"))]
+    #[serde(skip)]
+    pub measured: Option<Box<crate::benchmark::Conditions>>,
     #[serde(skip)]
     pub trace: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -5,6 +5,8 @@ mod app;
 mod appearance;
 mod apps;
 mod battery;
+#[cfg(not(feature = "store"))]
+mod benchmark;
 mod catalog;
 mod checks;
 mod cleanup;

@@ -99,7 +99,7 @@ fn tool(name: &str, args: &[&str], out: &mut ResultSet) -> Result<bool, String> 
     Ok(code == 0)
 }
 
-fn system_drive() -> Result<String, String> {
+pub(super) fn system_drive() -> Result<String, String> {
     let path = system_dir()?;
     let Some(std::path::Component::Prefix(prefix)) = path.components().next() else {
         return Err("Volume inconnu.".into());

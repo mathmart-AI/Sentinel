@@ -3,6 +3,8 @@
 pub(crate) mod appearance;
 pub(crate) mod apps;
 #[cfg(not(feature = "store"))]
+mod benchmark;
+#[cfg(not(feature = "store"))]
 mod connectivity;
 mod drivers;
 mod elevation;
@@ -321,6 +323,14 @@ pub fn execute_with_holds(
     let mut out = ResultSet::default();
     match job {
         Job::Connect => elevation::connect(progress)?,
+        #[cfg(not(feature = "store"))]
+        Job::ReadBenchmark => benchmark::read(&mut out)?,
+        #[cfg(not(feature = "store"))]
+        Job::EditBenchmark(_) => {
+            return Err("L’historique appartient à la session interactive.".into());
+        }
+        #[cfg(not(feature = "store"))]
+        Job::Admin(AdminTask::Benchmark) => return benchmark::measure(progress),
         Job::Overview | Job::Inventory | Job::Protection | Job::Startup | Job::PreviewCleanup => {
             return Err("Diagnostic non pris en charge.".into());
         }
@@ -531,6 +541,8 @@ fn install_system(
 fn elevated(task: &AdminTask, progress: &Progress) -> ResultSet {
     let mut result = ResultSet::default();
     let action = match task {
+        #[cfg(not(feature = "store"))]
+        AdminTask::Benchmark => benchmark::formal(&mut result, progress),
         AdminTask::Product(req) => apps::apply_checked(req, &mut result),
         AdminTask::Applications { keys, options } => {
             winget::elevated(keys, *options, &mut result, progress)
