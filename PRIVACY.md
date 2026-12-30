@@ -1,6 +1,6 @@
 # Confidentialité de Sentinel
 
-30 décembre 2026 · Sentinel-Maintenance pour Windows · GitHub 6.4.0, préversion GitHub 6.5 et diagnostic Store 6.0.1 · Français et anglais
+30 décembre 2026 · Sentinel-Maintenance pour Windows · GitHub 6.5.0 et diagnostic Store 6.0.1 · Français et anglais
 
 **Responsable :** Mathis Martini (mathmart), Suisse. Contact : [support@mathmart.ch](mailto:support@mathmart.ch). [Assistance du projet](https://github.com/mathmart-AI/Sentinel/blob/main/SUPPORT.md). Ne publiez pas de données personnelles dans un ticket.
 
@@ -18,7 +18,7 @@ Seul le choix du thème est mémorisé par Sentinel dans les paramètres locaux 
 
 ## Édition complète GitHub (Setup et ZIP)
 
-**Préversion 6.5 — Benchmark facultatif.** Consulter le dernier bilan WinSAT n’ajoute aucune mesure. Un test confirmé crée un bilan géré par Windows. Sentinel conserve par compte jusqu’à 30 mesures, la paire A/B et jusqu’à 30 changements vérifiés de profil depuis la plus ancienne mesure. Le fichier local `%LOCALAPPDATA%\SentinelMaintenance\benchmark-v1.json` contient les dates locales, scores, build Windows, caractéristiques matérielles, versions des pilotes graphiques, charge initiale du processeur, profil, plan d’alimentation, catégories de réglages et empreintes de comparaison. L’empreinte du disque inclut le numéro de série fourni par Windows, jamais enregistré en clair dans ce fichier. Ces données ne sont pas transmises. « Retirer » supprime une mesure de Sentinel après confirmation ; pour effacer cet historique, fermez Sentinel puis supprimez le fichier. Les bilans de Windows et les sauvegardes de profils sont distincts.
+**6.5 — Benchmark facultatif.** Consulter le dernier bilan WinSAT n’ajoute aucune mesure. Un test confirmé crée un bilan géré par Windows. Sentinel conserve par compte jusqu’à 30 mesures, la paire A/B et jusqu’à 30 changements vérifiés de profil depuis la plus ancienne mesure. Le fichier local `%LOCALAPPDATA%\SentinelMaintenance\benchmark-v1.json` contient les dates locales, scores, build Windows, caractéristiques matérielles, versions des pilotes graphiques, charge initiale du processeur, profil, plan d’alimentation, catégories de réglages et empreintes de comparaison. L’empreinte du disque inclut le numéro de série fourni par Windows, jamais enregistré en clair dans ce fichier. Ces données ne sont pas transmises. « Retirer » supprime une mesure de Sentinel après confirmation ; pour effacer cet historique, fermez Sentinel puis supprimez le fichier. Les bilans de Windows et les sauvegardes de profils sont distincts.
 
 Depuis la 6.4, la veille peut vérifier la version stable sur GitHub toutes les six heures en plus de l’ouverture, avec des tentatives espacées en cas d’échec. Ces contrôles ne transmettent ni relevé de disque ni inventaire. Les préférences et, si vous choisissez « Plus tard », la version et l’échéance du rappel sont conservées dans le registre du compte. Les alertes facultatives de capacité des disques n’enregistrent aucun historique. Si l’icône est activée, des notifications Windows peuvent afficher les lettres des lecteurs concernés ou le numéro de la nouvelle version. La veille s’arrête à la fermeture de Sentinel.
 
@@ -56,7 +56,7 @@ Pour poser une question, demander l’accès à vos données, leur rectification
 
 # Sentinel privacy notice
 
-30 December 2026 · Sentinel-Maintenance for Windows · GitHub 6.4.0, GitHub 6.5 preview and Store diagnostic 6.0.1
+30 December 2026 · Sentinel-Maintenance for Windows · GitHub 6.5.0 and Store diagnostic 6.0.1
 
 **Controller:** Mathis Martini (mathmart), Switzerland. Contact: [support@mathmart.ch](mailto:support@mathmart.ch). [Project support](https://github.com/mathmart-AI/Sentinel/blob/main/SUPPORT.md). Do not post personal data in a public issue.
 
@@ -74,7 +74,7 @@ The only preference saved by this edition is the theme in the package’s local 
 
 ## Full GitHub edition (Setup and ZIP)
 
-**6.5 preview — Optional benchmark.** Reading the latest WinSAT report adds no measurement. A confirmed run produces a report managed by Windows. Sentinel retains up to 30 measurements per account, the A/B selection and up to 30 verified profile changes since the oldest retained measurement. The local file `%LOCALAPPDATA%\SentinelMaintenance\benchmark-v1.json` includes local timestamps, scores, Windows build, hardware details, graphics driver versions, initial CPU load, profile, power plan, setting categories and comparison fingerprints. The disk fingerprint uses the serial number provided by Windows; the file does not store the raw serial number. This data is not transmitted. Use “Retirer” and confirm to remove one measurement, or close Sentinel and delete this file to clear this history. Windows reports and profile backups are separate.
+**6.5 — Optional benchmark.** Reading the latest WinSAT report adds no measurement. A confirmed run produces a report managed by Windows. Sentinel retains up to 30 measurements per account, the A/B selection and up to 30 verified profile changes since the oldest retained measurement. The local file `%LOCALAPPDATA%\SentinelMaintenance\benchmark-v1.json` includes local timestamps, scores, Windows build, hardware details, graphics driver versions, initial CPU load, profile, power plan, setting categories and comparison fingerprints. The disk fingerprint uses the serial number provided by Windows; the file does not store the raw serial number. This data is not transmitted. Use “Retirer” and confirm to remove one measurement, or close Sentinel and delete this file to clear this history. Windows reports and profile backups are separate.
 
 Starting with version 6.4, Sentinel can check GitHub for a stable version every six hours in addition to launch, retrying at increasing intervals after a failure. No disk readings or inventory are sent by these checks. Preferences and, if you choose “Later”, the version and reminder expiry are stored in the account’s registry. Optional free space alerts do not record any history. If the tray icon is enabled, Windows notifications may show the affected drive letters or the available release number. Monitoring stops on exit.
 

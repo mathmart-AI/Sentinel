@@ -21,7 +21,7 @@ function fixture(version = "6.2.0") {
 }
 
 test("all downloads and release notes follow the same stable version", () => {
-  for (const version of ["6.2.0", "6.3.0", "6.4.0", "12.11.123"]) {
+  for (const version of ["6.2.0", "6.3.0", "6.4.0", "6.5.0", "12.11.123"]) {
     const data = fixture(version);
     const release = channel.stableRelease(data);
     assert.equal(release.version, version);
@@ -139,9 +139,9 @@ test("an open page follows a new stable, pauses while hidden and recovers after 
   for (const id of ["setup", "zip", "hashes", "notes"]) {
     assert.equal(elements[id].href, "https://github.com/mathmart-AI/Sentinel/releases/latest");
   }
-  version = "6.4.0";
+  version = "6.5.0";
   events.click();
   await settle();
   assert.equal(calls, 5);
-  check("6.4.0");
+  check("6.5.0");
 });

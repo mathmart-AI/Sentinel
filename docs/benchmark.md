@@ -1,6 +1,6 @@
-# Benchmark WinSAT · préversion GitHub 6.5
+# Benchmark WinSAT · édition GitHub 6.5.0
 
-**En développement** · [Suivi #33](https://github.com/mathmart-AI/Sentinel/issues/33). La version stable 6.4 et l’édition de diagnostic du Microsoft Store ne proposent pas cet onglet. Le benchmark ne change ni les réglages du PC ni l’indice de santé de Sentinel.
+[Suivi #33](https://github.com/mathmart-AI/Sentinel/issues/33). La version 6.4 et l’édition de diagnostic du Microsoft Store ne proposent pas cet onglet. Le benchmark ne change ni les réglages du PC ni l’indice de santé de Sentinel.
 
 ## Mesurer avant et après
 

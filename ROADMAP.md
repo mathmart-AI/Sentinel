@@ -10,12 +10,12 @@
 
 ## Calendrier 6.4 à 7.0
 
-**En cours : 6.5 · Benchmark** pour l’édition complète GitHub. L’[édition de diagnostic Microsoft Store](https://apps.microsoft.com/detail/9ndd7xbrxpg6) suit son propre calendrier. À partir de la 6.5, les dates sont des cibles en heure suisse, pas des annonces de publication.
+**[6.5 · Benchmark](docs/benchmark.md)** pour l’édition complète GitHub. L’[édition de diagnostic Microsoft Store](https://apps.microsoft.com/detail/9ndd7xbrxpg6) suit son propre calendrier. À partir de la 6.6, les dates sont des cibles en heure suisse, pas des annonces de publication.
 
 | Version | Début | Fin incluse | Résultat visé |
 | --- | --- | --- | --- |
 | [6.4 · Veille et alertes](https://github.com/mathmart-AI/Sentinel/issues/29) | 28/12/2026 | 28/12/2026 | [Livrée le 28 décembre](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.4.0) : alertes d’espace disque et veille facultative. |
-| [6.5 · Benchmark WinSAT et historique avant/après](https://github.com/mathmart-AI/Sentinel/issues/33) | 30/12/2026 | 29/01/2027 | Épingler une mesure de référence et comparer les scores après un changement, même après redémarrage. |
+| [6.5 · Benchmark WinSAT et historique avant/après](https://github.com/mathmart-AI/Sentinel/issues/33) | 30/12/2026 | 30/12/2026 | Épingler une mesure de référence et comparer les scores après un changement, même après redémarrage. |
 | [6.6 · Séries de mesures et export CSV](https://github.com/mathmart-AI/Sentinel/issues/37) | 01/02/2027 | 26/02/2027 | Distinguer une variation normale d’un changement répété et vérifier le retour après restauration. |
 | [6.7 · Démarrage et impact des applications](https://github.com/mathmart-AI/Sentinel/issues/38) | 01/03/2027 | 26/03/2027 | Suivre les démarrages comparables et identifier les applications qui retardent la disponibilité du PC. |
 | [6.8 · Fichiers cloud et entretien planifié](https://github.com/mathmart-AI/Sentinel/issues/39) | 29/03/2027 | 30/04/2027 | Libérer uniquement la copie locale des fichiers synchronisés et programmer un entretien sur demande. |
@@ -30,8 +30,8 @@ gantt
     section Suivi
     6.4 Veille et alertes   :done, v64, 2026-12-28, 2026-12-29
     section Performances
-    6.5 Benchmark           :active, v65, 2026-12-30, 2027-01-30
-    6.6 Séries et CSV       :v66, 2027-02-01, 2027-02-27
+    6.5 Benchmark           :done, v65, 2026-12-30, 2026-12-31
+    6.6 Séries et CSV       :active, v66, 2027-02-01, 2027-02-27
     6.7 Démarrage           :v67, 2027-03-01, 2027-03-27
     section Entretien
     6.8 Cloud et entretien  :v68, 2027-03-29, 2027-05-01

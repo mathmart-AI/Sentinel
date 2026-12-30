@@ -1,6 +1,6 @@
-# Sentinel Maintenance · 6.4.0
+# Sentinel Maintenance · 6.5.0
 
-> **Branche de développement 6.5.0-preview.1** · Le [benchmark WinSAT](docs/benchmark.md) compare deux évaluations locales avant et après un changement de profil. Il reste à valider sur PC Windows 10 et 11. Les téléchargements ci-dessous correspondent à la **stable 6.4.0**, sans cet onglet. L’édition de diagnostic du Store n’est pas modifiée.
+Avec le [benchmark WinSAT](docs/benchmark.md), comparez deux essais sur le même PC, même après un redémarrage. Aucun test de charge ne démarre sans votre accord.
 
 [Veille et alertes](docs/veille.md) : gardez Sentinel réduit, vérifiez les nouvelles versions et soyez prévenu si un disque manque d’espace. Les alertes et l’icône près de l’horloge s’activent dans **Profils**.
 
@@ -8,11 +8,11 @@
 
 [Wiki](https://github.com/mathmart-AI/Sentinel/wiki) · [Feuille de route et calendrier](ROADMAP.md) · [Jalons](https://github.com/mathmart-AI/Sentinel/milestones) · [Assistance](SUPPORT.md) · [Sécurité](SECURITY.md) · [Contribuer](CONTRIBUTING.md)
 
-**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v6.4.0/Sentinel-Setup-6.4.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v6.4.0/Sentinel-6.4.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v6.4.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
+**[Télécharger le Setup Windows x64 (.exe)](https://github.com/mathmart-AI/Sentinel/releases/download/v6.5.0/Sentinel-Setup-6.5.0-x64.exe)** · [ZIP avec le même installateur](https://github.com/mathmart-AI/Sentinel/releases/download/v6.5.0/Sentinel-6.5.0-Windows-x64.zip) · [Empreintes SHA-256](https://github.com/mathmart-AI/Sentinel/releases/download/v6.5.0/SHA256SUMS.txt) · [Dernière version](https://github.com/mathmart-AI/Sentinel/releases/latest)
 
-Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser Sentinel 6.4.0.
+Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AMD)**. L’interface et le moteur sont écrits en Rust. Pas de serveur local, de navigateur intégré, de Node.js ni de script PowerShell à installer pour utiliser Sentinel 6.5.0.
 
-**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. Vous pouvez passer directement des versions 5.7, 5.8, 5.9, 6.0.0, 6.0.1, 6.1.0, 6.2.0 ou 6.3.0 à la 6.4.0, sans installer les versions intermédiaires. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
+**Depuis la 5.6**, ouvrez **Mises à jour → Vérifier la version de Sentinel** ou acceptez la proposition à l’ouverture. Vous pouvez passer directement des versions 5.7, 5.8, 5.9, 6.0.0, 6.0.1, 6.1.0, 6.2.0, 6.3.0 ou 6.4.0 à la 6.5.0, sans installer les versions intermédiaires. [Guide illustré 5.7 : applications, pilotes et catalogue signé](docs/catalogue.md).
 
 **Déjà sur la 5.4 ou la 5.5 ?** Le dépôt a été renommé. Fermez Sentinel, téléchargez le Setup ci-dessus et lancez-le une fois, sans désinstaller l’ancienne version. Laissez **Relancer Sentinel** coché et cliquez sur **Terminer**. [Guide 5.6 : mise à niveau, démarrage et analyses](docs/guide-5.6.md).
 
@@ -21,6 +21,12 @@ Application de maintenance en français pour **Windows 10 et 11 x64 (Intel ou AM
 **Depuis la 5.9** · [Nettoyage ciblé](docs/nettoyage.md) : comparez les six catégories, choisissez celles à traiter et contrôlez le bilan de chacune.
 
 **Depuis la 6.0** · [Applications](docs/applications.md) : recherchez les logiciels de bureau, MSIX, WinGet et portables, mesurez un dossier compatible et prévisualisez la réparation ou le retrait de produits MSI vérifiés. Les autres fiches restent en lecture seule.
+
+## Nouveautés de la 6.5.0
+
+Dans **[Benchmark](docs/benchmark.md)** (édition complète), consultez le dernier bilan Windows sans relancer le test, ou mesurez une référence A sur secteur. Après un changement de réglage, confirmez une seconde mesure B. Sentinel conserve jusqu’à 30 mesures par compte. Les écarts du processeur, de la mémoire, du disque et du bureau graphique sont exprimés en points, pas en FPS. Une comparaison peu fiable est masquée et expliquée.
+
+WinSAT peut être indisponible. La validation automatisée se limite à la lecture native et aux scénarios simulés ; les essais de charge sur PC Windows 10 et 11 restent à effectuer.
 
 ## Nouveautés de la 6.4.0
 
@@ -66,8 +72,8 @@ Le moniteur ne demande pas les droits administrateur. Les mesures restent en mé
 
 ## Sur le PC Windows
 
-1. Téléchargez **Sentinel-Setup-6.4.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v6.4.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.4.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
-2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-6.4.0-x64.exe -Algorithm SHA256` aux empreintes publiées. Pour vérifier la [provenance GitHub](https://github.com/mathmart-AI/Sentinel/attestations), utilisez `gh attestation verify .\Sentinel-Setup-6.4.0-x64.exe -R mathmart-AI/Sentinel --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Procédure de vérification](docs/publication.md).
+1. Téléchargez **Sentinel-Setup-6.5.0-x64.exe** via le lien ci-dessus, sans compte GitHub. Ce fichier suffit pour installer Sentinel. Si vous choisissez le ZIP de la [version v6.5.0](https://github.com/mathmart-AI/Sentinel/releases/tag/v6.5.0), extrayez-le d’abord. Les archives *Source code* et *Code → Download ZIP* ne contiennent pas le Setup.
+2. Le Setup ne possède pas de **signature Authenticode** : Windows peut afficher « Éditeur inconnu ». Comparez `Get-FileHash .\Sentinel-Setup-6.5.0-x64.exe -Algorithm SHA256` aux empreintes publiées. Pour vérifier la [provenance GitHub](https://github.com/mathmart-AI/Sentinel/attestations), utilisez `gh attestation verify .\Sentinel-Setup-6.5.0-x64.exe -R mathmart-AI/Sentinel --source-ref refs/heads/main --deny-self-hosted-runners`. Ne désactivez pas SmartScreen ni l’antivirus. [Procédure de vérification](docs/publication.md).
 3. Fermez toute version de Sentinel déjà ouverte. Double-cliquez sur le Setup et autorisez l’installation pour le PC. À la fin de l’installation, cochez **Ouvrir Sentinel** ou utilisez le raccourci du menu Démarrer ou du Bureau. L’installation ne lance aucun nettoyage, aucune mise à jour ni optimisation.
 4. Ouvrez Sentinel normalement, puis acceptez la demande Windows pour cette session. **Lancer le bilan** donne un résumé rapide. **Diagnostics → Diagnostic complet** enregistre un rapport local, sans modifier les réglages.
 5. Pour rechercher des virus, ouvrez **Sécurité → Analyse rapide**. Dans **Mises à jour**, choisissez **Tout mettre à jour** pour le lot global, ou cochez uniquement les pilotes, paquets Windows et applications souhaités puis cliquez sur **Installer la sélection**. Vérifiez le récapitulatif et les accords avant de confirmer.
