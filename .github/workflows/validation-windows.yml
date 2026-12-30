@@ -59,6 +59,13 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
       - name: Tests natifs et rendu logiciel
         run: cargo test --locked
+      - name: Benchmark · contexte et dernier bilan en lecture seule, sans évaluation
+        timeout-minutes: 3
+        run: |
+          $result = cargo test --locked windows::benchmark::tests::live_read_only -- --exact --ignored --nocapture
+          $code = $LASTEXITCODE
+          $result | Write-Output
+          if ($code -ne 0 -or -not ($result -match 'test result: ok\. 1 passed;')) { throw 'Benchmark read-only test missing or failed' }
       - name: Mesures natives du moniteur en lecture seule
         run: |
           $result = cargo test --locked windows::monitor::tests::live_monitor -- --exact --ignored --nocapture
@@ -197,7 +204,7 @@ jobs:
           if (@(InstalledProcesses).Count -ne 0) { throw 'Silent setup opened the desktop' }
           $uninstall = Start-Process (Join-Path $root 'Desinstaller.exe') -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $app) -or (Test-Path $key)) { throw 'Uninstall failed' }
-      - name: Mise à jour intégrée depuis les versions 5.7 à 6.3.0, relance, réduction et icône
+      - name: Mise à jour intégrée depuis les versions 5.7 à 6.4.0, relance, réduction et icône
         timeout-minutes: 12
         run: |
           $ErrorActionPreference = 'Stop'
@@ -219,6 +226,7 @@ jobs:
             @{ version = '6.1.0'; asset = '947250813'; hash = '7ceffe974cf61e4fb51683402e6825028e2142379f2b7d6c331c1bc12372b6b9' }
             @{ version = '6.2.0'; asset = '948547247'; hash = '7d6fa273def81e214bdaf52647ec77f30f17e04ce82331e5318e5b7523b20676' }
             @{ version = '6.3.0'; asset = '954444559'; hash = '86b12449663a8ccd9e66b16e0fe5bfaed331f16cef54ae1f46e6cb7ff0b6fe3f' }
+            @{ version = '6.4.0'; asset = '960437204'; hash = '5c1c953b5b197d0285e9fed61a55148ceb4f71355d962e10183c1b783390497a' }
           )
           foreach ($previous in $versions) {
             $version = $previous.version
@@ -316,7 +324,7 @@ jobs:
               if (-not $p.Responding) { throw 'Unresponsive after restore' }
               Write-Host "Verified minimize and restore: $expected"
               if (-not $p.CloseMainWindow() -or -not $p.WaitForExit(15000)) { throw 'Updated window did not close' }
-              if ($version -eq '6.3.0') {
+              if ($version -in '6.3.0','6.4.0') {
                 python installer/watch_window.py
                 if ($LASTEXITCODE -ne 0) { throw 'Installed notification window test failed' }
               }

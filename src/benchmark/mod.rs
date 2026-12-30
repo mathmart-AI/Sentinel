@@ -143,8 +143,10 @@ impl Context {
         if different(&self.build, &b.build) {
             return Some("Build Windows différente ou inconnue");
         }
-        if !matches!((self.load,b.load), (Some(x),Some(y)) if x<=MAX_LOAD && y<=MAX_LOAD && x.abs_diff(y)<=15)
-        {
+        if !matches!(
+            (self.load, b.load),
+            (Some(x), Some(y)) if x <= MAX_LOAD && y <= MAX_LOAD && x.abs_diff(y) <= 15
+        ) {
             return Some("Charge initiale élevée, variable ou inconnue");
         }
         if self.scheme.is_none() || b.scheme.is_none() {

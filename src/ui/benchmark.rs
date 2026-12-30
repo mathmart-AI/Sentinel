@@ -140,8 +140,11 @@ fn edit<'a>(name: &'static str, selection: Select, allowed: bool) -> View<'a> {
 }
 
 fn history<'a>(book: &'a Journal, idle: bool) -> View<'a> {
-    let mut body=column![
-        row![container(label("Historique local")).width(Fill),badge(format!("{} / {MAX_RUNS}",book.runs.len()),BLUE)].align_y(Center),
+    let mut body = column![
+        row![
+            container(label("Historique local")).width(Fill),
+            badge(format!("{} / {MAX_RUNS}", book.runs.len()), BLUE)
+        ].align_y(Center),
         note("Choisissez A, puis une mesure B plus récente. À la limite de 30 essais, le plus ancien est remplacé, sauf la référence A."),
     ].spacing(12);
     for run in book.runs.iter().rev() {
@@ -275,7 +278,9 @@ pub(super) fn view(app: &App) -> View<'_> {
     ]
     .spacing(14);
     if !app.benchmark_available() {
-        body=body.push(note("Historique inaccessible. Vérifiez le dossier local et benchmark-v1.json, puis rouvrez Sentinel. La consultation du bilan Windows reste disponible."));
+        body = body.push(note(
+            "Historique inaccessible. Vérifiez le dossier local et benchmark-v1.json, puis rouvrez Sentinel. La consultation du bilan Windows reste disponible.",
+        ));
     } else if app.restart {
         body = body.push(note(
             "Terminez le redémarrage demandé par Windows avant de mesurer.",
@@ -298,8 +303,8 @@ pub(super) fn view(app: &App) -> View<'_> {
         }
         body = body.push(hardware(a, b));
     } else {
-        body=body.push(card(column![
-            badge("Avant / après",TEAL),
+        body = body.push(card(column![
+            badge("Avant / après", TEAL),
             label("1   Mesurez le PC au repos"),
             note("Branchez le PC et fermez les applications lourdes. Le test complet sollicite le matériel pendant plusieurs minutes et requiert les droits administrateur."),
             label("2   Changez un seul réglage"),
@@ -311,10 +316,10 @@ pub(super) fn view(app: &App) -> View<'_> {
     if !book.runs.is_empty() {
         body = body.push(history(book, idle));
     }
-    body=body.push(card(column![
+    body = body.push(card(column![
         label("Et les jeux ?"),
         note("Le graphisme du bureau n’indique pas les FPS en jeu. Utilisez une capture PresentMon dans le Moniteur. Ces mesures ne changent pas le score de santé sur 100."),
-        light("Ouvrir le Moniteur",Message::Go(Page::Monitor)),
+        light("Ouvrir le Moniteur", Message::Go(Page::Monitor)),
     ].spacing(7)));
     body.into()
 }

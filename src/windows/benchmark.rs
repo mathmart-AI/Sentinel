@@ -260,7 +260,10 @@ pub(super) fn measure(progress: &Progress) -> Result<ResultSet, String> {
         progress("Vérification des conditions de mesure…".into());
         if !plugged_in() || !conditions::unchanged(&before) {
             out.winsat = None;
-            out.error("Mesure écartée","Alimentation, profil ou matériel modifié pendant la mesure. Recommencez dans des conditions stables.");
+            out.error(
+                "Mesure écartée",
+                "Alimentation, profil ou matériel modifié pendant la mesure. Recommencez dans des conditions stables.",
+            );
         } else {
             out.measured = Some(Box::new(before));
         }
@@ -271,6 +274,45 @@ pub(super) fn measure(progress: &Progress) -> Result<ResultSet, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Read Windows context and an existing report only. Never start WinSAT."]
+    fn live_read_only() {
+        use crate::{model::Job, windows};
+
+        // Exercise the same dispatcher as the UI. Server and fresh client
+        // images often have no WinSAT component or no formal report.
+        let previous = windows::execute(&Job::ReadBenchmark, &|_| {});
+        match previous {
+            Ok(out) => {
+                assert!(out.winsat.is_some());
+                assert!(out.measured.is_none() && out.benchmark.is_none());
+                println!("WinSAT: existing report, read only");
+            }
+            Err(reason) if reason == MISSING || reason == UNAVAILABLE => {
+                println!("WinSAT: no component or no usable formal report");
+            }
+            Err(reason) => panic!("Unexpected report status: {reason}"),
+        }
+        let _com = windows::Apartment::new(windows::COINIT_APARTMENTTHREADED).unwrap();
+        let initial = conditions::collect();
+        let ctx = &initial.context;
+        assert!(ctx.build.is_some() && ctx.cpu.is_some());
+        assert!(ctx.load.is_none_or(|n| n <= 100));
+        assert!(ctx.disk_key.is_none() || ctx.disk.is_some());
+        assert!(ctx.drivers.is_none() || ctx.graphics.is_some());
+        assert!(ctx.scheme.is_some() || ctx.reason(ctx, 0).is_some());
+        // Do not log the hardware labels, settings, scores or identifiers.
+        println!(
+            "Context present: load={} power={} RAM={} disk={} graphics={} stable={}",
+            ctx.load.is_some(),
+            ctx.scheme.is_some(),
+            ctx.memory.is_some(),
+            ctx.disk.is_some(),
+            ctx.graphics.is_some(),
+            conditions::unchanged(&initial)
+        );
+    }
 
     #[test]
     fn only_the_documented_completion_code_counts() {

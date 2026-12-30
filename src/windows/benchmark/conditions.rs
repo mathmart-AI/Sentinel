@@ -47,12 +47,19 @@ fn list(rows: &[Value], describe: impl Fn(&Value) -> Option<String>) -> Option<S
 fn disk(conn: &WMIConnection, context: &mut Context) -> Option<()> {
     // system_drive() accepts a single drive letter followed by a colon.
     let drive = system_drive().ok()?;
-    let parts=query(conn,&format!("ASSOCIATORS OF {{Win32_LogicalDisk.DeviceID='{drive}'}} WHERE AssocClass=Win32_LogicalDiskToPartition")).ok()?;
+    let partitions = format!(
+        "ASSOCIATORS OF {{Win32_LogicalDisk.DeviceID='{drive}'}} \
+         WHERE AssocClass=Win32_LogicalDiskToPartition"
+    );
+    let parts = query(conn, &partitions).ok()?;
     let [part] = parts.as_slice() else {
         return None;
     };
     let idx = u32::try_from(part["DiskIndex"].as_u64()?).ok()?;
-    let disks=query(conn,&format!("SELECT Model, Size, SerialNumber, FirmwareRevision FROM Win32_DiskDrive WHERE Index={idx}")).ok()?;
+    let physical = format!(
+        "SELECT Model, Size, SerialNumber, FirmwareRevision FROM Win32_DiskDrive WHERE Index={idx}"
+    );
+    let disks = query(conn, &physical).ok()?;
     let [disk] = disks.as_slice() else {
         return None;
     };

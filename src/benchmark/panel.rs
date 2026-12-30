@@ -107,13 +107,17 @@ impl Work {
             _ => return,
         };
         match updated {
-            Err(e) => result.error("Historique inchangé",e),
-            Ok(_) if book.save(&self.dir,&self.before).is_err() => result.push(Level::Warning,
+            Err(e) => result.error("Historique inchangé", e),
+            Ok(_) if book.save(&self.dir, &self.before).is_err() => result.push(
+                Level::Warning,
                 "Historique du benchmark inchangé",
-                "Enregistrement impossible. Vérifiez l’espace disponible et le fichier benchmark-v1.json puis rouvrez Sentinel."),
+                "Enregistrement impossible. Vérifiez l’espace disponible et le fichier benchmark-v1.json puis rouvrez Sentinel.",
+            ),
             Ok(text) => {
-                result.benchmark=Some(Box::new(book));
-                if !matches!(job,Job::Apply(_)) {result.push(Level::Ok,job.title(),text);}
+                result.benchmark = Some(Box::new(book));
+                if !matches!(job, Job::Apply(_)) {
+                    result.push(Level::Ok, job.title(), text);
+                }
             }
         }
     }
