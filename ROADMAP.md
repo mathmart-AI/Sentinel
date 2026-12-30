@@ -111,6 +111,17 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 - Sur activation, signaler un manque d’espace sur les disques fixes et proposer une icône près de l’horloge, sans installer, nettoyer ni démarrer de service.
 - Tester la mise à niveau depuis la 6.3.0 et le retour à l’application réduite, sans perdre les opérations en cours.
 
+### [Benchmark · WinSAT et historique avant et après optimisation](https://github.com/mathmart-AI/Sentinel/issues/33)
+
+**Deuxième cycle · version et date à définir.** Dans l’édition complète, conserver une mesure de référence et vérifier ce qui change après une optimisation, même si le PC a redémarré.
+
+- **Avant.** Dans l’onglet **Benchmark**, consulter le dernier bilan disponible ou lancer `winsat formal` après confirmation. Indiquer la charge et les droits requis. Épingler un résultat valide comme référence A.
+- **Après.** Retrouver A et les réglages effectivement modifiés. Lancer un second essai B sur demande, puis afficher les deux scores et l’écart en points pour l’indice WinSAT, le processeur, la mémoire, le disque principal et le graphisme du bureau.
+- **Historique.** Garder les essais datés sur le PC, par compte. Permettre de choisir deux mesures, de revoir le profil associé et d’effacer des entrées. Signaler les changements de matériel, de pilote, de version de Windows, d’alimentation ou de charge de fond. Masquer les écarts non comparables et expliquer pourquoi.
+- **Lecture des scores.** Garder l’indice de santé de Sentinel séparé. Sur Windows 10 et 11, exclure des comparaisons [le score 3D de WinSAT](https://learn.microsoft.com/fr-fr/windows/win32/winsat/win32-winsat), qui ne mesure plus les performances en jeu. Pour les FPS et les temps d’image, renvoyer au [comparatif PresentMon](docs/temps-image.md).
+
+**Recette sur Windows 10 et 11 x64.** Vérifier la reprise après redémarrage, une hausse, une baisse et un changement de disque. Si WinSAT manque, si l’élévation est refusée ou si Windows renvoie un ancien bilan, conserver A sans créer de faux résultat B.
+
 ## Règles communes de livraison
 
 - Navigation et réduction possibles pendant une analyse. Pas de maintenance ni de téléchargement d’un installateur au démarrage sans accord.
@@ -121,6 +132,9 @@ Le premier livrable est **une analyse en lecture seule** : comprendre où est l�
 
 ## À arbitrer après la 6.4
 
+- **Répétabilité des scores.** Comparer la médiane et la dispersion de plusieurs essais par profil. Proposer une troisième mesure après restauration confirmée et vérifier les réglages réellement rétablis.
+- **Rapport avant/après.** Prévisualiser et exporter en CSV les mesures choisies et leurs écarts, sans nom de compte, identifiant du PC ni chemin personnel.
+- **Temps de démarrage.** Suivre la durée des derniers démarrages avant et après une modification des applications lancées à la connexion. Séparer démarrage complet, démarrage rapide et sortie de veille lorsque Windows permet de les distinguer.
 - Libération locale des fichiers cloud par le fournisseur et entretien planifié uniquement sur demande.
 - Pas de nettoyage général du registre, d’arrêt automatique de services ni de promesse de gain en FPS.
 
