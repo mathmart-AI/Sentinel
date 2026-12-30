@@ -1,4 +1,6 @@
-# Sentinel Maintenance · 6.5.0
+# Sentinel Maintenance · 7.0.0-preview.1
+
+**Branche de travail, non publiée.** Essayez le thème **Verre fumé**, personnalisez la vue d’ensemble et parcourez le menu au clavier avec **F6**, **Tab**, **Entrée** et **Échap**. [Guide du prototype et préparation de l’édition diagnostic](docs/preview-7.md). Les téléchargements ci-dessous concernent la **6.5.0 stable sur GitHub**, pas la V7.
 
 Avec le [benchmark WinSAT](docs/benchmark.md), comparez deux essais sur le même PC, même après un redémarrage. Aucun test de charge ne démarre sans votre accord.
 

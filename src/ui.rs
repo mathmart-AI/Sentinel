@@ -15,6 +15,7 @@ mod storage;
 mod timeline;
 #[cfg(not(feature = "store"))]
 mod watch;
+mod widgets;
 use crate::{
     Destination,
     app::{App, Category, Message, Page},
@@ -75,23 +76,47 @@ fn surface(fill: Color, stroke: Color, r: f32) -> container::Style {
 }
 
 fn elevation(theme: &iced::Theme, raised: bool) -> iced::Shadow {
+    if contrast_mode(theme) || (graphite(theme) && !glass(theme)) {
+        return iced::Shadow::default();
+    }
     let alpha = if theme.extended_palette().is_dark {
         0.18
     } else {
         0.055
     };
     iced::Shadow {
-        color: NAV.scale_alpha(alpha),
+        color: if glass(theme) {
+            Color::BLACK.scale_alpha(0.24)
+        } else {
+            NAV.scale_alpha(alpha)
+        },
         offset: iced::Vector::new(0., if raised { 4. } else { 2. }),
         blur_radius: if raised { 12. } else { 6. },
     }
+}
+
+fn panel_style(t: &iced::Theme) -> container::Style {
+    let mut style = surface(
+        PAPER.get(t),
+        LINE.get(t),
+        if graphite(t) { 20. } else { 16. },
+    );
+    if glass(t) {
+        style = style.background(
+            iced::gradient::Linear::new(2.45)
+                .add_stop(0., color!(0x474440))
+                .add_stop(0.54, PAPER.get(t))
+                .add_stop(1., color!(0x35322f)),
+        );
+    }
+    style.shadow(elevation(t, false))
 }
 
 fn card<'a>(content: impl Into<View<'a>>) -> View<'a> {
     container(content)
         .width(Fill)
         .padding(18)
-        .style(|t| surface(PAPER.get(t), LINE.get(t), 16.).shadow(elevation(t, false)))
+        .style(panel_style)
         .into()
 }
 
@@ -277,18 +302,70 @@ const NAVIGATION: &[(Page, Icon)] = &[
     (Page::History, Icon::Clock),
 ];
 
+fn destinations() -> impl Iterator<Item = Page> {
+    NAVIGATION
+        .iter()
+        .map(|&(p, _)| p)
+        .filter(|p| !crate::store::ENABLED || crate::store::page(*p))
+}
+pub(crate) fn nav_index(page: Page) -> usize {
+    destinations().position(|p| p == page).unwrap_or_default()
+}
+pub(crate) fn nav_count() -> usize {
+    destinations().count()
+}
+pub(crate) fn nav_page(index: usize) -> Option<Page> {
+    destinations().nth(index)
+}
+
 fn sidebar(app: &App, compact: bool) -> View<'_> {
+    let t = app.theme();
+    let graphite = graphite(&t);
+    let p = t.palette();
+    let (base, foreground, bright, selected, selected_text, hover, weak) = if contrast_mode(&t) {
+        (
+            p.background,
+            p.text,
+            p.text,
+            p.primary,
+            p.success,
+            p.background,
+            p.text,
+        )
+    } else if graphite {
+        (
+            color!(0x211f1e),
+            MUTED.get(&t),
+            INK.get(&t),
+            TEAL.get(&t),
+            color!(0x252220),
+            color!(0x474440),
+            color!(0xc5beb5),
+        )
+    } else {
+        (
+            NAV,
+            PALE,
+            Color::WHITE,
+            NAV_ACTIVE,
+            MINT,
+            NAV_HOVER,
+            color!(0x96afc5),
+        )
+    };
+    let accent = if graphite || contrast_mode(&t) {
+        bright
+    } else {
+        MINT
+    };
     let logo = svg(svg::Handle::from_memory(
         include_bytes!("../assets/sentinel.svg").as_slice(),
     ))
     .width(if compact { 32 } else { 38 })
     .height(if compact { 32 } else { 38 });
-    let brand = row![
-        logo,
-        text("Sentinel").color(Color::WHITE).size(23).font(BOLD)
-    ]
-    .spacing(10)
-    .align_y(Center);
+    let brand = row![logo, text("Sentinel").color(bright).size(23).font(BOLD)]
+        .spacing(10)
+        .align_y(Center);
     let mut list = column![].spacing(if compact { 1 } else { 3 });
     for &(page, symbol) in NAVIGATION {
         if crate::store::ENABLED && !crate::store::page(page) {
@@ -300,18 +377,19 @@ fn sidebar(app: &App, compact: bool) -> View<'_> {
                 Page::Updates => Some("GESTION"),
                 Page::Programs if crate::store::ENABLED => Some("GESTION"),
                 Page::Profiles => Some("OUTILS"),
+                Page::Storage if crate::store::ENABLED => Some("OUTILS"),
                 _ => None,
             };
             if let Some(title) = group {
                 list = list.push(
-                    container(text(title).size(11).font(MEDIUM).color(color!(0x96afc5)))
-                        .padding([6, 12]),
+                    container(text(title).size(11).font(MEDIUM).color(weak)).padding([6, 12]),
                 );
             }
         }
         let name = page.label();
         let active = app.page == page;
-        let tint = if active { MINT } else { PALE };
+        let tint = if active { selected_text } else { foreground };
+        let focused = app.workspace.focus == Some(nav_index(page));
         let mut link = row![
             icon(symbol, tint, 18),
             text(name)
@@ -327,7 +405,7 @@ fn sidebar(app: &App, compact: bool) -> View<'_> {
             || (page == Page::Storage && app.storage.running())
             || (page == Page::Programs && app.programs.running())
         {
-            link = link.push(icon(Icon::Clock, MINT, 15));
+            link = link.push(icon(Icon::Clock, tint, 15));
         } else if page == Page::Updates {
             let system = app.automatic_keys().len();
             let count = system
@@ -345,9 +423,9 @@ fn sidebar(app: &App, compact: bool) -> View<'_> {
                     count.to_string()
                 };
                 link = link.push(
-                    container(text(count).color(MINT).size(12).font(BOLD))
+                    container(text(count).color(tint).size(12).font(BOLD))
                         .padding([1, 6])
-                        .style(|_| surface(MINT.scale_alpha(0.12), Color::TRANSPARENT, 20.)),
+                        .style(move |_| surface(tint.scale_alpha(0.12), Color::TRANSPARENT, 20.)),
                 );
             }
         }
@@ -360,22 +438,25 @@ fn sidebar(app: &App, compact: bool) -> View<'_> {
             .style(move |_, status| button::Style {
                 background: Some(
                     if active {
-                        NAV_ACTIVE
+                        selected
                     } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                        NAV_HOVER
+                        hover
                     } else {
-                        NAV
+                        base
                     }
                     .into(),
                 ),
                 border: edge(
-                    if active {
-                        MINT.scale_alpha(0.18)
+                    if focused {
+                        tint
+                    } else if active {
+                        tint.scale_alpha(0.18)
                     } else {
                         Color::TRANSPARENT
                     },
-                    10.,
-                ),
+                    12.,
+                )
+                .width(if focused { 2. } else { 1. }),
                 ..Default::default()
             })
             .on_press_maybe(app.confirmation.is_none().then_some(Message::Go(page)));
@@ -383,20 +464,20 @@ fn sidebar(app: &App, compact: bool) -> View<'_> {
     }
     let rights: View<'_> = if crate::store::ENABLED {
         column![
-            text("Diagnostic local").size(14).font(MEDIUM).color(MINT),
-            text("Lecture seule").size(13).color(PALE),
+            text("Diagnostic local").size(14).font(MEDIUM).color(accent),
+            text("Lecture seule").size(13).color(foreground),
         ]
         .spacing(4)
         .into()
     } else if let Some(same) = app.admin {
         row![
-            icon(Icon::Shield, MINT, 16),
+            icon(Icon::Shield, accent, 16),
             text(if same {
                 "Droits actifs"
             } else {
                 "Droits Windows"
             })
-            .color(PALE)
+            .color(foreground)
             .size(13)
         ]
         .spacing(8)
@@ -417,43 +498,52 @@ fn sidebar(app: &App, compact: bool) -> View<'_> {
     .text_size(13)
     .width(Fill)
     .padding([6, 9])
-    .style(|_, status| iced::widget::pick_list::Style {
-        background: NAV_HOVER.into(),
-        text_color: Color::WHITE,
-        handle_color: PALE,
-        placeholder_color: PALE,
+    .style(move |_, status| iced::widget::pick_list::Style {
+        background: hover.into(),
+        text_color: bright,
+        handle_color: foreground,
+        placeholder_color: foreground,
         border: edge(
             match status {
-                iced::widget::pick_list::Status::Active => PALE.scale_alpha(0.2),
-                _ => MINT,
+                iced::widget::pick_list::Status::Active => foreground.scale_alpha(0.8),
+                _ => accent,
             },
             9.,
         ),
     });
     let footer = column![
-        row![text("Thème").size(13).color(PALE), selector]
+        row![text("Thème").size(13).color(foreground), selector]
             .spacing(8)
             .align_y(Center),
+        (app.effects.contrast.is_some() || (graphite && !app.effects.transparency)).then(|| text(
+            if app.effects.contrast.is_some() {
+                "Contraste Windows"
+            } else {
+                "Effets réduits"
+            }
+        )
+        .size(12)
+        .color(foreground)),
         app.appearance_unsaved
-            .then(|| text("Pour cette session").size(12).color(PALE)),
+            .then(|| text("Pour cette session").size(12).color(foreground)),
         rights,
         text(concat!("v", env!("CARGO_PKG_VERSION")))
             .size(12)
-            .color(color!(0x91acc7))
+            .color(weak)
     ]
     .spacing(if compact { 5 } else { 9 });
     container(
         column![
             container(brand).padding([6, 10]),
-            scrollable(list).height(Fill).width(Fill),
+            scrollable(list).id("navigation").height(Fill).width(Fill),
             container(footer).padding([6, 9]).width(Fill)
         ]
         .spacing(if compact { 6 } else { 11 }),
     )
     .height(Fill)
-    .width(212)
+    .width(220)
     .padding([if compact { 10 } else { 17 }, 13])
-    .style(|_| container::Style::default().background(NAV))
+    .style(move |_| container::Style::default().background(base))
     .into()
 }
 
@@ -731,14 +821,33 @@ pub fn view(app: &App) -> View<'_> {
         };
         body = body.push(page);
     }
-    let body = container(body).padding([26, 30]).max_width(1160);
-    row![
-        iced::widget::responsive(move |space| sidebar(app, space.height < 750.)).width(212),
+    let body = container(body)
+        .padding(iced::Padding {
+            top: 20. + app.workspace.offset(),
+            right: 24.,
+            bottom: 24.,
+            left: 24.,
+        })
+        .max_width(1160);
+    container(row![
+        iced::widget::responsive(move |space| sidebar(app, space.height < 750.)).width(220),
         scrollable(container(body).center_x(Fill))
             .id("page")
             .height(Fill)
             .width(Fill)
-    ]
+    ])
+    .style(|t| {
+        if glass(t) {
+            container::Style::default().background(
+                iced::gradient::Linear::new(2.48)
+                    .add_stop(0., color!(0x474440))
+                    .add_stop(0.58, BG.get(t))
+                    .add_stop(1., color!(0x2e2b29)),
+            )
+        } else {
+            container::Style::default().background(BG.get(t))
+        }
+    })
     .into()
 }
 

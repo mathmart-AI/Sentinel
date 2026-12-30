@@ -33,12 +33,28 @@ pub fn job(job: &Job) -> bool {
 }
 
 pub fn permits(action: &Message) -> bool {
+    use crate::app::workspace::Action as Layout;
     use Message::*;
     match action {
         Go(p) => page(*p),
         Request(j) => job(j),
         Minimize
         | Appearance(_)
+        | Workspace(
+            Layout::Configure
+            | Layout::Simple(_)
+            | Layout::Show(..)
+            | Layout::Select(_)
+            | Layout::Period(_)
+            | Layout::Hints(_)
+            | Layout::Reset
+            | Layout::Focus
+            | Layout::Next(_)
+            | Layout::Enter
+            | Layout::Escape
+            | Layout::ChartKey(..)
+            | Layout::Frame(_),
+        )
         | SystemDark(_)
         | Close
         | Tick
@@ -220,6 +236,10 @@ mod tests {
             );
             for label in [
                 "Tout corriger",
+                "Benchmark",
+                "Voir le benchmark",
+                "Dernier WinSAT",
+                "Mesurer A",
                 "Mises à jour",
                 "Activer les droits",
                 "Profils",
@@ -270,7 +290,7 @@ mod tests {
         }
         for (page, appearance, suffix) in [
             (Page::Home, crate::appearance::Appearance::System, ""),
-            (Page::Home, crate::appearance::Appearance::Dark, "-dark"),
+            (Page::Home, crate::appearance::Appearance::Glass, "-glass"),
             (Page::Programs, crate::appearance::Appearance::Light, ""),
         ] {
             app.appearance = appearance;

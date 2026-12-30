@@ -1,8 +1,8 @@
 # Verre fumé pour Sentinel v7
 
-**Proposition pour Windows 10 et 11 x64** · [Feuille de route](../ROADMAP.md#v7--thème-verre-fumé) · [Avancement et critères de livraison](https://github.com/mathmart-AI/Sentinel/issues/35)
+[**Prototype natif pour Windows 10 et 11 x64**](preview-7.md) · [Feuille de route](../ROADMAP.md#v7--thème-verre-fumé) · [Avancement et critères de livraison](https://github.com/mathmart-AI/Sentinel/issues/35)
 
-Le thème doit rendre immédiatement visibles l’état du PC et l’action disponible. L’utilisateur choisit **Apparence → Verre fumé** sans quitter son écran. Les trois apparences actuelles restent disponibles et **Système** reste le choix par défaut.
+Le thème doit rendre immédiatement visibles l’état du PC et l’action disponible. L’utilisateur choisit **Thème → Verre fumé** sans quitter son écran. Les trois apparences actuelles restent disponibles et **Système** reste le choix par défaut.
 
 ![Aperçu de la maquette avec une jauge de santé, la charge du processeur, le stockage et le dernier indice WinSAT](images/7.0/verre-fume.svg)
 
@@ -32,11 +32,11 @@ Les quatre écrans illustrent le style. En production, la navigation conserve to
 
 À **1 150 × 775**, laisser environ deux tiers de la grille à la mesure sélectionnée et le dernier tiers au stockage et au bilan. À **880 × 580**, replier les cartes selon la largeur réellement disponible, réduire les marges et permettre le défilement du contenu. Garder les groupes Système, Gestion et Outils, ainsi qu’un accès nommé aux destinations. Les raccourcis illustrés complètent la navigation.
 
-## Ordre d’intégration dans Rust et Iced
+## Règles d’intégration dans Rust et Iced
 
-1. **Distinguer le choix du rendu.** Dans [appearance.rs](../src/appearance.rs), proposer `Appearance::SmokedGlass` avec le code `3`. Étendre `ALL`, `Display`, `code`, `from_code` et les tests. Conserver Système `0`, Clair `1`, Sombre `2` et le repli Système pour un code inconnu. Réutiliser `Message::Appearance` dans [ui.rs](../src/ui.rs) et [app.rs](../src/app.rs). Une sélection ne déclenche aucun travail de maintenance.
+1. **Distinguer le choix du rendu.** Dans [appearance.rs](../src/appearance.rs), utiliser `Appearance::Glass` avec le code `3`. Étendre `ALL`, `Display`, `code`, `from_code` et les tests. Conserver Système `0`, Clair `1`, Sombre `2` et le repli Système pour un code inconnu. Réutiliser `Message::Appearance` dans [ui.rs](../src/ui.rs) et [app.rs](../src/app.rs). Une sélection ne déclenche aucun travail de maintenance.
 2. **Conserver la préférence locale.** Réutiliser `AppearanceV1` dans [windows/appearance.rs](../src/windows/appearance.rs). L’édition complète utilise `HKCU\Software\SentinelMaintenance`, l’édition Store utilise ses paramètres locaux. Si l’écriture échoue, appliquer le choix pour la session et le signaler. Un repli temporaire vers un fond opaque conserve la préférence sauvegardée.
-3. **Étendre la palette.** Aujourd’hui, `palette::theme(bool)` et `Tone::get` distinguent uniquement clair et sombre. Résoudre explicitement une variante Verre fumé dans [app.rs](../src/app.rs) et [ui/palette.rs](../src/ui/palette.rs). Partager les couleurs par rôle entre cartes, navigation, boutons, champs, états désactivés et confirmations ouvertes. Utiliser les dégradés, bordures et ombres d’Iced. Le flou natif du bureau reste une étude séparée. Le fichier HTML sert de référence visuelle et reste hors du binaire.
+3. **Étendre la palette.** Utiliser `palette::resolve` et `Tone::get` pour distinguer Verre fumé de Sombre dans [app.rs](../src/app.rs) et [ui/palette.rs](../src/ui/palette.rs). Partager les couleurs par rôle entre cartes, navigation, boutons, champs, états désactivés et confirmations ouvertes. Utiliser les dégradés, bordures et ombres d’Iced. Le flou natif du bureau reste une étude séparée. Le fichier HTML sert de référence visuelle et reste hors du binaire.
 4. **Commencer par l’accueil.** Remplacer les couleurs fixes du bandeau et de la jauge de [ui/home.rs](../src/ui/home.rs). Réutiliser les résultats déjà mesurés et les tracés Canvas de [ui/monitor.rs](../src/ui/monitor.rs). Indiquer les données absentes ou périmées, sans les remplacer par zéro. Ne lancer ni collecte permanente ni WinSAT au changement d’apparence.
 5. **Étendre aux écrans autorisés.** Tester les cartes denses, listes, profils, historique et confirmations. Conserver les filtres de [store.rs](../src/store.rs) pour chaque destination et action. L’édition de diagnostic reste en lecture seule. La maquette ne justifie aucun ajout de Profil, Historique ou Benchmark à cette édition.
 

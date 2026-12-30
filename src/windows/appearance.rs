@@ -11,6 +11,73 @@ use winreg::{
 const KEY: &str = r"Software\SentinelMaintenance";
 const NAME: &str = "AppearanceV1";
 
+/// Read on focus and after a profile change, never on a frame timer. These
+/// queries are independent of the saved preference and never change Windows.
+pub fn effects() -> crate::appearance::Effects {
+    use crate::appearance::{Contrast, Effects};
+    use windows::Win32::{
+        Graphics::Gdi::{
+            COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor,
+        },
+        UI::{
+            Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+            WindowsAndMessaging::{
+                SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SystemParametersInfoW,
+            },
+        },
+    };
+    let mut hc = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    let mut motion = windows::core::BOOL(0);
+    // SAFETY: both SPI_GET calls receive their documented writable output
+    // types and sizes. Windows owns any scheme name; we never dereference it.
+    let (known, animations) = unsafe {
+        (
+            SystemParametersInfoW(
+                SPI_GETHIGHCONTRAST,
+                hc.cbSize,
+                Some(std::ptr::addr_of_mut!(hc).cast()),
+                Default::default(),
+            )
+            .is_ok(),
+            SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                Some(std::ptr::addr_of_mut!(motion).cast()),
+                Default::default(),
+            )
+            .is_ok(),
+        )
+    };
+    let contrast = (known && hc.dwFlags.contains(HCF_HIGHCONTRASTON)).then(|| {
+        let color = |index| {
+            // SAFETY: these are the predefined system colour indices.
+            let [r, g, b, _] = unsafe { GetSysColor(index) }.to_le_bytes();
+            iced::Color::from_rgb8(r, g, b)
+        };
+        Contrast {
+            background: color(COLOR_WINDOW),
+            text: color(COLOR_WINDOWTEXT),
+            selection: color(COLOR_HIGHLIGHT),
+            selected_text: color(COLOR_HIGHLIGHTTEXT),
+        }
+    });
+    let transparency = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey_with_flags(
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            KEY_QUERY_VALUE,
+        )
+        .and_then(|key| key.get_value::<u32, _>("EnableTransparency"))
+        .is_ok_and(|v| v != 0);
+    Effects {
+        transparency: known && transparency,
+        motion: known && animations && motion.as_bool(),
+        contrast,
+    }
+}
+
 pub fn system_dark() -> bool {
     RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey_with_flags(

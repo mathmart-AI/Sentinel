@@ -7,16 +7,17 @@ pub enum Appearance {
     System,
     Light,
     Dark,
+    Glass,
 }
 
 impl Appearance {
-    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+    pub const ALL: [Self; 4] = [Self::System, Self::Light, Self::Dark, Self::Glass];
 
     pub fn dark(self, system_dark: bool) -> bool {
         match self {
             Self::System => system_dark,
             Self::Light => false,
-            Self::Dark => true,
+            Self::Dark | Self::Glass => true,
         }
     }
 
@@ -25,6 +26,7 @@ impl Appearance {
         match value {
             1 => Self::Light,
             2 => Self::Dark,
+            3 => Self::Glass,
             _ => Self::System,
         }
     }
@@ -35,6 +37,7 @@ impl Appearance {
             Self::System => 0,
             Self::Light => 1,
             Self::Dark => 2,
+            Self::Glass => 3,
         }
     }
 }
@@ -45,7 +48,40 @@ impl fmt::Display for Appearance {
             Self::System => "Système",
             Self::Light => "Clair",
             Self::Dark => "Sombre",
+            Self::Glass => "Verre fumé",
         })
+    }
+}
+
+/// Read-only Windows hints. The user's choice survives temporary overrides.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Contrast {
+    pub background: iced::Color,
+    pub text: iced::Color,
+    pub selection: iced::Color,
+    pub selected_text: iced::Color,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Effects {
+    pub transparency: bool,
+    pub motion: bool,
+    pub contrast: Option<Contrast>,
+}
+
+impl Default for Effects {
+    fn default() -> Self {
+        Self {
+            transparency: true,
+            motion: true,
+            contrast: None,
+        }
+    }
+}
+
+impl Effects {
+    pub fn animate(self) -> bool {
+        self.motion && self.transparency && self.contrast.is_none()
     }
 }
 
@@ -59,7 +95,8 @@ mod tests {
 
     #[test]
     fn overrides_follow_only_the_selected_mode() {
-        for mode in Appearance::ALL {
+        for (code, mode) in Appearance::ALL.into_iter().enumerate() {
+            assert_eq!(mode.code(), code as u32);
             assert_eq!(Appearance::from_code(mode.code()), mode);
         }
         assert_eq!(Appearance::from_code(u32::MAX), Appearance::System);
@@ -67,6 +104,7 @@ mod tests {
             assert_eq!(Appearance::System.dark(system), system);
             assert!(!Appearance::Light.dark(system));
             assert!(Appearance::Dark.dark(system));
+            assert!(Appearance::Glass.dark(system));
         }
     }
 
@@ -81,6 +119,7 @@ mod tests {
             (Message::Appearance(Appearance::Light), false),
             (Message::SystemDark(false), false),
             (Message::Appearance(Appearance::Dark), true),
+            (Message::Appearance(Appearance::Glass), true),
             (Message::Appearance(Appearance::System), false),
         ] {
             assert_eq!(app.update(msg).units(), 0);

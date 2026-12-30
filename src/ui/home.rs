@@ -3,16 +3,26 @@
 use super::*;
 use iced::widget::column;
 
-fn gauge(score: u8) -> View<'static> {
-    let tint = match score {
-        0..=69 => "#ff9ca7",
-        70..=89 => "#ffcc8f",
-        _ => "#70efd3",
-    };
+fn hex(c: Color) -> String {
+    let [r, g, b, _] = c.into_rgba8();
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+fn gauge(score: u8, t: &iced::Theme) -> View<'static> {
+    let tint = hex(match score {
+        0..=69 => RED,
+        70..=89 => WARM,
+        _ => TEAL,
+    }
+    .get(t));
+    let track = hex(if contrast_mode(t) {
+        BG.get(t)
+    } else {
+        LINE.get(t)
+    });
     // A radius of 100 / 2π gives the trail a circumference of 100 units.
     let ring = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="154" height="154" viewBox="0 0 40 40">
-      <circle cx="20" cy="20" r="15.9155" fill="none" stroke="#315064" stroke-width="2.1"/>
+      <circle cx="20" cy="20" r="15.9155" fill="none" stroke="{track}" stroke-width="2.1"/>
       <circle cx="20" cy="20" r="15.9155" fill="none" stroke="{tint}" stroke-width="2.1" stroke-dasharray="{score} 100" transform="rotate(-90 20 20)"/>
     </svg>"##
     );
@@ -25,8 +35,8 @@ fn gauge(score: u8) -> View<'static> {
                 text(score.to_string())
                     .size(36)
                     .font(BOLD)
-                    .color(Color::WHITE),
-                text("sur 100").size(14).color(PALE),
+                    .style(INK.text()),
+                text("sur 100").size(14).style(MUTED.text()),
             ]
             .align_x(Center)
         )
@@ -55,55 +65,55 @@ fn overview<'a>(app: &'a App, history: Option<&Entry>) -> View<'a> {
             "Sécurité, fiabilité, stockage et performance du PC d’après le dernier bilan.",
         ),
     };
+    let t = app.theme();
     let visual: View<'a> = if let Some(value) = score {
-        gauge(value)
+        gauge(value, &t)
+    } else if graphite(&t) || contrast_mode(&t) {
+        // No score before a complete assessment: this is not a data plot.
+        let line = hex(TEAL.get(&t));
+        let rim = hex(if contrast_mode(&t) { INK } else { FIELD_LINE }.get(&t));
+        let screen = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="210" height="140" viewBox="0 0 210 140" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <g stroke="{rim}" stroke-width="2.5">
+              <rect x="28" y="17" width="154" height="95" rx="10"/>
+              <path d="M28 94H182M96 113L92 125M114 113L118 125M82 126H128"/>
+            </g>
+            <path stroke="{line}" stroke-width="3.5" d="M47 60H74L84 44L98 76L114 34L128 60H162"/>
+            <circle cx="105" cy="103" r="2" fill="{line}"/>
+        </svg>"##
+        );
+        svg(svg::Handle::from_memory(screen.into_bytes()))
+            .width(Fill)
+            .height(140)
+            .into()
     } else {
         svg(svg::Handle::from_memory(
             include_bytes!("../../assets/diagnostic.svg").as_slice(),
         ))
         .width(Fill)
-        .height(154)
+        .height(140)
         .into()
     };
-    let start = button(
-        row![
-            text(if history.is_some() {
-                "Actualiser le bilan"
-            } else {
-                "Lancer le bilan"
-            })
-            .size(15)
-            .font(BOLD),
-            icon(Icon::Arrow, NAV, 18)
-        ]
-        .align_y(Center)
-        .spacing(13),
-    )
-    .style(|_, state| button::Style {
-        background: Some(
-            match state {
-                button::Status::Active => MINT,
-                button::Status::Disabled => PALE,
-                _ => Color::WHITE,
-            }
-            .into(),
-        ),
-        text_color: NAV,
-        border: edge(Color::TRANSPARENT, 11.),
-        ..Default::default()
-    })
-    .padding([11, 17])
-    .on_press_maybe(app.idle().then_some(Message::Request(Job::Overview)));
+    let start = launch(
+        app,
+        if history.is_some() {
+            "Actualiser le bilan"
+        } else {
+            "Lancer le bilan"
+        },
+        Job::Overview,
+        true,
+    );
     let hero = row![
         column![
             row![
-                icon(Icon::Pulse, MINT, 17),
-                text(status).color(MINT).size(13).font(MEDIUM)
+                icon(Icon::Shield, TEAL, 17),
+                text(status).style(TEAL.text()).size(13).font(MEDIUM)
             ]
             .align_y(Center)
             .spacing(8),
-            text(title).size(32).color(Color::WHITE).font(BOLD),
-            text(description).size(15).color(PALE),
+            text(title).size(30).style(INK.text()).font(BOLD),
+            text(description).size(15).style(MUTED.text()),
             space().height(3),
             start,
         ]
@@ -114,15 +124,24 @@ fn overview<'a>(app: &'a App, history: Option<&Entry>) -> View<'a> {
     .spacing(12)
     .align_y(Center);
     container(hero)
-        .padding([20, 25])
-        .style(|_| {
-            let gradient = iced::gradient::Linear::new(1.95)
-                .add_stop(0., color!(0x0f2942))
-                .add_stop(0.65, color!(0x12334b))
-                .add_stop(1., color!(0x114447));
-            container::Style::default()
-                .background(gradient)
-                .border(edge(color!(0x20435a), 19.))
+        .padding([18, 22])
+        .style(|t| {
+            if glass(t) {
+                panel_style(t).background(
+                    iced::gradient::Linear::new(1.35)
+                        .add_stop(0., color!(0x373431))
+                        .add_stop(0.74, color!(0x474440))
+                        .add_stop(1., color!(0x302e2b)),
+                )
+            } else if graphite(t) || contrast_mode(t) {
+                panel_style(t)
+            } else {
+                panel_style(t).background(
+                    iced::gradient::Linear::new(1.82)
+                        .add_stop(0., PAPER.get(t))
+                        .add_stop(1., HIGHLIGHT.get(t)),
+                )
+            }
         })
         .into()
 }
@@ -170,13 +189,37 @@ fn activity_link(app: &App) -> View<'_> {
     } else {
         ("En direct ou sur 7 jours", Message::OpenActivity)
     };
-    tile(
-        "Températures et applications",
-        caption,
-        Icon::Monitor,
-        TEAL,
-        target,
+    button(
+        row![
+            icon(Icon::Monitor, TEAL, 18),
+            text("Températures et applications")
+                .size(14)
+                .font(MEDIUM)
+                .style(INK.text()),
+            space::horizontal(),
+            note(caption),
+            icon(Icon::Arrow, MUTED, 16)
+        ]
+        .align_y(Center)
+        .spacing(10),
     )
+    .padding([9, 16])
+    .width(Fill)
+    .style(|t, state| button::Style {
+        background: Some(PAPER.get(t).into()),
+        text_color: INK.get(t),
+        border: edge(
+            if matches!(state, button::Status::Active) {
+                LINE.get(t)
+            } else {
+                TEAL.get(t)
+            },
+            13.,
+        ),
+        ..Default::default()
+    })
+    .on_press(target)
+    .into()
 }
 
 pub(super) fn view(app: &App) -> View<'_> {
@@ -192,16 +235,26 @@ pub(super) fn view(app: &App) -> View<'_> {
                 }
             ),
             space::horizontal(),
+            light(
+                if app.workspace.open {
+                    "Terminé"
+                } else {
+                    "Personnaliser"
+                },
+                Message::Workspace(crate::app::workspace::Action::Configure)
+            ),
             (!crate::store::ENABLED).then(|| action(
                 "Tout corriger",
                 app.idle().then_some(Message::Repair),
                 true
             ))
         ]
-        .align_y(Center),
+        .align_y(Center)
+        .spacing(9),
+        app.workspace.open.then(|| widgets::configure(app)),
         overview(app, history)
     ]
-    .spacing(16);
+    .spacing(12);
     if let Some(out) = history {
         let issues = out
             .details
@@ -244,6 +297,25 @@ pub(super) fn view(app: &App) -> View<'_> {
                 color_for(out.status),
             ));
         }
+    }
+    #[cfg(not(feature = "store"))]
+    {
+        page = page.push(activity_link(app));
+    }
+    if let Some(dashboard) = widgets::dashboard(app) {
+        page = page.push(dashboard);
+    }
+    if app.workspace.hints {
+        let chart = app
+            .workspace
+            .visible(crate::app::workspace::Widget::Monitor);
+        page = page.push(note(if chart {
+            "F6 puis Tab : navigation · Entrée : ouvrir · Échap : quitter la sélection · Flèches : courbe · Maj + flèches : période"
+        } else {
+            "F6 puis Tab : navigation · Entrée : ouvrir · Échap : quitter la sélection"
+        }));
+    }
+    if let Some(out) = history {
         page = page.push(report(out));
     }
     if crate::store::ENABLED {
@@ -270,26 +342,14 @@ pub(super) fn view(app: &App) -> View<'_> {
         row![
             text("Accès rapide").size(19).font(BOLD).style(INK.text()),
             space::horizontal(),
+            (!app.workspace.visible(crate::app::workspace::Widget::Volume))
+                .then(|| light("Stockage", Message::Go(Page::Storage))),
             light("Diagnostics avancés", Message::Go(Page::Diagnostics))
         ]
+        .spacing(8)
         .align_y(Center),
     );
-    #[cfg(not(feature = "store"))]
-    {
-        page = page.push(
-            row![
-                activity_link(app),
-                tile(
-                    "Stockage",
-                    "Dossiers, doublons et sauvegardes",
-                    Icon::Storage,
-                    BLUE,
-                    Message::Go(Page::Storage)
-                )
-            ]
-            .spacing(13),
-        );
-    }
+
     page.push(
         row![
             tile(
