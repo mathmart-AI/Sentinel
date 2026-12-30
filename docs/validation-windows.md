@@ -20,6 +20,10 @@ Cette procédure sépare les essais de lecture des opérations qui modifient un 
 
 13. Sous **Mises à jour**, vérifiez l’horodatage UTC du catalogue signé. Sans lancer d’installation, conservez une sélection et passez une échéance de six heures (ou mettez la VM en veille plus de six heures). La sélection doit rester intacte. Utilisez **Actualiser** pour recalculer la liste. Sur une VM sans connexion, distinguez le cache non expiré, l’index de secours et les sources Windows indisponibles.
 
+## 6.6.0-preview.1 · [Séries, retour et export local](series.md)
+
+Vérifier le [parcours de la préversion](series.md#sur-un-pc-de-test). Les tests `cargo test --locked -- benchmark::` utilisent des valeurs fictives. Ils ne lancent ni évaluation, ni réglage de profil sur le poste de développement. Ajouter la stable 6.5.0 aux mises à niveau de la prochaine livraison après sa publication.
+
 ## 6.5.0 · [Benchmark](benchmark.md)
 
 Tester d’abord les données synthétiques : `cargo test --locked -- benchmark::`. Les tests ne lancent pas d’évaluation. Vérifier aussi `cargo test --locked --features store` : la commande de benchmark est inconnue dans cette édition.

@@ -468,14 +468,27 @@ pub fn execute_with_holds(
         Job::Apply(plan) => {
             registry::preferences(&mut out);
             let mut backend = optimization::WindowsProfile;
+            #[cfg(feature = "store")]
             profiles::apply(&mut backend, plan)?;
+            #[cfg(not(feature = "store"))]
+            if let Err(reason) = profiles::apply(&mut backend, plan) {
+                if plan.profile == profiles::Profile::Restore && !plan.temporary {
+                    out.environment = backend.inspect().ok();
+                    out.error("Restauration non confirmée", reason);
+                    return Ok(out);
+                }
+                return Err(reason);
+            }
             let after = backend.inspect()?;
             if after.current != plan.target
                 || (plan.profile == profiles::Profile::Restore && after.backup.is_some())
             {
-                return Err(
-                    "État final non confirmé. Actualisez le centre de restauration.".into(),
+                out.environment = Some(after);
+                out.error(
+                    "État final non confirmé",
+                    "Actualisez le centre de restauration.",
                 );
+                return Ok(out);
             }
             out.push(Level::Ok,plan.profile.name(), "Les réglages ont été relus et vérifiés. Relancez vos jeux pour prendre en compte les changements.");
             out.environment = Some(after);

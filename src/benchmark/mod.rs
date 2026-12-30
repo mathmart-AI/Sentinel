@@ -2,7 +2,11 @@
 //! the (no longer representative) D3D score is part of this comparison.
 mod archive;
 mod panel;
+mod recovery;
+mod series;
 pub use panel::{Conditions, Panel};
+pub use recovery::ReturnState;
+pub use series::{Analysis, Choice, Event};
 #[cfg(test)]
 mod tests;
 
@@ -192,6 +196,9 @@ pub struct Run {
     pub report: Report,
     pub context: Context,
     pub profile: Option<Profile>,
+    // 6.5 recorded only a profile name. Never infer a fingerprint from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +229,7 @@ pub struct ProfileState {
     key: [u8; 32],
     matching: Option<Profile>,
     applied: bool,
+    restored: bool,
 }
 
 impl ProfileState {
@@ -252,6 +260,7 @@ impl ProfileState {
             key: settings_key(&env.current),
             matching,
             applied,
+            restored: env.backup.is_none(),
         }
     }
 }
@@ -263,12 +272,15 @@ pub struct Journal {
     pub reference: Option<Stamp>,
     pub after: Option<Stamp>,
     pub changes: Vec<Applied>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<recovery::Return>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Select {
     Pin(Stamp),
     Compare(Stamp),
+    SkipReturn(Stamp),
     Remove(Stamp),
 }
 
@@ -278,13 +290,14 @@ impl Journal {
     }
     pub fn update(&mut self, selection: Select) -> Result<(), &'static str> {
         let id = match selection {
-            Select::Pin(t) | Select::Compare(t) | Select::Remove(t) => t,
+            Select::Pin(t) | Select::Compare(t) | Select::SkipReturn(t) | Select::Remove(t) => t,
         };
         if self.find(Some(id)).is_none() {
             return Err("Essai introuvable.");
         }
         match selection {
             Select::Pin(_) => {
+                self.recovery = None;
                 self.reference = Some(id);
                 if self.after.is_some_and(|b| b <= id) {
                     self.after = None;
@@ -295,8 +308,18 @@ impl Journal {
                     return Err("Choisissez une référence A antérieure à B.");
                 }
                 self.after = Some(id);
+                self.recovery = None;
+            }
+            Select::SkipReturn(_) => {
+                if self.after != Some(id) || !self.awaiting_c() {
+                    return Err("Aucun essai C en attente pour cette paire.");
+                }
+                self.recovery = None;
             }
             Select::Remove(_) => {
+                if [self.reference, self.after, self.return_id()].contains(&Some(id)) {
+                    self.recovery = None;
+                }
                 self.runs.retain(|r| r.report.when != id);
                 if self.reference == Some(id) {
                     self.reference = None;
@@ -328,11 +351,31 @@ impl Journal {
         {
             return Err("Ce bilan est incomplet ou déjà connu.");
         }
+        let third = self.awaiting_c();
+        if third
+            && (!self.recovery_valid()
+                || !self.recovery.as_ref().is_some_and(|r| r.when < report.when)
+                || !current.as_ref().is_some_and(|s| {
+                    s.restored && self.find(self.reference).and_then(|a| a.settings) == Some(s.key)
+                }))
+        {
+            return Err(
+                "Retour aux réglages de A non confirmé. Mesure C écartée, A et B conservées.",
+            );
+        }
         if self.runs.len() >= MAX_RUNS {
-            let index = usize::from(self.reference == Some(self.runs[0].report.when));
+            let index = self
+                .runs
+                .iter()
+                .position(|r| {
+                    Some(r.report.when) != self.reference
+                        && (!third || Some(r.report.when) != self.after)
+                })
+                .ok_or("Historique complet.")?;
             self.runs.remove(index);
             self.trim_changes();
         }
+        let settings = current.as_ref().map(|s| s.key);
         let profile = current.and_then(|state| {
             self.changes
                 .last()
@@ -344,7 +387,12 @@ impl Journal {
                 .map(|c| c.profile)
                 .or(state.matching)
         });
-        if self.reference.is_some() {
+        if third {
+            if let Some(recovery) = &mut self.recovery {
+                recovery.third = Some(report.when);
+            }
+        } else if self.reference.is_some() {
+            self.recovery = None;
             self.after = Some(report.when);
         } else {
             self.reference = Some(report.when);
@@ -354,6 +402,7 @@ impl Journal {
             report,
             context,
             profile,
+            settings,
         });
         Ok(())
     }
@@ -371,6 +420,7 @@ impl Journal {
             return false;
         }
         let changed = std::array::from_fn(|i| !plan.env.current.same_value(i, &plan.target));
+        self.recovery = None;
         if self.changes.len() >= MAX_RUNS {
             self.changes.remove(0);
         }

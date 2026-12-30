@@ -80,6 +80,8 @@ pub enum Message {
     StartupChecked(Result<Option<Release>, String>),
     #[cfg(not(feature = "store"))]
     Watch(crate::watch::Event),
+    #[cfg(not(feature = "store"))]
+    Series(crate::benchmark::Event),
     UpdateSentinel(Release),
     RemindLater,
     Go(Page),
@@ -1389,6 +1391,40 @@ impl App {
         }
         match msg {
             #[cfg(not(feature = "store"))]
+            Series(action) => {
+                if self.page != Page::Benchmark
+                    || self.confirmation.is_some()
+                    || !self.idle()
+                    || !self.benchmark_available()
+                {
+                    return Task::none();
+                }
+                let Some(dir) = self.archive.as_deref() else {
+                    return Task::none();
+                };
+                match self
+                    .benchmark
+                    .selection
+                    .update(action, &self.benchmark.book, dir)
+                {
+                    Err(e) => return self.reject(e),
+                    Ok(Some(path)) => {
+                        self.completed_page = None;
+                        self.notice = Some(Finding::new(
+                            Level::Ok,
+                            "CSV enregistré sur ce PC",
+                            path.display().to_string(),
+                        ));
+                    }
+                    Ok(None) => self.notice = None,
+                }
+                return if matches!(action, crate::benchmark::Event::Select(..)) {
+                    Task::none()
+                } else {
+                    top()
+                };
+            }
+            #[cfg(not(feature = "store"))]
             Monitor(crate::monitor::Event::Begin)
                 if matches!(
                     self.busy.as_ref().or(self.confirmation.as_ref()),
@@ -1766,6 +1802,10 @@ impl App {
             }
             Go(page) => {
                 self.completed_page = None;
+                #[cfg(not(feature = "store"))]
+                {
+                    self.benchmark.selection.preview = None;
+                }
                 self.storage.dismiss();
                 self.programs.plan = None;
                 self.support = None;
@@ -2137,7 +2177,7 @@ impl App {
             #[cfg(windows)]
             CatalogStatus(_) => (),
             #[cfg(not(feature = "store"))]
-            Timeline(_) | OpenActivity | Watch(_) => (),
+            Timeline(_) | OpenActivity | Watch(_) | Series(_) => (),
             Appearance(_) | SystemDark(_) | Programs(_) | Storage(_) | Monitor(_)
             | StartupChecked(_) | RemindLater | UpdateSentinel(_) | ReviewUpdates | Minimize
             | Tick | Confirm | Cancel | AcceptAndInstall | Progress(_) | Completed(_) | Close

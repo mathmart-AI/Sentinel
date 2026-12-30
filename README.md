@@ -1,4 +1,6 @@
-# Sentinel Maintenance · 6.5.0
+# Sentinel Maintenance · 6.6.0-preview.1
+
+**Branche de travail, non publiée.** Dans **Benchmark → Séries et CSV**, sélectionnez des essais, comparez les médianes ou consultez l’aperçu avant un export local. Une restauration vérifiée peut proposer un troisième essai C, jamais automatique. [Guide et limites des séries](docs/series.md) · Les téléchargements ci-dessous restent ceux de la stable 6.5.0.
 
 Avec le [benchmark WinSAT](docs/benchmark.md), comparez deux essais sur le même PC, même après un redémarrage. Aucun test de charge ne démarre sans votre accord.
 

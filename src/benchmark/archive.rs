@@ -9,7 +9,9 @@ use std::{
     path::Path,
 };
 
-const FILE: &str = "benchmark-v1.json";
+// The 6.5 reader rejects unknown fields: never replace its only journal.
+const FILE: &str = "benchmark-v2.json";
+const LEGACY: &str = "benchmark-v1.json";
 const LIMIT: u64 = 128 * 1024;
 
 fn invalid() -> io::Error {
@@ -26,6 +28,7 @@ fn validate(m: &fs::Metadata) -> io::Result<()> {
 impl Journal {
     fn valid(&self) -> bool {
         self.runs.len() <= MAX_RUNS
+            && self.recovery_valid()
             && self.changes.len() <= MAX_RUNS
             && self
                 .runs
@@ -66,9 +69,15 @@ impl Journal {
 
     pub fn load(dir: &Path) -> io::Result<Self> {
         safe_directory(dir)?;
-        let p = dir.join(FILE);
+        let mut p = dir.join(FILE);
         match fs::symlink_metadata(&p) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                p = dir.join(LEGACY);
+                match fs::symlink_metadata(&p) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+                    meta => validate(&meta?)?,
+                }
+            }
             meta => validate(&meta?)?,
         }
         let mut opts = fs::OpenOptions::new();

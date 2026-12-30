@@ -2,6 +2,7 @@
 use super::*;
 use crate::benchmark::{Journal, MAX_RUNS, METRICS, Report, Run, Score, Select};
 use iced::widget::column;
+mod series;
 
 fn metric(score: Option<Score>) -> String {
     score.map(Score::display).unwrap_or_else(|| "—".into())
@@ -154,6 +155,7 @@ fn history<'a>(book: &'a Journal, idle: bool) -> View<'a> {
         let title = match (a, b) {
             (true, _) => "A · ",
             (_, true) => "B · ",
+            _ if book.return_id() == Some(id) => "C · ",
             _ => "",
         };
         let description = format!("{} · {}", metric(run.report.scores[0]), run.context.power());
@@ -241,6 +243,9 @@ fn hardware<'a>(a: &'a Run, b: Option<&'a Run>) -> View<'a> {
 
 pub(super) fn view(app: &App) -> View<'_> {
     let panel = &app.benchmark;
+    if panel.selection.view == crate::benchmark::Choice::Groups {
+        return series::view(app);
+    }
     let book = &panel.book;
     let a = book.find(book.reference);
     let b = book.find(book.after);
@@ -248,6 +253,8 @@ pub(super) fn view(app: &App) -> View<'_> {
     let ready = idle && !app.restart && !app.monitor.recording();
     let title = if a.is_none() {
         "Mesurer A"
+    } else if book.awaiting_c() {
+        "Mesurer C"
     } else {
         "Mesurer B"
     };
@@ -256,6 +263,7 @@ pub(super) fn view(app: &App) -> View<'_> {
             "Benchmark",
             "Comparez votre PC avant et après un changement, avec l’évaluation Windows WinSAT."
         ),
+        series::tabs(panel.selection.view, idle),
         row![
             if app.admin.is_some() {
                 action(
@@ -279,7 +287,7 @@ pub(super) fn view(app: &App) -> View<'_> {
     .spacing(14);
     if !app.benchmark_available() {
         body = body.push(note(
-            "Historique inaccessible. Vérifiez le dossier local et benchmark-v1.json, puis rouvrez Sentinel. La consultation du bilan Windows reste disponible.",
+            "Historique inaccessible. Vérifiez benchmark-v2.json (ou v1 avant migration), puis rouvrez Sentinel. La consultation du bilan Windows reste disponible.",
         ));
     } else if app.restart {
         body = body.push(note(
@@ -297,6 +305,9 @@ pub(super) fn view(app: &App) -> View<'_> {
         body = body.push(latest(report));
     }
     if let Some(a) = a {
+        if let Some(view) = series::restored(book, idle) {
+            body = body.push(view)
+        }
         body = body.push(comparison(a, b));
         if let Some(view) = changes(book) {
             body = body.push(view);
