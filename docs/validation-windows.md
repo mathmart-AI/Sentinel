@@ -20,6 +20,12 @@ Cette procédure sépare les essais de lecture des opérations qui modifient un 
 
 13. Sous **Mises à jour**, vérifiez l’horodatage UTC du catalogue signé. Sans lancer d’installation, conservez une sélection et passez une échéance de six heures (ou mettez la VM en veille plus de six heures). La sélection doit rester intacte. Utilisez **Actualiser** pour recalculer la liste. Sur une VM sans connexion, distinguez le cache non expiré, l’index de secours et les sources Windows indisponibles.
 
+## Préversion 6.5 · [Benchmark](benchmark.md)
+
+Tester d’abord les données synthétiques : `cargo test --locked -- benchmark::`. Les tests ne lancent pas d’évaluation. Vérifier aussi `cargo test --locked --features store` : la commande de benchmark est inconnue dans cette édition.
+
+Le [parcours sur PC dédié](benchmark.md#recette-sur-pc-dédié) est distinct des tests automatisés. Il requiert un accord pour le test de charge, les éventuels changements de profil et leur restauration. Un succès sur Windows Server ne certifie ni la disponibilité de WinSAT ni la qualité des scores sur Windows 10/11.
+
 ## 6.4.0 · [Veille et alertes](veille.md)
 
 - Sur VM jetable, les tests natifs exercent les volumes fixes sans lire de fichiers, la fenêtre de notification, la recréation de l’icône, le clic et le clavier simulés sur cette seule fenêtre et la fin du fil de messages. Vérifier la réponse réelle du shell dans le journal ; un Bureau sans Explorer ne prouve pas l’affichage visuel de l’icône.

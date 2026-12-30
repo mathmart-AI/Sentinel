@@ -6,7 +6,7 @@ pub const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 pub const SAVER: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
 pub const PERFORMANCE: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Profile {
     Gaming,
     Competitive,
@@ -78,7 +78,7 @@ pub struct Settings {
 }
 
 impl Settings {
-    fn same_value(&self, index: usize, other: &Self) -> bool {
+    pub(crate) fn same_value(&self, index: usize, other: &Self) -> bool {
         if index == LABELS.len() {
             self.scheme == other.scheme
         } else {

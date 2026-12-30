@@ -1,5 +1,7 @@
 # Sentinel Maintenance · 6.4.0
 
+> **Branche de développement 6.5.0-preview.1** · Le [benchmark WinSAT](docs/benchmark.md) compare deux évaluations locales avant et après un changement de profil. Il reste à valider sur PC Windows 10 et 11. Les téléchargements ci-dessous correspondent à la **stable 6.4.0**, sans cet onglet. L’édition de diagnostic du Store n’est pas modifiée.
+
 [Veille et alertes](docs/veille.md) : gardez Sentinel réduit, vérifiez les nouvelles versions et soyez prévenu si un disque manque d’espace. Les alertes et l’icône près de l’horloge s’activent dans **Profils**.
 
 Édition complète sur GitHub : suivez la consommation des applications, replacez un incident dans son contexte et retrouvez les sauvegardes de vos réglages. Pour un diagnostic en lecture seule, choisissez [Sentinel-Maintenance sur le Microsoft Store](https://apps.microsoft.com/detail/9ndd7xbrxpg6). Les deux éditions sont mises à jour séparément.

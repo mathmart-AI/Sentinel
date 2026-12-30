@@ -14,7 +14,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-fn environment() -> Environment {
+pub(crate) fn environment() -> Environment {
     Environment {
         machine: "fixture".into(),
         current: Settings {
@@ -320,7 +320,7 @@ fn worker_refuses_malformed_and_unlisted_requests() {
     assert!(protocol::encode(&AdminTask::InstallAll(Vec::new())).is_err());
 }
 
-fn tmp() -> (tempfile::TempDir, PathBuf) {
+pub(crate) fn tmp() -> (tempfile::TempDir, PathBuf) {
     let root = tempfile::tempdir().unwrap();
     #[cfg(not(windows))]
     let path = root.path().canonicalize().unwrap();
@@ -1089,6 +1089,7 @@ fn all_pages_render_at_minimum_and_normal_sizes() {
         Page::Diagnostics,
         Page::Devices,
         Page::Monitor,
+        Page::Benchmark,
         Page::Updates,
         Page::Profiles,
         Page::Protection,

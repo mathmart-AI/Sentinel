@@ -23,6 +23,8 @@ pub enum Page {
     Home,
     Devices,
     Monitor,
+    #[cfg(not(feature = "store"))]
+    Benchmark,
     Updates,
     Protection,
     Startup,
@@ -47,6 +49,8 @@ impl Page {
             Self::Home => "Vue d’ensemble",
             Self::Devices => "Matériel",
             Self::Monitor => "Moniteur",
+            #[cfg(not(feature = "store"))]
+            Self::Benchmark => "Benchmark",
             Self::Updates => "Mises à jour",
             Self::Protection => "Sécurité",
             Self::Startup => "Démarrage",
@@ -154,6 +158,8 @@ pub struct App {
     pub appearance_unsaved: bool,
     pub storage: crate::storage::Panel,
     pub monitor: crate::monitor::Panel,
+    #[cfg(not(feature = "store"))]
+    pub benchmark: crate::benchmark::Panel,
     pub programs: crate::apps::Panel,
     pub busy: Option<Job>,
     // Keep ownership of the operation separate from the page being viewed.
@@ -342,6 +348,10 @@ fn work(
     approved: &crate::vendors::Consent,
     progress: &crate::model::Progress,
 ) -> Result<ResultSet, String> {
+    #[cfg(not(feature = "store"))]
+    if matches!(job, Job::EditBenchmark(_)) {
+        return Ok(ResultSet::default());
+    }
     let mut result = crate::windows::execute_with_holds(job, held, approved, progress)?;
     if matches!(job, Job::Admin(AdminTask::Diagnostics)) {
         // HKCU must be read by the interactive account, even when UAC accepted
@@ -451,6 +461,21 @@ impl App {
         return self.watch.settings.periodic || self.watch.settings.space;
         #[cfg(not(all(windows, not(feature = "store"))))]
         false
+    }
+
+    #[cfg(not(feature = "store"))]
+    pub fn benchmark_available(&self) -> bool {
+        self.archive.is_some() && !self.benchmark.blocked
+    }
+
+    #[cfg(all(test, not(feature = "store")))]
+    pub(crate) fn with_test_archive(dir: std::path::PathBuf) -> Self {
+        Self {
+            archive: Some(dir),
+            page: Page::Benchmark,
+            admin: Some(true),
+            ..Self::default()
+        }
     }
 
     pub fn idle(&self) -> bool {
@@ -566,6 +591,8 @@ impl App {
             };
             match archive().and_then(|dir| {
                 app.archive = Some(dir.clone());
+                #[cfg(not(feature = "store"))]
+                app.benchmark.load(&dir);
                 history::read(&dir).map_err(|e| e.to_string())
             }) {
                 Ok(items) => {
@@ -784,6 +811,24 @@ impl App {
             admin.validate()?;
         }
         match job {
+            #[cfg(not(feature = "store"))]
+            Job::ReadBenchmark | Job::EditBenchmark(_) | Job::Admin(AdminTask::Benchmark) => {
+                if self.page != Page::Benchmark {
+                    return Err("Ouvrez d’abord Benchmark.".into());
+                }
+                if matches!(job, Job::Admin(AdminTask::Benchmark))
+                    && (self.restart || self.monitor.recording())
+                {
+                    return Err("Terminez l’essai du moniteur ou le redémarrage demandé avant cette mesure.".into());
+                }
+                if !matches!(job, Job::ReadBenchmark) && self.archive.is_none() {
+                    return Err(
+                        "Dossier d’historique indisponible. Seule la consultation est possible."
+                            .into(),
+                    );
+                }
+                self.benchmark.validate(job)?;
+            }
             #[cfg(not(feature = "store"))]
             Job::ReadBackups if !self.in_backups() => {
                 return Err("Ouvrez d’abord le centre de restauration.".into());
@@ -1039,6 +1084,8 @@ impl App {
             _ => (),
         }
         let (send, stream) = mpsc::unbounded();
+        #[cfg(not(feature = "store"))]
+        let journal = self.benchmark.work(&job, self.archive.as_deref());
         let archive = self
             .archive
             .clone()
@@ -1064,6 +1111,10 @@ impl App {
                     Err("Opération interrompue. Vérifiez le dernier état de Windows.".into())
                 })
                 .unwrap_or_else(|e| ResultSet::failure(job.title(), e));
+                #[cfg(not(feature = "store"))]
+                if let Some(book) = journal {
+                    book.finish(&job, &mut result);
+                }
                 if let Some(file) = trace.into_inner() {
                     match file.and_then(|log| log.finish(&result)) {
                         Ok(name) => result.trace = Some(name),
@@ -1130,6 +1181,8 @@ impl App {
             return;
         };
         let origin = self.origin.take().unwrap_or(self.page);
+        #[cfg(not(feature = "store"))]
+        self.benchmark.finish(&job, &mut result);
         if matches!(job, Job::UpdateAll { .. } | Job::UpdateSelected { .. }) {
             self.programs.invalidate();
         }
@@ -1335,6 +1388,15 @@ impl App {
             return self.reject(crate::store::READ_ONLY);
         }
         match msg {
+            #[cfg(not(feature = "store"))]
+            Monitor(crate::monitor::Event::Begin)
+                if matches!(
+                    self.busy.as_ref().or(self.confirmation.as_ref()),
+                    Some(Job::Admin(AdminTask::Benchmark))
+                ) =>
+            {
+                return self.reject("Terminez le benchmark avant de lancer un essai du moniteur.");
+            }
             Monitor(event) => return self.monitor.update(event),
             #[cfg(not(feature = "store"))]
             Watch(event) => return self.watch_event(event),
