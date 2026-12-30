@@ -119,6 +119,53 @@ fn verified_c_keeps_a_and_b_after_relaunch_and_rejects_changed_settings() {
 }
 
 #[test]
+fn preflight_rechecks_the_journal_and_live_restore_before_any_load() {
+    let (mut book, base, restore) = series_fixture();
+    let (_temp, dir) = tmp();
+    let job = Job::Admin(AdminTask::Benchmark);
+    let conditions = |settings| Conditions {
+        context: setup(),
+        settings,
+    };
+    let baseline = conditions(Some(ProfileState::identify(&base)));
+    let mut panel = Panel::default();
+    let first = panel.work(&job, Some(&dir)).unwrap();
+    // Profiling is optional for A and B, never for confirming a return to A.
+    assert!(first.preflight(stamp(1), &conditions(None)).is_ok());
+    assert!(book.restoration(stamp(7), &restore, Some(&base), true));
+    book.save(&dir, &Journal::default()).unwrap();
+    assert!(first.preflight(stamp(8), &baseline).is_err());
+    panel.load(&dir);
+    let check = panel.work(&job, Some(&dir)).unwrap();
+    assert!(check.preflight(stamp(8), &baseline).is_ok());
+    assert!(check.preflight(stamp(7), &baseline).is_err());
+    assert!(check.preflight(stamp(8), &conditions(None)).is_err());
+    let mut wrong = base.clone();
+    wrong.current = restore.env.current.clone();
+    let mut pending = restore.env.clone();
+    pending.current = base.current.clone();
+    for other in [wrong, pending, restore.env] {
+        let changed = conditions(Some(ProfileState::identify(&other)));
+        assert!(
+            check
+                .preflight(stamp(9), &changed)
+                .unwrap_err()
+                .contains("Ignorer C")
+        );
+    }
+    assert_eq!(Journal::load(&dir).unwrap(), book);
+    let mut newer = book.clone();
+    newer.update(Select::SkipReturn(stamp(6))).unwrap();
+    newer.save(&dir, &book).unwrap();
+    assert!(check.preflight(stamp(9), &baseline).is_err());
+    panel.load(&dir);
+    let retry = panel.work(&job, Some(&dir)).unwrap();
+    assert!(retry.preflight(stamp(9), &conditions(None)).is_ok());
+    fs::write(dir.join("benchmark-v2.json"), b"{").unwrap();
+    assert!(retry.preflight(stamp(9), &baseline).is_err());
+}
+
+#[test]
 fn failed_partial_different_and_legacy_restores_do_not_offer_c() {
     let (b, base, restore) = series_fixture();
     let mut partial = restore.env.clone();
@@ -338,6 +385,13 @@ fn series_controls_are_visible_and_selection_does_not_jump() {
             }
             "Apercu" => {
                 let _ = app.update(Message::Series(Event::Preview));
+                // The real export name contains the current UTC timestamp.
+                // Freeze just that label when comparing synthetic views.
+                let csv = app.benchmark.selection.preview.as_mut().unwrap();
+                assert!(
+                    csv.filename().starts_with("benchmark-") && csv.filename().ends_with(".csv")
+                );
+                csv.name = "benchmark-20270115081000000000000.csv".into();
             }
             _ => {}
         }
@@ -358,10 +412,13 @@ fn series_controls_are_visible_and_selection_does_not_jump() {
             }
             if let Some(dir) = &target {
                 for (dark, suffix) in [(true, "-dark"), (false, "")] {
-                    sim.snapshot(&crate::ui::palette::theme(dark))
-                        .unwrap()
-                        .matches_image(dir.join(format!("Series-{state}-{w}{suffix}")))
-                        .unwrap();
+                    assert!(
+                        sim.snapshot(&crate::ui::palette::theme(dark))
+                            .unwrap()
+                            .matches_image(dir.join(format!("Series-{state}-{w}{suffix}")))
+                            .unwrap(),
+                        "Rendu différent : {state} {w} {suffix}"
+                    );
                 }
             }
         }

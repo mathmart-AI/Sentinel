@@ -348,13 +348,21 @@ fn work(
     optional: bool,
     held: &crate::winget::Holds,
     approved: &crate::vendors::Consent,
+    #[cfg(not(feature = "store"))] journal: Option<&crate::benchmark::Work>,
     progress: &crate::model::Progress,
 ) -> Result<ResultSet, String> {
     #[cfg(not(feature = "store"))]
     if matches!(job, Job::EditBenchmark(_)) {
         return Ok(ResultSet::default());
     }
-    let mut result = crate::windows::execute_with_holds(job, held, approved, progress)?;
+    let mut result = crate::windows::execute_with_holds(
+        job,
+        held,
+        approved,
+        #[cfg(not(feature = "store"))]
+        journal,
+        progress,
+    )?;
     if matches!(job, Job::Admin(AdminTask::Diagnostics)) {
         // HKCU must be read by the interactive account, even when UAC accepted
         // a different administrator's credentials. Never forward its backup.
@@ -452,6 +460,7 @@ fn work(
     _: bool,
     _: &crate::winget::Holds,
     _: &crate::vendors::Consent,
+    #[cfg(not(feature = "store"))] _: Option<&crate::benchmark::Work>,
     _: &crate::model::Progress,
 ) -> Result<ResultSet, String> {
     Err("Cette opération nécessite Windows 10 ou 11.".into())
@@ -1099,15 +1108,24 @@ impl App {
                     archive.map(|dir| history::Trace::start(&dir, job.title())),
                 );
                 let mut result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    work(&job, seen, optional, &held, &approved, &|s| {
-                        let mut log = trace.borrow_mut();
-                        if let Some(Ok(file)) = &mut *log
-                            && let Err(e) = file.step(&s)
-                        {
-                            *log = Some(Err(e));
-                        }
-                        let _ = send.unbounded_send(Message::Progress(s));
-                    })
+                    work(
+                        &job,
+                        seen,
+                        optional,
+                        &held,
+                        &approved,
+                        #[cfg(not(feature = "store"))]
+                        journal.as_ref(),
+                        &|s| {
+                            let mut log = trace.borrow_mut();
+                            if let Some(Ok(file)) = &mut *log
+                                && let Err(e) = file.step(&s)
+                            {
+                                *log = Some(Err(e));
+                            }
+                            let _ = send.unbounded_send(Message::Progress(s));
+                        },
+                    )
                 }))
                 .unwrap_or_else(|_| {
                     Err("Opération interrompue. Vérifiez le dernier état de Windows.".into())

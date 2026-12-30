@@ -448,8 +448,11 @@ fn benchmark_renders_and_exposes_only_explicit_choices() {
             for (dark, suffix) in [(false, ""), (true, "-dark")] {
                 let png = sim.snapshot(&crate::ui::palette::theme(dark)).unwrap();
                 if let Some(dir) = &target {
-                    png.matches_image(dir.join(format!("Benchmark-{state}-{w}{suffix}")))
-                        .unwrap();
+                    assert!(
+                        png.matches_image(dir.join(format!("Benchmark-{state}-{w}{suffix}")))
+                            .unwrap(),
+                        "Rendu différent : {state} {w} {suffix}"
+                    );
                 }
             }
             if state == "Comparaison" {

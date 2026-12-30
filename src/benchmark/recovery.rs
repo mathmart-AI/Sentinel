@@ -30,6 +30,17 @@ impl Journal {
             .is_some_and(|r| r.state == ReturnState::Ready && r.third.is_none())
     }
 
+    /// Checked on the interactive account both before starting WinSAT and
+    /// before accepting the result. An old "Ready" alone is not sufficient.
+    pub(super) fn return_matches(&self, when: Stamp, current: Option<&ProfileState>) -> bool {
+        self.awaiting_c()
+            && self.recovery_valid()
+            && self.recovery.as_ref().is_some_and(|r| r.when < when)
+            && current.is_some_and(|s| {
+                s.restored && self.find(self.reference).and_then(|a| a.settings) == Some(s.key)
+            })
+    }
+
     fn verified_pair(&self) -> bool {
         let (Some(a), Some(b)) = (self.find(self.reference), self.find(self.after)) else {
             return false;

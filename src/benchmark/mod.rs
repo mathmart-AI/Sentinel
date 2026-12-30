@@ -4,7 +4,7 @@ mod archive;
 mod panel;
 mod recovery;
 mod series;
-pub use panel::{Conditions, Panel};
+pub use panel::{Conditions, Panel, Work};
 pub use recovery::ReturnState;
 pub use series::{Analysis, Choice, Event};
 #[cfg(test)]
@@ -352,13 +352,7 @@ impl Journal {
             return Err("Ce bilan est incomplet ou déjà connu.");
         }
         let third = self.awaiting_c();
-        if third
-            && (!self.recovery_valid()
-                || !self.recovery.as_ref().is_some_and(|r| r.when < report.when)
-                || !current.as_ref().is_some_and(|s| {
-                    s.restored && self.find(self.reference).and_then(|a| a.settings) == Some(s.key)
-                }))
-        {
+        if third && !self.return_matches(report.when, current.as_ref()) {
             return Err(
                 "Retour aux réglages de A non confirmé. Mesure C écartée, A et B conservées.",
             );

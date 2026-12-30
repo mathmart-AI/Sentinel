@@ -225,6 +225,8 @@ pub fn execute(job: &Job, progress: &Progress) -> Result<ResultSet, String> {
         job,
         &crate::winget::Holds::new(),
         &Default::default(),
+        #[cfg(not(feature = "store"))]
+        None,
         progress,
     )
 }
@@ -300,6 +302,7 @@ pub fn execute_with_holds(
     job: &Job,
     held: &crate::winget::Holds,
     approved: &crate::vendors::Consent,
+    #[cfg(not(feature = "store"))] journal: Option<&crate::benchmark::Work>,
     progress: &Progress,
 ) -> Result<ResultSet, String> {
     if crate::store::ENABLED || crate::store::job(job) {
@@ -330,7 +333,12 @@ pub fn execute_with_holds(
             return Err("L’historique appartient à la session interactive.".into());
         }
         #[cfg(not(feature = "store"))]
-        Job::Admin(AdminTask::Benchmark) => return benchmark::measure(progress),
+        Job::Admin(AdminTask::Benchmark) => {
+            return benchmark::measure(
+                journal.ok_or("Historique indisponible. Aucun test lancé.")?,
+                progress,
+            );
+        }
         Job::Overview | Job::Inventory | Job::Protection | Job::Startup | Job::PreviewCleanup => {
             return Err("Diagnostic non pris en charge.".into());
         }

@@ -83,6 +83,20 @@ impl Panel {
 }
 
 impl Work {
+    /// The journal is never forwarded to the elevated worker. Read it again
+    /// here, off the UI thread, after collecting the live conditions.
+    pub fn preflight(&self, now: Stamp, current: &Conditions) -> Result<(), &'static str> {
+        if Journal::load(&self.dir).as_ref().ok() != Some(&self.before) {
+            return Err("Historique modifié ou inaccessible. Aucun test lancé. Rouvrez Sentinel.");
+        }
+        if self.before.awaiting_c() && !self.before.return_matches(now, current.settings.as_ref()) {
+            return Err(
+                "Retour aux réglages de A non confirmé. Aucun test lancé. Vérifiez les profils ou choisissez « Ignorer C » pour conserver A et B.",
+            );
+        }
+        Ok(())
+    }
+
     pub fn finish(self, job: &Job, result: &mut ResultSet) {
         let success = result.level() < Level::Error;
         if !success && !matches!(job,Job::Apply(p) if p.profile==Profile::Restore) {
